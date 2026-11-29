@@ -144,7 +144,7 @@ describe('VideoWorkbenchView', () => {
     await vi.advanceTimersByTimeAsync(5000); await flushPromises()
     expect(wrapper.get('.workbench-tabs a').attributes()).toMatchObject({ href: 'https://docs.example/tutorial', target: '_blank', rel: 'noopener noreferrer' })
     expect(wrapper.findAll('.workbench-tabs a')).toHaveLength(1); expect(wrapper.find('.announcement script').exists()).toBe(false)
-    expect(wrapper.get('.announcement').text()).toContain('<script>alert(1)</script>')
+    expect(wrapper.get('.announcement').text()).not.toContain('<script>')
   })
   it('does not expose a clickable preview or request content before download', async () => {
     mocks.list.mockResolvedValue({ settings, tasks: [task('done','completed')] }); mocks.download.mockResolvedValue(new Blob(['video'],{type:'video/mp4'}))

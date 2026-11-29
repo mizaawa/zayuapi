@@ -454,6 +454,17 @@ const (
 	// It is additive and defaults to false for backward-compatible upgrades.
 	SettingKeyLeaderboardEnabled = "leaderboard_enabled"
 
+	// SettingKeyRechargeEntryEnabled controls the user-facing third-party recharge
+	// entry (充值入口). It is opt-in: the sidebar entry and route stay hidden
+	// until an administrator enables it.
+	SettingKeyRechargeEntryEnabled = "recharge_entry_enabled"
+	// SettingKeyRechargeEntryAnnouncement is the Markdown notice shown at the top
+	// of the recharge entry page. Empty content hides the notice.
+	SettingKeyRechargeEntryAnnouncement = "recharge_entry_announcement"
+	// SettingKeyRechargeEntryChannels stores the channel list as a JSON array of
+	// {"name","url","description"} objects.
+	SettingKeyRechargeEntryChannels = "recharge_entry_channels"
+
 	// SettingKeyDegradationMonitorEnabled controls the degradation check feature
 	// (降智检测): the scheduler, the user page and the admin entry. Every check
 	// spends upstream quota, so it defaults to false (opt-in feature).

@@ -1560,6 +1560,71 @@ describe("admin SettingsView payment visible method controls", () => {
     );
   });
 
+  it("persists recharge entry settings with a Markdown notice and channel blocks", async () => {
+    getSettings.mockResolvedValue({
+      ...baseSettingsResponse,
+      recharge_entry_enabled: true,
+      recharge_entry_announcement: "**Existing notice**",
+      recharge_entry_channels: [
+        { name: "Channel A", url: "https://pay.example.com/a", description: "fast" },
+      ],
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openFeaturesTab(wrapper);
+
+    const card = wrapper.get('[data-testid="recharge-entry-settings"]');
+    expect(card.exists()).toBe(true);
+    expect((card.get('[data-testid="recharge-entry-enabled"]').element as HTMLInputElement).checked)
+      .toBe(true);
+    expect((card.get("#recharge-entry-announcement").element as HTMLTextAreaElement).value)
+      .toBe("**Existing notice**");
+    expect((card.get("#recharge-channel-name-0").element as HTMLInputElement).value)
+      .toBe("Channel A");
+
+    await card.get('[data-testid="recharge-channel-add"]').trigger("click");
+    await wrapper.get("#recharge-channel-name-1").setValue("  Channel B  ");
+    await wrapper.get("#recharge-channel-url-1").setValue("  https://pay.example.org/b  ");
+    await wrapper.get("#recharge-channel-description-1").setValue("  backup  ");
+    await wrapper.get("#recharge-entry-announcement").setValue("  **Updated notice**  ");
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recharge_entry_enabled: true,
+        recharge_entry_announcement: "**Updated notice**",
+        recharge_entry_channels: [
+          { name: "Channel A", url: "https://pay.example.com/a", description: "fast" },
+          { name: "Channel B", url: "https://pay.example.org/b", description: "backup" },
+        ],
+      }),
+    );
+  });
+
+  it("rejects a recharge channel without a name or with a non-http URL", async () => {
+    getSettings.mockResolvedValue({
+      ...baseSettingsResponse,
+      recharge_entry_enabled: true,
+      recharge_entry_channels: [{ name: "Channel A", url: "https://pay.example.com/a" }],
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openFeaturesTab(wrapper);
+
+    await wrapper.get("#recharge-channel-url-0").setValue("javascript:alert(1)");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(showError).toHaveBeenCalled();
+
+    await wrapper.get("#recharge-channel-url-0").setValue("https://pay.example.com/a");
+    await wrapper.get("#recharge-channel-name-0").setValue("   ");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
   it("renders and persists the extended temporary scheduling switch", async () => {
     const wrapper = mountView();
     await flushPromises();

@@ -131,3 +131,32 @@ func TestAdminUserRechargeGrantUpdateInvalidatesAuthCache(t *testing.T) {
 	require.False(t, updated.ExclusiveRechargeEnabled)
 	require.Equal(t, []int64{42, 42}, invalidator.userIDs)
 }
+
+func TestPaymentAccessReportsWhetherSubscriptionPlansExist(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentService{
+		entClient: client,
+		configService: &PaymentConfigService{settingRepo: &paymentConfigSettingRepoStub{values: map[string]string{
+			SettingPaymentEnabled: "true",
+		}}},
+	}
+
+	access, err := svc.GetPaymentAccess(ctx, 0)
+	require.NoError(t, err)
+	require.False(t, access.SubscriptionPlansAvailable)
+	require.Contains(t, access.Fingerprint(), ":false")
+
+	_, err = client.SubscriptionPlan.Create().
+		SetGroupID(1).
+		SetName("Monthly").
+		SetPrice(10).
+		Save(ctx)
+	require.NoError(t, err)
+	InvalidateSubscriptionPlansAvailability()
+
+	access, err = svc.GetPaymentAccess(ctx, 0)
+	require.NoError(t, err)
+	require.True(t, access.SubscriptionPlansAvailable)
+	require.Contains(t, access.Fingerprint(), ":true")
+}

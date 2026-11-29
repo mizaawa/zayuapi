@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"net/http"
@@ -357,6 +358,11 @@ type UpdateSettingsRequest struct {
 	AvailableChannelsEnabled *bool `json:"available_channels_enabled"`
 	LeaderboardEnabled       *bool `json:"leaderboard_enabled"`
 
+	// Recharge entry (third-party channel aggregation page)
+	RechargeEntryEnabled      *bool                  `json:"recharge_entry_enabled"`
+	RechargeEntryAnnouncement *string                `json:"recharge_entry_announcement"`
+	RechargeEntryChannels     *[]dto.RechargeChannel `json:"recharge_entry_channels"`
+
 	// Degradation check feature switch (降智检测)
 	DegradationMonitorEnabled *bool `json:"degradation_monitor_enabled"`
 
@@ -637,6 +643,32 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 	registrationAnnouncementContent := previousSettings.RegistrationAnnouncementContent
 	if req.RegistrationAnnouncementContent != nil {
 		registrationAnnouncementContent = strings.TrimSpace(*req.RegistrationAnnouncementContent)
+	}
+
+	rechargeEntryAnnouncement := previousSettings.RechargeEntryAnnouncement
+	if req.RechargeEntryAnnouncement != nil {
+		rechargeEntryAnnouncement = strings.TrimSpace(*req.RechargeEntryAnnouncement)
+		if utf8.RuneCountInString(rechargeEntryAnnouncement) > service.RechargeEntryAnnouncementMaxRunes {
+			response.BadRequest(c, fmt.Sprintf("Recharge entry announcement is too long (max %d Unicode characters)", service.RechargeEntryAnnouncementMaxRunes))
+			return
+		}
+	}
+	rechargeEntryChannels := append([]service.RechargeChannel(nil), previousSettings.RechargeEntryChannels...)
+	if req.RechargeEntryChannels != nil {
+		requested := make([]service.RechargeChannel, 0, len(*req.RechargeEntryChannels))
+		for _, channel := range *req.RechargeEntryChannels {
+			requested = append(requested, service.RechargeChannel{
+				Name:        channel.Name,
+				URL:         channel.URL,
+				Description: channel.Description,
+			})
+		}
+		normalized, normalizeErr := service.NormalizeRechargeChannels(requested)
+		if normalizeErr != nil {
+			response.ErrorFrom(c, normalizeErr)
+			return
+		}
+		rechargeEntryChannels = normalized
 	}
 	updateGitHubToken := previousSettings.UpdateGitHubToken
 	if req.UpdateGitHubToken != nil {
@@ -2056,6 +2088,14 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 			}
 			return previousSettings.LeaderboardEnabled
 		}(),
+		RechargeEntryEnabled: func() bool {
+			if req.RechargeEntryEnabled != nil {
+				return *req.RechargeEntryEnabled
+			}
+			return previousSettings.RechargeEntryEnabled
+		}(),
+		RechargeEntryAnnouncement: rechargeEntryAnnouncement,
+		RechargeEntryChannels:     rechargeEntryChannels,
 		DegradationMonitorEnabled: func() bool {
 			if req.DegradationMonitorEnabled != nil {
 				return *req.DegradationMonitorEnabled
@@ -2524,6 +2564,10 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 
 		AvailableChannelsEnabled: updatedSettings.AvailableChannelsEnabled,
 		LeaderboardEnabled:       updatedSettings.LeaderboardEnabled,
+
+		RechargeEntryEnabled:      updatedSettings.RechargeEntryEnabled,
+		RechargeEntryAnnouncement: updatedSettings.RechargeEntryAnnouncement,
+		RechargeEntryChannels:     dto.RechargeChannelsFromService(updatedSettings.RechargeEntryChannels),
 
 		DegradationMonitorEnabled: updatedSettings.DegradationMonitorEnabled,
 

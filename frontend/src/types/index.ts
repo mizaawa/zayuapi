@@ -87,6 +87,8 @@ export interface User {
   role: 'admin' | 'user' // User role for authorization
   balance: number // User balance for API usage
   frozen_balance?: number // Balance currently held by async batch jobs
+  /** Historical cumulative top-up amount credited to the account. */
+  total_recharged?: number
   exclusive_recharge_enabled?: boolean
   concurrency: number // Allowed concurrent requests
   rpm_limit?: number // User-level RPM cap (0 = unlimited); effective as fallback when group has no rpm_limit
@@ -200,6 +202,13 @@ export interface CustomEndpoint {
   description: string
 }
 
+/** One third-party recharge channel shown on the user-side recharge entry page. */
+export interface RechargeChannel {
+  name: string
+  url: string
+  description?: string
+}
+
 export interface LoginAgreementDocument {
   id: string
   title: string
@@ -297,6 +306,9 @@ export interface PublicSettings {
   video_workbench_announcement: string
   available_channels_enabled: boolean
   leaderboard_enabled: boolean
+  recharge_entry_enabled?: boolean
+  recharge_entry_announcement?: string
+  recharge_entry_channels?: RechargeChannel[]
   degradation_monitor_enabled?: boolean
   model_plaza_enabled: boolean
   model_plaza_require_auth: boolean

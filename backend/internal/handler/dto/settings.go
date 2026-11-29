@@ -25,6 +25,29 @@ type CustomEndpoint struct {
 	Description string `json:"description"`
 }
 
+// RechargeChannel is one third-party recharge channel shown on the user-side
+// recharge entry page. Description is optional.
+type RechargeChannel struct {
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Description string `json:"description,omitempty"`
+}
+
+func RechargeChannelsFromService(channels []service.RechargeChannel) []RechargeChannel {
+	if len(channels) == 0 {
+		return []RechargeChannel{}
+	}
+	out := make([]RechargeChannel, 0, len(channels))
+	for _, channel := range channels {
+		out = append(out, RechargeChannel{
+			Name:        channel.Name,
+			URL:         channel.URL,
+			Description: channel.Description,
+		})
+	}
+	return out
+}
+
 // SystemSettings represents the admin settings API response payload.
 type SystemSettings struct {
 	UpdateGitHubTokenConfigured      bool                     `json:"update_github_token_configured"`
@@ -323,6 +346,11 @@ type SystemSettings struct {
 	AvailableChannelsEnabled bool `json:"available_channels_enabled"`
 	LeaderboardEnabled       bool `json:"leaderboard_enabled"`
 
+	// Recharge entry (third-party channel aggregation page)
+	RechargeEntryEnabled      bool              `json:"recharge_entry_enabled"`
+	RechargeEntryAnnouncement string            `json:"recharge_entry_announcement"`
+	RechargeEntryChannels     []RechargeChannel `json:"recharge_entry_channels"`
+
 	// Degradation check feature switch (降智检测)
 	DegradationMonitorEnabled bool `json:"degradation_monitor_enabled"`
 
@@ -453,6 +481,10 @@ type PublicSettings struct {
 
 	AvailableChannelsEnabled bool `json:"available_channels_enabled"`
 	LeaderboardEnabled       bool `json:"leaderboard_enabled"`
+
+	RechargeEntryEnabled      bool              `json:"recharge_entry_enabled"`
+	RechargeEntryAnnouncement string            `json:"recharge_entry_announcement"`
+	RechargeEntryChannels     []RechargeChannel `json:"recharge_entry_channels"`
 
 	DegradationMonitorEnabled bool `json:"degradation_monitor_enabled"`
 

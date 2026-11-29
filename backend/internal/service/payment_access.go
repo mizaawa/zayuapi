@@ -3,15 +3,35 @@ package service
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
+	"time"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
+const subscriptionPlansAvailabilityTTL = 30 * time.Second
+
+// subscriptionPlansAvailabilityGeneration is bumped whenever plan CRUD changes
+// the list, so every PaymentService drops its cached answer on the next read.
+var subscriptionPlansAvailabilityGeneration atomic.Uint64
+
+// InvalidateSubscriptionPlansAvailability forces the subscription-plan menu
+// flag to be recomputed and wakes open payment-access long-polls.
+func InvalidateSubscriptionPlansAvailability() {
+	subscriptionPlansAvailabilityGeneration.Add(1)
+	PaymentAccessChanged()
+}
+
 type PaymentAccess struct {
 	Enabled          bool `json:"enabled"`
 	Allowed          bool `json:"allowed"`
 	ExclusiveEnabled bool `json:"exclusive_enabled"`
+	// SubscriptionPlansAvailable tells the sidebar whether the administrator has
+	// configured any subscription plan. When no plan exists the user-side
+	// subscription-plan entry is hidden; transient read failures fail open so a
+	// database hiccup never hides a working page.
+	SubscriptionPlansAvailable bool `json:"subscription_plans_available"`
 }
 
 // ErrPaymentAccessDenied deliberately has no feature-specific public details.
@@ -29,15 +49,16 @@ func (s *PaymentService) GetPaymentAccess(ctx context.Context, userID int64) (*P
 		return nil, fmt.Errorf("get payment access settings: %w", err)
 	}
 	access := &PaymentAccess{
-		Enabled:          values[SettingPaymentEnabled] == "true",
-		ExclusiveEnabled: values[SettingPaymentExclusiveEnabled] == "true",
+		Enabled:                    values[SettingPaymentEnabled] == "true",
+		ExclusiveEnabled:           values[SettingPaymentExclusiveEnabled] == "true",
+		SubscriptionPlansAvailable: s.subscriptionPlansAvailable(ctx),
 	}
 	access.Allowed = !access.ExclusiveEnabled
 	if !access.ExclusiveEnabled {
 		return access, nil
 	}
 	if userID <= 0 {
-		return &PaymentAccess{}, nil
+		return &PaymentAccess{SubscriptionPlansAvailable: access.SubscriptionPlansAvailable}, nil
 	}
 	if s.entClient == nil {
 		return nil, fmt.Errorf("payment user repository is unavailable")
@@ -45,15 +66,49 @@ func (s *PaymentService) GetPaymentAccess(ctx context.Context, userID int64) (*P
 	user, err := s.entClient.User.Get(ctx, userID)
 	if err != nil {
 		if dbent.IsNotFound(err) {
-			return &PaymentAccess{}, nil
+			return &PaymentAccess{SubscriptionPlansAvailable: access.SubscriptionPlansAvailable}, nil
 		}
 		return nil, err
 	}
 	access.Allowed = user.Status == StatusActive && user.ExclusiveRechargeEnabled
 	if !access.Allowed {
-		return &PaymentAccess{}, nil
+		return &PaymentAccess{SubscriptionPlansAvailable: access.SubscriptionPlansAvailable}, nil
 	}
 	return access, nil
+}
+
+// subscriptionPlansAvailable counts the plans an administrator configured.
+// The lookup is intentionally fail-open: hiding the user's subscription entry
+// because of a transient database error would look like a product regression.
+//
+// The payment-access long-poll re-reads this value every few seconds, so the
+// count is cached briefly; an administrator changing the plan list sees the
+// menu update on the next cache expiry without a per-tick table scan.
+func (s *PaymentService) subscriptionPlansAvailable(ctx context.Context) bool {
+	if s == nil || s.entClient == nil {
+		return true
+	}
+	now := time.Now()
+	generation := subscriptionPlansAvailabilityGeneration.Load()
+	s.plansAvailabilityMu.Lock()
+	if now.Before(s.plansAvailabilityExpires) && s.plansAvailabilityGeneration == generation {
+		value := s.plansAvailabilityValue
+		s.plansAvailabilityMu.Unlock()
+		return value
+	}
+	s.plansAvailabilityMu.Unlock()
+
+	count, err := s.entClient.SubscriptionPlan.Query().Count(ctx)
+	if err != nil {
+		return true
+	}
+	available := count > 0
+	s.plansAvailabilityMu.Lock()
+	s.plansAvailabilityValue = available
+	s.plansAvailabilityGeneration = generation
+	s.plansAvailabilityExpires = now.Add(subscriptionPlansAvailabilityTTL)
+	s.plansAvailabilityMu.Unlock()
+	return available
 }
 
 func (s *PaymentService) RequirePaymentAccess(ctx context.Context, userID int64) error {

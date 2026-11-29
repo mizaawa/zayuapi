@@ -14,7 +14,11 @@
           <p id="registration-announcement-title" class="text-sm font-semibold text-gray-900">
             {{ t('auth.registrationAnnouncement') }}
           </p>
-          <p class="mt-1 whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{{ registrationAnnouncement }}</p>
+          <MarkdownContent
+            class="mt-1 text-sm"
+            data-testid="registration-announcement-content"
+            :content="registrationAnnouncement"
+          />
         </div>
       </aside>
 
@@ -350,6 +354,7 @@ import WechatOAuthSection from '@/components/auth/WechatOAuthSection.vue'
 import EmailOAuthButtons from '@/components/auth/EmailOAuthButtons.vue'
 import LoginAgreementPrompt from '@/components/auth/LoginAgreementPrompt.vue'
 import Icon from '@/components/icons/Icon.vue'
+import MarkdownContent from '@/components/common/MarkdownContent.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
 import {

@@ -15,6 +15,8 @@
         :wechat-mp-enabled="wechatOAuthMPEnabled"
       />
 
+      <RechargeEntryPrompt v-if="rechargeEntryEnabled" />
+
       <ProfilePasswordForm />
       <ProfileTotpCard />
       <ProfilePasskeyCard :enabled="passkeyEnabled" />
@@ -61,6 +63,7 @@ import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
 import ProfilePasswordForm from '@/components/user/profile/ProfilePasswordForm.vue'
 import ProfileTotpCard from '@/components/user/profile/ProfileTotpCard.vue'
 import ProfilePasskeyCard from '@/components/user/profile/ProfilePasskeyCard.vue'
+import RechargeEntryPrompt from '@/components/user/RechargeEntryPrompt.vue'
 import { isWeChatWebOAuthEnabled } from '@/api/auth'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -69,6 +72,9 @@ const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
+const rechargeEntryEnabled = computed(
+  () => appStore.cachedPublicSettings?.recharge_entry_enabled === true,
+)
 
 const contactInfo = ref('')
 const balanceLowNotifyEnabled = ref(false)

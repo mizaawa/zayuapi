@@ -7,6 +7,8 @@ export interface PaymentAccess {
   enabled: boolean
   allowed: boolean
   exclusive_enabled: boolean
+  /** Whether the administrator configured any subscription plan; absent = unknown (keep visible). */
+  subscription_plans_available?: boolean
 }
 
 /**
@@ -26,8 +28,11 @@ export function isUserPaymentPath(path: string): boolean {
 
 function isPaymentAccess(value: unknown): value is PaymentAccess {
   const candidate = value as Partial<PaymentAccess> | null
-  return !!candidate && typeof candidate === 'object' && typeof candidate.enabled === 'boolean' &&
-    typeof candidate.allowed === 'boolean' && typeof candidate.exclusive_enabled === 'boolean'
+  if (!candidate || typeof candidate !== 'object') return false
+  if (typeof candidate.enabled !== 'boolean' || typeof candidate.allowed !== 'boolean' ||
+    typeof candidate.exclusive_enabled !== 'boolean') return false
+  const plansAvailable = candidate.subscription_plans_available
+  return plansAvailable === undefined || typeof plansAvailable === 'boolean'
 }
 
 /**
@@ -45,7 +50,12 @@ function readRememberedAccess(userId: number): PaymentAccess | null {
     const stored = JSON.parse(localStorage.getItem(PAYMENT_ACCESS_HINT_KEY) || 'null') as
       (Partial<PaymentAccess> & { user_id?: unknown }) | null
     if (!stored || stored.user_id !== userId || !isPaymentAccess(stored)) return null
-    return { enabled: stored.enabled, allowed: stored.allowed, exclusive_enabled: stored.exclusive_enabled }
+    return {
+      enabled: stored.enabled,
+      allowed: stored.allowed,
+      exclusive_enabled: stored.exclusive_enabled,
+      subscription_plans_available: stored.subscription_plans_available !== false,
+    }
   } catch {
     return null
   }
@@ -71,7 +81,8 @@ function rememberAccess(userId: number, value: PaymentAccess) {
   }
 }
 
-const fingerprint = (value: PaymentAccess) => `${value.enabled}:${value.allowed}:${value.exclusive_enabled}`
+const fingerprint = (value: PaymentAccess) =>
+  `${value.enabled}:${value.allowed}:${value.exclusive_enabled}:${value.subscription_plans_available !== false}`
 
 export const usePaymentAccessStore = defineStore('paymentAccess', () => {
   const auth = useAuthStore()

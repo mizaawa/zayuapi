@@ -257,6 +257,9 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 		SettingKeyVideoWorkbenchAnnouncement,
 		SettingKeyAvailableChannelsEnabled,
 		SettingKeyLeaderboardEnabled,
+		SettingKeyRechargeEntryEnabled,
+		SettingKeyRechargeEntryAnnouncement,
+		SettingKeyRechargeEntryChannels,
 		SettingKeyDegradationMonitorEnabled,
 		SettingKeyModelPlazaEnabled,
 		SettingKeyModelPlazaRequireAuth,
@@ -410,6 +413,10 @@ func (s *SettingService) GetPublicSettings(ctx context.Context) (*PublicSettings
 
 		AvailableChannelsEnabled: settings[SettingKeyAvailableChannelsEnabled] == "true",
 		LeaderboardEnabled:       settings[SettingKeyLeaderboardEnabled] == "true",
+
+		RechargeEntryEnabled:      settings[SettingKeyRechargeEntryEnabled] == "true",
+		RechargeEntryAnnouncement: strings.TrimSpace(settings[SettingKeyRechargeEntryAnnouncement]),
+		RechargeEntryChannels:     ParseRechargeChannels(settings[SettingKeyRechargeEntryChannels]),
 
 		DegradationMonitorEnabled: settings[SettingKeyDegradationMonitorEnabled] == "true",
 
@@ -633,35 +640,38 @@ type PublicSettingsInjectionPayload struct {
 	// Feature flags — MUST match the opt-in/opt-out registry in
 	// frontend/src/utils/featureFlags.ts. Missing a field here is the bug
 	// that hid the "可用渠道" menu on page refresh.
-	ChannelMonitorEnabled                bool   `json:"channel_monitor_enabled"`
-	ChannelMonitorDefaultIntervalSeconds int    `json:"channel_monitor_default_interval_seconds"`
-	ChannelMonitorAnnouncement           string `json:"channel_monitor_announcement"`
-	ImageWorkbenchEnabled                bool   `json:"image_workbench_enabled"`
-	ImageWorkbenchMaxConcurrent          int    `json:"image_workbench_max_concurrent"`
-	ImageWorkbenchMaxImageSizeMB         int    `json:"image_workbench_max_image_size_mb"`
-	ImageWorkbenchMaxReferenceImages     int    `json:"image_workbench_max_reference_images"`
-	ImageWorkbenchAdminExempt            bool   `json:"image_workbench_admin_exempt"`
-	ImageWorkbenchCustomRetentionEnabled bool   `json:"image_workbench_custom_retention_enabled"`
-	ImageWorkbenchRetentionMinutes       int    `json:"image_workbench_retention_minutes"`
-	ImageWorkbenchTutorialURL            string `json:"image_workbench_tutorial_url"`
-	ImageWorkbenchDocumentationURL       string `json:"image_workbench_documentation_url"`
-	VideoWorkbenchEnabled                bool   `json:"video_workbench_enabled"`
-	VideoWorkbenchMaxConcurrent          int    `json:"video_workbench_max_concurrent"`
-	VideoWorkbenchMaxReferenceImages     int    `json:"video_workbench_max_reference_images"`
-	VideoWorkbenchMaxReferenceVideos     int    `json:"video_workbench_max_reference_videos"`
-	VideoWorkbenchMaxReferenceAudios     int    `json:"video_workbench_max_reference_audios"`
-	VideoWorkbenchRetentionMinutes       int    `json:"video_workbench_retention_minutes"`
-	VideoWorkbenchTutorialURL            string `json:"video_workbench_tutorial_url"`
-	VideoWorkbenchDocumentationURL       string `json:"video_workbench_documentation_url"`
-	VideoWorkbenchAnnouncement           string `json:"video_workbench_announcement"`
-	AvailableChannelsEnabled             bool   `json:"available_channels_enabled"`
-	LeaderboardEnabled                   bool   `json:"leaderboard_enabled"`
-	DegradationMonitorEnabled            bool   `json:"degradation_monitor_enabled"`
-	ModelPlazaEnabled                    bool   `json:"model_plaza_enabled"`
-	ModelPlazaRequireAuth                bool   `json:"model_plaza_require_auth"`
-	AffiliateEnabled                     bool   `json:"affiliate_enabled"`
-	RiskControlEnabled                   bool   `json:"risk_control_enabled"`
-	AllowUserViewErrorRequests           bool   `json:"allow_user_view_error_requests"`
+	ChannelMonitorEnabled                bool              `json:"channel_monitor_enabled"`
+	ChannelMonitorDefaultIntervalSeconds int               `json:"channel_monitor_default_interval_seconds"`
+	ChannelMonitorAnnouncement           string            `json:"channel_monitor_announcement"`
+	ImageWorkbenchEnabled                bool              `json:"image_workbench_enabled"`
+	ImageWorkbenchMaxConcurrent          int               `json:"image_workbench_max_concurrent"`
+	ImageWorkbenchMaxImageSizeMB         int               `json:"image_workbench_max_image_size_mb"`
+	ImageWorkbenchMaxReferenceImages     int               `json:"image_workbench_max_reference_images"`
+	ImageWorkbenchAdminExempt            bool              `json:"image_workbench_admin_exempt"`
+	ImageWorkbenchCustomRetentionEnabled bool              `json:"image_workbench_custom_retention_enabled"`
+	ImageWorkbenchRetentionMinutes       int               `json:"image_workbench_retention_minutes"`
+	ImageWorkbenchTutorialURL            string            `json:"image_workbench_tutorial_url"`
+	ImageWorkbenchDocumentationURL       string            `json:"image_workbench_documentation_url"`
+	VideoWorkbenchEnabled                bool              `json:"video_workbench_enabled"`
+	VideoWorkbenchMaxConcurrent          int               `json:"video_workbench_max_concurrent"`
+	VideoWorkbenchMaxReferenceImages     int               `json:"video_workbench_max_reference_images"`
+	VideoWorkbenchMaxReferenceVideos     int               `json:"video_workbench_max_reference_videos"`
+	VideoWorkbenchMaxReferenceAudios     int               `json:"video_workbench_max_reference_audios"`
+	VideoWorkbenchRetentionMinutes       int               `json:"video_workbench_retention_minutes"`
+	VideoWorkbenchTutorialURL            string            `json:"video_workbench_tutorial_url"`
+	VideoWorkbenchDocumentationURL       string            `json:"video_workbench_documentation_url"`
+	VideoWorkbenchAnnouncement           string            `json:"video_workbench_announcement"`
+	AvailableChannelsEnabled             bool              `json:"available_channels_enabled"`
+	LeaderboardEnabled                   bool              `json:"leaderboard_enabled"`
+	RechargeEntryEnabled                 bool              `json:"recharge_entry_enabled"`
+	RechargeEntryAnnouncement            string            `json:"recharge_entry_announcement"`
+	RechargeEntryChannels                []RechargeChannel `json:"recharge_entry_channels"`
+	DegradationMonitorEnabled            bool              `json:"degradation_monitor_enabled"`
+	ModelPlazaEnabled                    bool              `json:"model_plaza_enabled"`
+	ModelPlazaRequireAuth                bool              `json:"model_plaza_require_auth"`
+	AffiliateEnabled                     bool              `json:"affiliate_enabled"`
+	RiskControlEnabled                   bool              `json:"risk_control_enabled"`
+	AllowUserViewErrorRequests           bool              `json:"allow_user_view_error_requests"`
 }
 
 // GetPublicSettingsForInjection returns public settings in a format suitable for HTML injection.
@@ -763,6 +773,9 @@ func (s *SettingService) GetPublicSettingsForInjection(ctx context.Context) (any
 		VideoWorkbenchAnnouncement:           settings.VideoWorkbenchAnnouncement,
 		AvailableChannelsEnabled:             settings.AvailableChannelsEnabled,
 		LeaderboardEnabled:                   settings.LeaderboardEnabled,
+		RechargeEntryEnabled:                 settings.RechargeEntryEnabled,
+		RechargeEntryAnnouncement:            settings.RechargeEntryAnnouncement,
+		RechargeEntryChannels:                settings.RechargeEntryChannels,
 		DegradationMonitorEnabled:            settings.DegradationMonitorEnabled,
 		ModelPlazaEnabled:                    settings.ModelPlazaEnabled,
 		ModelPlazaRequireAuth:                settings.ModelPlazaRequireAuth,

@@ -189,6 +189,7 @@ export default {
     expand: 'Expand',
     logout: 'Logout',
     github: 'GitHub',
+    rechargeEntry: 'Recharge Entry',
     mySubscriptions: 'My Subscriptions',
     buySubscription: 'Recharge / Subscription',
     exclusivePayment: 'Exclusive',

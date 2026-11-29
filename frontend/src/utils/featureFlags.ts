@@ -119,6 +119,11 @@ export const FeatureFlags = {
     mode: 'opt-in',
     label: 'Leaderboard',
   }),
+  rechargeEntry: defineFlag({
+    key: 'recharge_entry_enabled',
+    mode: 'opt-in',
+    label: 'Recharge Entry',
+  }),
   degradationMonitor: defineFlag({
     key: 'degradation_monitor_enabled',
     mode: 'opt-in',

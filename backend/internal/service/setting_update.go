@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -483,6 +484,23 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	// Available channels feature switch
 	updates[SettingKeyAvailableChannelsEnabled] = strconv.FormatBool(settings.AvailableChannelsEnabled)
 	updates[SettingKeyLeaderboardEnabled] = strconv.FormatBool(settings.LeaderboardEnabled)
+
+	// Recharge entry (third-party channel aggregation page)
+	settings.RechargeEntryAnnouncement = strings.TrimSpace(settings.RechargeEntryAnnouncement)
+	if utf8.RuneCountInString(settings.RechargeEntryAnnouncement) > RechargeEntryAnnouncementMaxRunes {
+		return nil, infraerrors.BadRequest(
+			"INVALID_RECHARGE_ANNOUNCEMENT",
+			fmt.Sprintf("recharge entry announcement is too long (max %d characters)", RechargeEntryAnnouncementMaxRunes),
+		)
+	}
+	rechargeChannelsJSON, err := MarshalRechargeChannels(settings.RechargeEntryChannels)
+	if err != nil {
+		return nil, err
+	}
+	settings.RechargeEntryChannels = ParseRechargeChannels(rechargeChannelsJSON)
+	updates[SettingKeyRechargeEntryEnabled] = strconv.FormatBool(settings.RechargeEntryEnabled)
+	updates[SettingKeyRechargeEntryAnnouncement] = settings.RechargeEntryAnnouncement
+	updates[SettingKeyRechargeEntryChannels] = rechargeChannelsJSON
 
 	// Degradation check feature switch
 	updates[SettingKeyDegradationMonitorEnabled] = strconv.FormatBool(settings.DegradationMonitorEnabled)

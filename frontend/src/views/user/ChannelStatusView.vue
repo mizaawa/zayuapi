@@ -61,7 +61,11 @@
           <h2 id="channel-status-notice-title" class="cs-notice-title">
             {{ t('channelStatus.announcementTitle') }}
           </h2>
-          <p class="cs-notice-text">{{ announcement }}</p>
+          <MarkdownContent
+            class="cs-notice-text"
+            data-testid="channel-status-notice-content"
+            :content="announcement"
+          />
         </div>
       </aside>
 
@@ -98,6 +102,7 @@ import {
 } from '@/api/channelMonitor'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
+import MarkdownContent from '@/components/common/MarkdownContent.vue'
 import MonitorCardGrid from '@/components/user/monitor/MonitorCardGrid.vue'
 import { DEFAULT_INTERVAL_SECONDS } from '@/constants/channelMonitor'
 import { useAutoRefresh } from '@/composables/useAutoRefresh'

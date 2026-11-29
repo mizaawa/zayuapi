@@ -561,6 +561,15 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if before.LeaderboardEnabled != after.LeaderboardEnabled {
 		changed = append(changed, "leaderboard_enabled")
 	}
+	if before.RechargeEntryEnabled != after.RechargeEntryEnabled {
+		changed = append(changed, "recharge_entry_enabled")
+	}
+	if before.RechargeEntryAnnouncement != after.RechargeEntryAnnouncement {
+		changed = append(changed, "recharge_entry_announcement")
+	}
+	if !equalRechargeChannels(before.RechargeEntryChannels, after.RechargeEntryChannels) {
+		changed = append(changed, "recharge_entry_channels")
+	}
 	if before.DegradationMonitorEnabled != after.DegradationMonitorEnabled {
 		changed = append(changed, "degradation_monitor_enabled")
 	}
@@ -878,4 +887,18 @@ func stringSetting(value *string, fallback string) string {
 		return fallback
 	}
 	return *value
+}
+
+// equalRechargeChannels reports whether the published recharge channel list is
+// unchanged, so an unrelated settings save never logs a false audit entry.
+func equalRechargeChannels(before, after []service.RechargeChannel) bool {
+	if len(before) != len(after) {
+		return false
+	}
+	for i := range before {
+		if before[i] != after[i] {
+			return false
+		}
+	}
+	return true
 }

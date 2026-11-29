@@ -319,6 +319,11 @@ type SystemSettings struct {
 
 	// 允许终端用户在用量页查看自己的失败请求
 	AllowUserViewErrorRequests bool
+
+	// 充值入口（第三方渠道聚合页）
+	RechargeEntryEnabled      bool
+	RechargeEntryAnnouncement string
+	RechargeEntryChannels     []RechargeChannel
 }
 
 type DefaultSubscriptionSetting struct {
@@ -437,6 +442,11 @@ type PublicSettings struct {
 
 	// 允许终端用户在用量页查看自己的失败请求
 	AllowUserViewErrorRequests bool `json:"allow_user_view_error_requests"`
+
+	// 充值入口（第三方渠道聚合页）
+	RechargeEntryEnabled      bool              `json:"recharge_entry_enabled"`
+	RechargeEntryAnnouncement string            `json:"recharge_entry_announcement"`
+	RechargeEntryChannels     []RechargeChannel `json:"recharge_entry_channels"`
 }
 
 type LoginAgreementDocument struct {

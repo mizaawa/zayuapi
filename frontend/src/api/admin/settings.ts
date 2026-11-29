@@ -9,6 +9,7 @@ import type {
   CustomMenuItem,
   LoginAgreementDocument,
   NotifyEmailEntry,
+  RechargeChannel,
 } from "@/types";
 
 export interface DefaultSubscriptionSetting {
@@ -716,6 +717,9 @@ export interface SystemSettings {
   // Available Channels feature switch
   available_channels_enabled: boolean;
   leaderboard_enabled: boolean;
+  recharge_entry_enabled: boolean;
+  recharge_entry_announcement: string;
+  recharge_entry_channels: RechargeChannel[];
 
   // Degradation check feature switch (降智检测)
   degradation_monitor_enabled: boolean;
@@ -1040,6 +1044,9 @@ export interface UpdateSettingsRequest {
   // Available Channels feature switch
   available_channels_enabled?: boolean;
   leaderboard_enabled?: boolean;
+  recharge_entry_enabled?: boolean;
+  recharge_entry_announcement?: string;
+  recharge_entry_channels?: RechargeChannel[];
 
   // Degradation check feature switch (降智检测)
   degradation_monitor_enabled?: boolean;

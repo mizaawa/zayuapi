@@ -189,6 +189,7 @@ export default {
     expand: '展开',
     logout: '退出登录',
     github: 'GitHub',
+    rechargeEntry: '充值入口',
     mySubscriptions: '我的订阅',
     buySubscription: '充值/订阅',
     exclusivePayment: '专属',

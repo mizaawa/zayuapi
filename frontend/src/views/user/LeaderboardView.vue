@@ -8,6 +8,7 @@
             <h2 id="lb-stage-title" class="lb-stage-title">{{ t('leaderboard.todayTitle') }}</h2>
             <p class="lb-stage-note">{{ t('leaderboard.stageNote') }}</p>
             <div class="lb-stage-tools">
+              <RechargeEntryPrompt v-if="rechargeEntryEnabled" compact />
               <span class="countdown-badge" :title="t('leaderboard.nextUpdate')">
                 <svg class="countdown-ring" viewBox="0 0 20 20" aria-hidden="true">
                   <circle class="countdown-ring-track" cx="10" cy="10" r="8" />
@@ -195,6 +196,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
+import RechargeEntryPrompt from '@/components/user/RechargeEntryPrompt.vue'
+import { useAppStore } from '@/stores/app'
 import leaderboardAPI, { type LeaderboardEntry, type LeaderboardResponse } from '@/api/leaderboard'
 import { formatCompactNumber } from '@/utils/format'
 
@@ -210,6 +213,10 @@ interface CachedLeaderboard {
 }
 
 const { t } = useI18n()
+const appStore = useAppStore()
+const rechargeEntryEnabled = computed(
+  () => appStore.cachedPublicSettings?.recharge_entry_enabled === true,
+)
 const entries = ref<LeaderboardEntry[]>([])
 const data = ref<LeaderboardResponse | null>(null)
 const loading = ref(false)

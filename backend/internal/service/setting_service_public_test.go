@@ -204,3 +204,35 @@ func TestSettingService_GetPublicSettings_FallsBackToConfigForWeChatOAuthCapabil
 	require.False(t, settings.WeChatOAuthMPEnabled)
 	require.False(t, settings.WeChatOAuthMobileEnabled)
 }
+
+func TestSettingService_GetPublicSettings_ExposesRechargeEntry(t *testing.T) {
+	repo := &settingPublicRepoStub{
+		values: map[string]string{
+			SettingKeyRechargeEntryEnabled:      "true",
+			SettingKeyRechargeEntryAnnouncement: "  **Pay safely**  ",
+			SettingKeyRechargeEntryChannels:     `[{"name":"A","url":"https://pay.example.com","description":"fast"}]`,
+		},
+	}
+	svc := NewSettingService(repo, &config.Config{})
+
+	settings, err := svc.GetPublicSettings(context.Background())
+	require.NoError(t, err)
+	require.True(t, settings.RechargeEntryEnabled)
+	require.Equal(t, "**Pay safely**", settings.RechargeEntryAnnouncement)
+	require.Equal(t, []RechargeChannel{{
+		Name:        "A",
+		URL:         "https://pay.example.com",
+		Description: "fast",
+	}}, settings.RechargeEntryChannels)
+}
+
+func TestSettingService_GetPublicSettings_RechargeEntryDefaultsOff(t *testing.T) {
+	repo := &settingPublicRepoStub{values: map[string]string{}}
+	svc := NewSettingService(repo, &config.Config{})
+
+	settings, err := svc.GetPublicSettings(context.Background())
+	require.NoError(t, err)
+	require.False(t, settings.RechargeEntryEnabled)
+	require.Equal(t, "", settings.RechargeEntryAnnouncement)
+	require.Empty(t, settings.RechargeEntryChannels)
+}

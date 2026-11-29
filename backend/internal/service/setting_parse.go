@@ -227,6 +227,11 @@ func (s *SettingService) InitializeDefaultSettings(ctx context.Context) error {
 		SettingKeyAvailableChannelsEnabled: "false",
 		SettingKeyLeaderboardEnabled:       "false",
 
+		// Recharge entry (default disabled; opt-in)
+		SettingKeyRechargeEntryEnabled:      "false",
+		SettingKeyRechargeEntryAnnouncement: "",
+		SettingKeyRechargeEntryChannels:     "[]",
+
 		// Degradation check feature (default disabled; every check spends upstream quota)
 		SettingKeyDegradationMonitorEnabled: "false",
 
@@ -855,6 +860,11 @@ func (s *SettingService) parseSettings(settings map[string]string) *SystemSettin
 	// Available channels feature (default: disabled; strict true)
 	result.AvailableChannelsEnabled = settings[SettingKeyAvailableChannelsEnabled] == "true"
 	result.LeaderboardEnabled = settings[SettingKeyLeaderboardEnabled] == "true"
+
+	// Recharge entry (default disabled; opt-in)
+	result.RechargeEntryEnabled = settings[SettingKeyRechargeEntryEnabled] == "true"
+	result.RechargeEntryAnnouncement = strings.TrimSpace(settings[SettingKeyRechargeEntryAnnouncement])
+	result.RechargeEntryChannels = ParseRechargeChannels(settings[SettingKeyRechargeEntryChannels])
 
 	// Degradation check feature (default: disabled; strict true)
 	result.DegradationMonitorEnabled = settings[SettingKeyDegradationMonitorEnabled] == "true"

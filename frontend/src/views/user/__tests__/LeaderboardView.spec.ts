@@ -1,6 +1,7 @@
 import { defineComponent, nextTick } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { LeaderboardEntry, LeaderboardResponse } from '@/api/leaderboard'
@@ -74,9 +75,11 @@ function mountView(locale: 'zh' | 'en' = 'en'): VueWrapper {
       zh: { ...zhCommon, ...zhDashboard },
     },
   })
+  const pinia = createPinia()
+  setActivePinia(pinia)
   const wrapper = mount(LeaderboardView, {
     global: {
-      plugins: [i18n],
+      plugins: [i18n, pinia],
       stubs: { AppLayout: AppLayoutStub, Icon: true },
     },
   })

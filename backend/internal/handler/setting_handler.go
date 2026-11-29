@@ -148,6 +148,10 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		AvailableChannelsEnabled: settings.AvailableChannelsEnabled,
 		LeaderboardEnabled:       settings.LeaderboardEnabled,
 
+		RechargeEntryEnabled:      settings.RechargeEntryEnabled,
+		RechargeEntryAnnouncement: settings.RechargeEntryAnnouncement,
+		RechargeEntryChannels:     dto.RechargeChannelsFromService(settings.RechargeEntryChannels),
+
 		DegradationMonitorEnabled: settings.DegradationMonitorEnabled,
 
 		ModelPlazaEnabled:     settings.ModelPlazaEnabled,

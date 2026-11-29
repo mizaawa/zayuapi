@@ -293,6 +293,19 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/recharge',
+    name: 'RechargeEntry',
+    component: () => import('@/views/user/RechargeView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Recharge Entry',
+      titleKey: 'recharge.title',
+      descriptionKey: 'recharge.description',
+      requiresRechargeEntry: true,
+    },
+  },
+  {
     path: '/affiliate',
     name: 'Affiliate',
     component: () => import('@/views/user/AffiliateView.vue'),
@@ -1061,7 +1074,7 @@ router.beforeEach(async (to, _from, next) => {
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresLeaderboard || to.meta.requiresDegradationMonitor || to.meta.requiresImageWorkbench || to.meta.requiresVideoWorkbench) && !appStore.publicSettingsLoaded) {
+  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresLeaderboard || to.meta.requiresRechargeEntry || to.meta.requiresDegradationMonitor || to.meta.requiresImageWorkbench || to.meta.requiresVideoWorkbench) && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {
@@ -1103,6 +1116,16 @@ router.beforeEach(async (to, _from, next) => {
     to.meta.requiresLeaderboard &&
     appStore.publicSettingsLoaded &&
     appStore.cachedPublicSettings?.leaderboard_enabled !== true
+  ) {
+    next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
+    return
+  }
+
+  // The recharge entry is opt-in: it stays hidden until an administrator turns it on.
+  if (
+    to.meta.requiresRechargeEntry &&
+    appStore.publicSettingsLoaded &&
+    appStore.cachedPublicSettings?.recharge_entry_enabled !== true
   ) {
     next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
     return

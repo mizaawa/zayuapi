@@ -1,12 +1,77 @@
 <template>
   <AppLayout class="dashboard-layout">
     <div class="space-y-6">
-      <!-- Loading State -->
-      <div v-if="loading" class="flex items-center justify-center py-16">
-        <PageLoader />
+      <div v-if="!stats && statsError" class="card dash-error" role="alert" data-testid="dashboard-error">
+        <Icon name="exclamationCircle" size="lg" />
+        <p>{{ t('admin.dashboard.failedToLoad') }}</p>
+        <button type="button" class="btn btn-secondary" @click="loadDashboardStats">
+          {{ t('common.refresh') }}
+        </button>
+      </div>
+
+      <!-- The page shell paints immediately; values stream in behind these skeletons. -->
+      <div v-else-if="!stats" class="dash-skeleton" data-testid="dashboard-skeleton" aria-busy="true">
+        <section class="dash-overview is-skeleton" aria-hidden="true">
+          <div class="dash-overview-head">
+            <span class="dash-skeleton-line is-title"></span>
+            <span class="dash-skeleton-line is-meta"></span>
+          </div>
+          <div class="dash-metrics">
+            <article v-for="index in 8" :key="index" class="dash-metric is-skeleton">
+              <span class="dash-skeleton-line is-label"></span>
+              <span class="dash-skeleton-line is-value"></span>
+              <span class="dash-skeleton-line is-hint"></span>
+            </article>
+          </div>
+        </section>
+        <section class="card adm-hero is-skeleton" aria-hidden="true">
+          <span class="dash-skeleton-block"></span>
+          <span class="dash-skeleton-block"></span>
+          <span class="dash-skeleton-block is-short"></span>
+        </section>
+        <div class="adm-resources">
+          <span v-for="index in 4" :key="index" class="dash-skeleton-card"></span>
+        </div>
+        <section class="card dash-chart-skeleton" aria-hidden="true">
+          <span class="dash-skeleton-line is-title"></span>
+          <span class="dash-skeleton-block is-chart"></span>
+        </section>
       </div>
 
       <template v-else-if="stats">
+        <!-- Dense at-a-glance metrics; the live hero below carries the short-window picture. -->
+        <section class="dash-overview" data-testid="dashboard-overview">
+          <header class="dash-overview-head">
+            <div class="min-w-0">
+              <h2 class="dash-overview-title">{{ t('admin.dashboard.overviewTitle') }}</h2>
+              <p class="dash-overview-hint">{{ t('admin.dashboard.overviewHint') }}</p>
+            </div>
+            <div class="dash-level-legend" :aria-label="t('admin.dashboard.dataLevel')">
+              <span class="dash-level is-good"><span class="dash-level-dot"></span>{{ t('admin.dashboard.levelGood') }}</span>
+              <span class="dash-level is-warn"><span class="dash-level-dot"></span>{{ t('admin.dashboard.levelWarn') }}</span>
+              <span class="dash-level is-critical"><span class="dash-level-dot"></span>{{ t('admin.dashboard.levelCritical') }}</span>
+              <span class="dash-level is-info"><span class="dash-level-dot"></span>{{ t('admin.dashboard.levelInfo') }}</span>
+            </div>
+          </header>
+
+          <dl class="dash-metrics">
+            <div
+              v-for="metric in metricCards"
+              :key="metric.key"
+              class="dash-metric"
+              :class="`is-${metric.tone}`"
+              :data-metric="metric.key"
+            >
+              <dt class="dash-metric-label">
+                <span class="dash-metric-dot" aria-hidden="true"></span>
+                {{ metric.label }}
+              </dt>
+              <dd class="dash-metric-value" :title="metric.title">{{ metric.value }}</dd>
+              <dd class="dash-metric-hint">{{ metric.hint }}</dd>
+            </div>
+          </dl>
+        </section>
+
         <!-- Live throughput and tokens lead; spend, latency and the request count sit in the strip below. -->
         <section class="card adm-hero">
           <div class="adm-live">
@@ -188,6 +253,49 @@
           </div>
         </div>
 
+        <!-- Today vs lifetime token ledger: the mix bar above is proportional, this is exact. -->
+        <section class="card dash-ledger" data-testid="dashboard-token-ledger">
+          <header class="dash-ledger-head">
+            <div class="min-w-0">
+              <h2 class="dash-overview-title">{{ t('admin.dashboard.tokenLedger') }}</h2>
+              <p class="dash-overview-hint">{{ t('admin.dashboard.tokenLedgerHint') }}</p>
+            </div>
+          </header>
+          <div class="dash-ledger-table" role="table" :aria-label="t('admin.dashboard.tokenLedger')">
+            <div class="dash-ledger-row is-head" role="row">
+              <span role="columnheader">{{ t('admin.dashboard.tokenKind') }}</span>
+              <span role="columnheader">{{ t('admin.dashboard.today') }}</span>
+              <span role="columnheader">{{ t('admin.dashboard.lifetime') }}</span>
+            </div>
+            <div
+              v-for="row in tokenLedgerRows"
+              :key="row.key"
+              class="dash-ledger-row"
+              role="row"
+            >
+              <span role="cell" class="dash-ledger-kind">
+                <span class="dash-ledger-swatch" :style="{ background: row.color }" aria-hidden="true"></span>
+                {{ row.label }}
+              </span>
+              <span role="cell" class="dash-ledger-number" :title="formatNumber(row.today)">
+                {{ formatHeroNumber(row.today) }}
+              </span>
+              <span role="cell" class="dash-ledger-number" :title="formatNumber(row.total)">
+                {{ formatHeroNumber(row.total) }}
+              </span>
+            </div>
+            <div class="dash-ledger-row is-total" role="row">
+              <span role="cell" class="dash-ledger-kind">{{ t('admin.dashboard.totalTokens') }}</span>
+              <span role="cell" class="dash-ledger-number" :title="formatNumber(stats.today_tokens)">
+                {{ formatHeroNumber(stats.today_tokens) }}
+              </span>
+              <span role="cell" class="dash-ledger-number" :title="formatNumber(stats.total_tokens)">
+                {{ formatHeroNumber(stats.total_tokens) }}
+              </span>
+            </div>
+          </div>
+        </section>
+
         <!-- One usage panel: controls in its header, charts below. -->
         <section class="card adm-usage">
           <header class="adm-usage-head">
@@ -299,7 +407,6 @@ import type {
 } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import PageLoader from '@/components/common/PageLoader.vue'
 import Icon from '@/components/icons/Icon.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
@@ -334,7 +441,7 @@ const appStore = useAppStore()
 const router = useRouter()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 const stats = ref<DashboardStats | null>(null)
-const loading = ref(false)
+const statsError = ref(false)
 const chartsLoading = ref(false)
 const userTrendLoading = ref(false)
 const rankingLoading = ref(false)
@@ -420,6 +527,108 @@ const tokenMix = computed(() => {
     total,
     parts: parts.map((part) => ({ ...part, percent: total > 0 ? (Math.max(part.value, 0) / total) * 100 : 0 }))
   }
+})
+
+type DashboardTone = 'good' | 'warn' | 'critical' | 'info' | 'neutral'
+
+const responseTone = (durationMs: number): DashboardTone => {
+  if (durationMs <= 0) return 'neutral'
+  if (durationMs < 1200) return 'good'
+  if (durationMs < 4000) return 'warn'
+  return 'critical'
+}
+
+// The overview strip: dense, exact values with a tone so severity survives
+// colour-blind viewing (the label and dot carry the meaning too).
+const metricCards = computed(() => {
+  const current = stats.value
+  if (!current) return []
+  const todayRequests = toFiniteNumber(current.today_requests)
+  const todayTokens = toFiniteNumber(current.today_tokens)
+  const todayActualCost = toFiniteNumber(current.today_actual_cost)
+  const totalRequests = toFiniteNumber(current.total_requests)
+  const totalTokens = toFiniteNumber(current.total_tokens)
+  const totalActualCost = toFiniteNumber(current.total_actual_cost)
+  const totalAccountCost = toFiniteNumber(current.total_account_cost)
+  const duration = toFiniteNumber(current.average_duration_ms)
+  return [
+    {
+      key: 'today_requests',
+      label: t('admin.dashboard.todayRequests'),
+      value: formatNumber(todayRequests),
+      hint: `${t('common.total')} ${formatNumber(totalRequests)}`,
+      title: formatNumber(todayRequests),
+      tone: 'info' as DashboardTone,
+    },
+    {
+      key: 'today_tokens',
+      label: t('admin.dashboard.todayTokens'),
+      value: formatHeroNumber(todayTokens),
+      hint: `${t('common.total')} ${formatHeroNumber(totalTokens)}`,
+      title: formatNumber(todayTokens),
+      tone: 'good' as DashboardTone,
+    },
+    {
+      key: 'today_actual_cost',
+      label: t('admin.dashboard.todayActualCost'),
+      value: `$${formatCost(todayActualCost)}`,
+      hint: `${t('admin.dashboard.lifetime')} $${formatCost(totalActualCost)}`,
+      title: `$${formatCost(todayActualCost)}`,
+      tone: todayActualCost > 0 ? 'warn' : 'neutral',
+    },
+    {
+      key: 'average_duration_ms',
+      label: t('admin.dashboard.avgResponse'),
+      value: formatDuration(duration),
+      hint: `${formatNumber(current.active_users)} ${t('admin.dashboard.activeUsers')}`,
+      title: formatDuration(duration),
+      tone: responseTone(duration),
+    },
+    {
+      key: 'total_requests',
+      label: t('admin.dashboard.totalRequests'),
+      value: formatNumber(totalRequests),
+      hint: t('admin.dashboard.lifetimeHint'),
+      title: formatNumber(totalRequests),
+      tone: 'info' as DashboardTone,
+    },
+    {
+      key: 'total_tokens',
+      label: t('admin.dashboard.totalTokens'),
+      value: formatHeroNumber(totalTokens),
+      hint: t('admin.dashboard.lifetimeHint'),
+      title: formatNumber(totalTokens),
+      tone: 'good' as DashboardTone,
+    },
+    {
+      key: 'total_actual_cost',
+      label: t('admin.dashboard.totalActualCost'),
+      value: `$${formatCost(totalActualCost)}`,
+      hint: `${t('admin.dashboard.standard')} $${formatCost(current.total_cost)}`,
+      title: `$${formatCost(totalActualCost)}`,
+      tone: 'warn' as DashboardTone,
+    },
+    {
+      key: 'total_account_cost',
+      label: t('admin.dashboard.accountCost'),
+      value: `$${formatCost(totalAccountCost)}`,
+      hint: t('admin.dashboard.costHint'),
+      title: `$${formatCost(totalAccountCost)}`,
+      tone: 'neutral' as DashboardTone,
+    },
+  ]
+})
+
+// Exact token counts behind the proportional mix bar.
+const tokenLedgerRows = computed(() => {
+  const current = stats.value
+  if (!current) return []
+  return [
+    { key: 'input', label: t('admin.dashboard.input'), color: TOKEN_MIX_COLORS.input, today: toFiniteNumber(current.today_input_tokens), total: toFiniteNumber(current.total_input_tokens) },
+    { key: 'output', label: t('admin.dashboard.output'), color: TOKEN_MIX_COLORS.output, today: toFiniteNumber(current.today_output_tokens), total: toFiniteNumber(current.total_output_tokens) },
+    { key: 'cacheWrite', label: t('admin.dashboard.cacheWrite'), color: TOKEN_MIX_COLORS.cacheWrite, today: toFiniteNumber(current.today_cache_creation_tokens), total: toFiniteNumber(current.total_cache_creation_tokens) },
+    { key: 'cacheRead', label: t('admin.dashboard.cacheRead'), color: TOKEN_MIX_COLORS.cacheRead, today: toFiniteNumber(current.today_cache_read_tokens), total: toFiniteNumber(current.total_cache_read_tokens) },
+  ]
 })
 
 const visibleTokenParts = computed(() => tokenMix.value.parts.filter((part) => part.value > 0))
@@ -675,10 +884,8 @@ const onDateRangeChange = (range: {
 // Load data
 const loadDashboardSnapshot = async (includeStats: boolean) => {
   const currentSeq = ++chartLoadSeq
-  if (includeStats && !stats.value) {
-    loading.value = true
-  }
   chartsLoading.value = true
+  if (includeStats) statsError.value = false
   try {
     const response = await adminAPI.dashboard.getSnapshotV2({
       start_date: startDate.value,
@@ -698,11 +905,11 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
     modelStats.value = response.models || []
   } catch (error) {
     if (currentSeq !== chartLoadSeq) return
+    if (includeStats && !stats.value) statsError.value = true
     appStore.showError(t('admin.dashboard.failedToLoad'))
     console.error('Error loading dashboard snapshot:', error)
   } finally {
     if (currentSeq === chartLoadSeq) {
-      loading.value = false
       chartsLoading.value = false
     }
   }
@@ -1496,6 +1703,298 @@ button.adm-resource:hover .adm-resource-chevron {
 
   button.adm-resource:hover .adm-resource-chevron {
     transform: none;
+  }
+}
+/* ---------- Overview strip ---------- */
+.dash-overview {
+  padding: 1.25rem;
+  border-radius: 1.5rem;
+  border: 1px solid var(--md-sys-color-outline);
+  background:
+    radial-gradient(120% 160% at 100% 0%, rgb(92 152 101 / 0.1), transparent 55%),
+    linear-gradient(150deg, #fffef8, #fff9e3 70%, #f7faef);
+  box-shadow: var(--theme-elevation-1);
+}
+
+.dash-overview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.dash-overview-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 720;
+  color: var(--md-sys-color-on-surface);
+}
+
+.dash-overview-hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.dash-level-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  font-size: 0.6875rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.dash-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 600;
+}
+
+.dash-level-dot,
+.dash-metric-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--tone-dot);
+}
+
+/* Levels pair a tint with an ink that keeps WCAG AA contrast; the label and
+ * dot both repeat the meaning so colour is never the only signal. */
+.dash-level.is-good,
+.dash-metric.is-good,
+.dash-tier.is-good {
+  --tone-bg: #e4f0df;
+  --tone-ink: #2e5038;
+  --tone-dot: #249c74;
+}
+
+.dash-level.is-warn,
+.dash-metric.is-warn,
+.dash-tier.is-warn {
+  --tone-bg: #fff3bd;
+  --tone-ink: #7e5600;
+  --tone-dot: #c58400;
+}
+
+.dash-level.is-critical,
+.dash-metric.is-critical,
+.dash-tier.is-critical {
+  --tone-bg: #fdeaea;
+  --tone-ink: #a52a20;
+  --tone-dot: #cf3328;
+}
+
+.dash-level.is-info,
+.dash-metric.is-info,
+.dash-tier.is-info,
+.dash-level.is-neutral,
+.dash-metric.is-neutral,
+.dash-tier.is-neutral {
+  --tone-bg: #faf6e8;
+  --tone-ink: #5b5238;
+  --tone-dot: #9b8c62;
+}
+
+.dash-level.is-good { color: #2e5038; }
+.dash-level.is-warn { color: #7e5600; }
+.dash-level.is-critical { color: #a52a20; }
+.dash-level.is-info { color: #5b5238; }
+
+.dash-metrics {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+  margin: 1rem 0 0;
+}
+
+.dash-metric {
+  min-width: 0;
+  padding: 0.75rem 0.85rem;
+  border-radius: 1rem;
+  border-left: 3px solid var(--tone-dot);
+  background: var(--tone-bg);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.72);
+}
+
+.dash-metric-label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--tone-ink);
+}
+
+.dash-metric-value {
+  margin-top: 0.2rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.5rem;
+  font-weight: 760;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--tone-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-metric-hint {
+  margin-top: 0.1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  color: var(--tone-ink);
+  opacity: 0.78;
+}
+
+/* ---------- Token ledger ---------- */
+.dash-ledger {
+  overflow: hidden;
+}
+
+.dash-ledger-head {
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid rgb(215 193 106 / 0.35);
+}
+
+.dash-ledger-table {
+  padding: 0.35rem 1.25rem 0.9rem;
+}
+
+.dash-ledger-row {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 1.25fr) 1fr 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px dashed rgb(215 193 106 / 0.4);
+  font-size: 0.8125rem;
+  color: var(--md-sys-color-on-surface);
+}
+
+.dash-ledger-row.is-head {
+  padding-top: 0.35rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.dash-ledger-row.is-head span:not(:first-child),
+.dash-ledger-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-ledger-row.is-total {
+  border-bottom: none;
+  font-weight: 700;
+}
+
+.dash-ledger-kind {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.dash-ledger-swatch {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex-shrink: 0;
+  border-radius: 0.2rem;
+}
+
+/* ---------- Loading skeletons ---------- */
+.dash-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  color: #a52a20;
+}
+
+.dash-error p {
+  margin: 0;
+  flex: 1;
+  font-size: 0.875rem;
+}
+
+.dash-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.dash-skeleton-line,
+.dash-skeleton-block,
+.dash-skeleton-card {
+  display: block;
+  border-radius: 0.65rem;
+  background: linear-gradient(
+    90deg,
+    #faf6e8 0%,
+    #fff3bd 45%,
+    #faf6e8 90%
+  );
+  background-size: 220% 100%;
+  animation: dash-shimmer 1.4s ease-in-out infinite;
+}
+
+.dash-skeleton-line.is-title { width: 14rem; height: 1.1rem; }
+.dash-skeleton-line.is-meta { width: 8rem; height: 0.7rem; }
+.dash-skeleton-line.is-label { width: 55%; height: 0.65rem; }
+.dash-skeleton-line.is-value { width: 70%; height: 1.5rem; margin-top: 0.45rem; }
+.dash-skeleton-line.is-hint { width: 45%; height: 0.55rem; margin-top: 0.4rem; }
+.dash-skeleton-block { height: 2.4rem; }
+.dash-skeleton-block.is-short { height: 1.2rem; width: 60%; }
+.dash-skeleton-block.is-chart { height: 15rem; margin-top: 0.9rem; }
+.dash-skeleton-card { min-height: 9rem; border-radius: 1.1rem; }
+
+.adm-hero.is-skeleton {
+  min-height: 18rem;
+}
+
+.dash-chart-skeleton {
+  padding: 1.1rem 1.25rem 1.25rem;
+}
+
+@keyframes dash-shimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -120% 0; }
+}
+
+@media (max-width: 640px) {
+  .dash-overview {
+    padding: 1rem;
+  }
+
+  .dash-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dash-metric-value {
+    font-size: 1.2rem;
+  }
+
+  .dash-ledger-row {
+    grid-template-columns: minmax(6rem, 1.2fr) 1fr 1fr;
+    font-size: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-skeleton-line,
+  .dash-skeleton-block,
+  .dash-skeleton-card {
+    animation: none;
   }
 }
 </style>

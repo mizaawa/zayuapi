@@ -205,6 +205,14 @@ type PaymentService struct {
 	resumeService            *PaymentResumeService
 	affiliateService         *AffiliateService
 	notificationEmailService *NotificationEmailService
+
+	// plansAvailability caches the subscription-plan count used by the sidebar
+	// menu. The payment-access long-poll re-reads access every few seconds, so
+	// querying the plans table on every tick would add needless load.
+	plansAvailabilityMu         sync.Mutex
+	plansAvailabilityValue      bool
+	plansAvailabilityGeneration uint64
+	plansAvailabilityExpires    time.Time
 }
 
 func NewPaymentService(entClient *dbent.Client, registry *payment.Registry, loadBalancer payment.LoadBalancer, redeemService *RedeemService, subscriptionSvc *SubscriptionService, configService *PaymentConfigService, userRepo UserRepository, groupRepo GroupRepository, affiliateService *AffiliateService) *PaymentService {

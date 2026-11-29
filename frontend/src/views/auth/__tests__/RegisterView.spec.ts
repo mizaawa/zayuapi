@@ -146,8 +146,8 @@ describe('RegisterView registration announcement', () => {
     getPublicSettingsMock.mockResolvedValue(publicSettings)
   })
 
-  it('shows enabled plain-text content between the title and email field', async () => {
-    const content = 'Welcome to Sub2API.\n<img src=x onerror=alert(1)>'
+  it('renders enabled Markdown content between the title and email field', async () => {
+    const content = 'Welcome to Sub2API.\n\n**Read the notice**\n\n<img src=x onerror=alert(1)>'
     getPublicSettingsMock.mockResolvedValueOnce({
       ...publicSettings,
       registration_announcement_enabled: true,
@@ -158,8 +158,12 @@ describe('RegisterView registration announcement', () => {
     await flushPromises()
 
     const announcement = wrapper.get('[data-testid="registration-announcement"]')
-    expect(announcement.get('p.mt-1').text()).toBe(content)
-    expect(announcement.find('img').exists()).toBe(false)
+    const rendered = wrapper.get('[data-testid="registration-announcement-content"]')
+    expect(rendered.text()).toContain('Welcome to Sub2API.')
+    expect(rendered.text()).toContain('Read the notice')
+    expect(rendered.html()).toContain('<strong>Read the notice</strong>')
+    expect(rendered.html()).not.toContain('onerror')
+    expect(announcement.html()).not.toContain('<script')
     expect(
       wrapper.get('h1').element.compareDocumentPosition(announcement.element) &
         Node.DOCUMENT_POSITION_FOLLOWING

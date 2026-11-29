@@ -5,6 +5,7 @@ import batchImage from './batchImage'
 import imageWorkbench from './imageWorkbench'
 import videoWorkbench from './videoWorkbench'
 import degradation from './degradation'
+import recharge from './recharge'
 import admin from './admin'
 import misc from './misc'
 
@@ -16,6 +17,7 @@ export default {
   ...imageWorkbench,
   ...videoWorkbench,
   ...degradation,
+  ...recharge,
   admin,
   ...misc,
 }

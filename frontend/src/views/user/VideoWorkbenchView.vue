@@ -5,7 +5,7 @@
         <div class="heading-title"><Icon name="play" size="lg" /><h2>{{ t('videoWorkbench.title') }}</h2></div>
         <span class="activity"><span :class="{ busy: activeCount > 0 }"></span>{{ t('videoWorkbench.activeCount', { count: activeCount, max: settings.max_concurrent }) }}</span>
       </header>
-      <p v-if="settings.announcement" class="announcement" role="status"><Icon name="infoCircle" size="sm" /><span>{{ settings.announcement }}</span></p>
+      <div v-if="settings.announcement" class="announcement" role="status"><Icon name="infoCircle" size="sm" /><MarkdownContent :content="settings.announcement" /></div>
       <div v-if="tab === 'workbench' && (submissionError || recentTaskError)" class="workbench-message error" role="alert">
         <Icon name="exclamationCircle" size="sm" /><span>{{ t(`videoWorkbench.errors.${submissionError || recentTaskError}`) }}</span>
         <button v-if="recentTaskError && !submissionError" type="button" @click="tab = 'tasks'">{{ t('videoWorkbench.viewTask') }}</button>
@@ -127,6 +127,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, type 
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
+import MarkdownContent from '@/components/common/MarkdownContent.vue'
 import Select from '@/components/common/Select.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
@@ -362,7 +363,7 @@ onUnmounted(() => { disposed = true; lifecycle.abort(); modelAbort?.abort(); cle
 h2 { font-size: 21px; font-weight: 600; } .activity { gap: 8px; font-size: 12px; color: var(--md-sys-color-on-surface-variant); white-space: nowrap; }
 .activity > span { width: 6px; height: 6px; border-radius: 50%; background: var(--md-sys-color-outline); } .activity .busy { background: var(--md-sys-color-secondary); }
 .announcement,.workbench-message { display: flex; gap: 10px; align-items: flex-start; padding: 12px 0; margin-bottom: 18px; font-size: 13px; line-height: 1.7; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
-.announcement { flex-shrink: 0; max-height: 120px; overflow-y: auto; } .announcement span { white-space: pre-wrap; overflow-wrap: anywhere; } .announcement svg { flex-shrink: 0; margin-top: 3px; } .error { color: var(--md-sys-color-error, #b3261e); } .workbench-message button { margin-left: auto; text-decoration: underline; }
+.announcement { flex-shrink: 0; max-height: 160px; overflow-y: auto; } .announcement :deep(.markdown-body) { font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; } .announcement svg { flex-shrink: 0; margin-top: 3px; } .error { color: var(--md-sys-color-error, #b3261e); } .workbench-message button { margin-left: auto; text-decoration: underline; }
 .workbench-message span { min-width: 0; overflow-wrap: anywhere; } .workbench-message button,.workbench-message svg { flex-shrink: 0; }
 .parameter-hint { color: var(--md-sys-color-on-surface-variant); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
 .workbench-form { display: grid; padding: 0 0 30px; grid-template-columns: minmax(0,1.13fr) minmax(0,1fr); gap: 42px; }

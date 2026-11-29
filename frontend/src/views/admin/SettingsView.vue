@@ -6478,13 +6478,17 @@
                 <label class="input-label" for="registration-announcement-content">
                   {{ t('admin.settings.features.registrationAnnouncement.content') }}
                 </label>
-                <textarea
+                <MarkdownEditor
                   id="registration-announcement-content"
                   v-model="form.registration_announcement_content"
-                  rows="4"
-                  class="input min-h-24 resize-y"
+                  :rows="4"
                   :placeholder="t('admin.settings.features.registrationAnnouncement.contentPlaceholder')"
-                ></textarea>
+                  :aria-label="t('admin.settings.features.registrationAnnouncement.content')"
+                  :write-label="localText('编辑', 'Write')"
+                  :preview-label="localText('预览', 'Preview')"
+                  :empty-preview-label="localText('暂无可预览内容', 'Nothing to preview yet.')"
+                  :hint="localText('支持 Markdown', 'Markdown supported')"
+                />
               </div>
             </div>
           </div>
@@ -6617,14 +6621,18 @@
               <label class="input-label" for="channel-monitor-announcement">
                 {{ t('admin.settings.features.channelMonitor.announcement') }}
               </label>
-              <textarea
+              <MarkdownEditor
                 id="channel-monitor-announcement"
-                :value="form.channel_monitor_announcement"
-                rows="4"
-                class="input min-h-24 resize-y"
+                v-model="form.channel_monitor_announcement"
+                :rows="4"
+                :max-runes="maxChannelMonitorAnnouncementRunes"
                 :placeholder="t('admin.settings.features.channelMonitor.announcementPlaceholder')"
-                @input="updateChannelMonitorAnnouncement"
-              ></textarea>
+                :aria-label="t('admin.settings.features.channelMonitor.announcement')"
+                :write-label="localText('编辑', 'Write')"
+                :preview-label="localText('预览', 'Preview')"
+                :empty-preview-label="localText('暂无可预览内容', 'Nothing to preview yet.')"
+                :hint="localText('支持 Markdown', 'Markdown supported')"
+              />
               <p class="mt-1 text-xs text-gray-400">
                 {{ t('admin.settings.features.channelMonitor.announcementHint') }}
               </p>
@@ -6744,7 +6752,17 @@
             </div>
             <div>
               <label for="video-workbench-announcement" class="input-label">{{ t('admin.settings.features.videoWorkbench.announcement') }}</label>
-              <textarea id="video-workbench-announcement" v-model="form.video_workbench_announcement" rows="4" maxlength="4000" class="input resize-y"></textarea>
+              <MarkdownEditor
+                id="video-workbench-announcement"
+                v-model="form.video_workbench_announcement"
+                :rows="4"
+                :max-runes="4000"
+                :aria-label="t('admin.settings.features.videoWorkbench.announcement')"
+                :write-label="localText('编辑', 'Write')"
+                :preview-label="localText('预览', 'Preview')"
+                :empty-preview-label="localText('暂无可预览内容', 'Nothing to preview yet.')"
+                :hint="localText('支持 Markdown', 'Markdown supported')"
+              />
             </div>
           </div>
         </div>
@@ -6769,6 +6787,150 @@
                 </p>
               </div>
               <Toggle v-model="form.leaderboard_enabled" />
+            </div>
+          </div>
+        </div>
+
+        <div class="card" data-testid="recharge-entry-settings">
+          <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+            <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ t('admin.settings.features.rechargeEntry.title') }}
+            </h2>
+            <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              {{ t('admin.settings.features.rechargeEntry.description') }}
+            </p>
+          </div>
+          <div class="space-y-5 p-6">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <label for="recharge-entry-enabled" class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                  {{ t('admin.settings.features.rechargeEntry.enabled') }}
+                </label>
+                <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.rechargeEntry.enabledHint') }}
+                </p>
+              </div>
+              <Toggle
+                id="recharge-entry-enabled"
+                v-model="form.recharge_entry_enabled"
+                data-testid="recharge-entry-enabled"
+              />
+            </div>
+
+            <div v-if="form.recharge_entry_enabled" class="space-y-5 border-t border-gray-100 pt-5 dark:border-dark-700">
+              <div>
+                <label for="recharge-entry-announcement" class="input-label">
+                  {{ t('admin.settings.features.rechargeEntry.announcement') }}
+                </label>
+                <p class="mb-2 mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.settings.features.rechargeEntry.announcementHint') }}
+                </p>
+                <MarkdownEditor
+                  id="recharge-entry-announcement"
+                  v-model="form.recharge_entry_announcement"
+                  :rows="6"
+                  :max-runes="12000"
+                  :placeholder="t('admin.settings.features.rechargeEntry.announcementPlaceholder')"
+                  :aria-label="t('admin.settings.features.rechargeEntry.announcement')"
+                  :write-label="localText('编辑', 'Write')"
+                  :preview-label="localText('预览', 'Preview')"
+                  :empty-preview-label="localText('暂无可预览内容', 'Nothing to preview yet.')"
+                  :hint="localText('支持 Markdown，留空则不显示公告', 'Markdown supported; leave empty to hide')"
+                />
+              </div>
+
+              <div class="border-t border-gray-100 pt-5 dark:border-dark-700">
+                <div class="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-medium text-gray-700 dark:text-gray-300">
+                      {{ t('admin.settings.features.rechargeEntry.channels') }}
+                    </p>
+                    <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                      {{ t('admin.settings.features.rechargeEntry.channelsHint') }}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    data-testid="recharge-channel-add"
+                    @click="addRechargeChannel"
+                  >
+                    <Icon name="plus" size="sm" />
+                    {{ t('admin.settings.features.rechargeEntry.addChannel') }}
+                  </button>
+                </div>
+
+                <div v-if="form.recharge_entry_channels.length" class="mt-4 space-y-4">
+                  <div
+                    v-for="(channel, index) in form.recharge_entry_channels"
+                    :key="index"
+                    class="rounded-xl border border-gray-200 bg-gray-50/60 p-4 dark:border-dark-700 dark:bg-dark-800/40"
+                    :data-testid="`recharge-channel-${index}`"
+                  >
+                    <div class="mb-3 flex items-center justify-between gap-3">
+                      <p class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                        {{ t('admin.settings.features.rechargeEntry.channelIndex', { index: index + 1 }) }}
+                      </p>
+                      <button
+                        type="button"
+                        class="rounded p-1 text-gray-500 hover:text-red-600 dark:text-gray-400 dark:hover:text-red-400"
+                        :aria-label="t('admin.settings.features.rechargeEntry.removeChannel')"
+                        :title="t('admin.settings.features.rechargeEntry.removeChannel')"
+                        @click="removeRechargeChannel(index)"
+                      >
+                        <Icon name="trash" size="sm" />
+                      </button>
+                    </div>
+
+                    <div class="grid gap-4 md:grid-cols-2">
+                      <div>
+                        <label :for="`recharge-channel-name-${index}`" class="input-label">
+                          {{ t('admin.settings.features.rechargeEntry.name') }}
+                        </label>
+                        <input
+                          :id="`recharge-channel-name-${index}`"
+                          v-model="channel.name"
+                          type="text"
+                          maxlength="80"
+                          class="input"
+                          :placeholder="t('admin.settings.features.rechargeEntry.namePlaceholder')"
+                        />
+                      </div>
+                      <div>
+                        <label :for="`recharge-channel-url-${index}`" class="input-label">
+                          {{ t('admin.settings.features.rechargeEntry.url') }}
+                        </label>
+                        <input
+                          :id="`recharge-channel-url-${index}`"
+                          v-model="channel.url"
+                          type="url"
+                          maxlength="2048"
+                          class="input"
+                          placeholder="https://"
+                        />
+                      </div>
+                    </div>
+
+                    <div class="mt-4">
+                      <label :for="`recharge-channel-description-${index}`" class="input-label">
+                        {{ t('admin.settings.features.rechargeEntry.channelDescription') }}
+                      </label>
+                      <textarea
+                        :id="`recharge-channel-description-${index}`"
+                        v-model="channel.description"
+                        rows="2"
+                        maxlength="500"
+                        class="input resize-y"
+                        :placeholder="t('admin.settings.features.rechargeEntry.channelDescriptionPlaceholder')"
+                      ></textarea>
+                    </div>
+                  </div>
+                </div>
+
+                <p v-else class="mt-4 rounded-xl border border-dashed border-gray-300 px-4 py-6 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-gray-400">
+                  {{ t('admin.settings.features.rechargeEntry.channelsEmpty') }}
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -8495,6 +8657,7 @@ import type {
   LoginAgreementDocument,
   NotifyEmailEntry,
   Proxy,
+  RechargeChannel,
 } from "@/types";
 import type { ProviderInstance } from "@/types/payment";
 import AppLayout from "@/components/layout/AppLayout.vue";
@@ -8508,6 +8671,7 @@ import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vu
 import GroupBadge from "@/components/common/GroupBadge.vue";
 import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
 import Toggle from "@/components/common/Toggle.vue";
+import MarkdownEditor from "@/components/common/MarkdownEditor.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
 import BackupSettings from "@/views/admin/BackupView.vue";
@@ -9260,6 +9424,10 @@ const form = reactive<SettingsForm>({
   // Available Channels feature switch
   available_channels_enabled: false,
   leaderboard_enabled: false,
+  // Recharge entry (third-party channel aggregation page)
+  recharge_entry_enabled: false,
+  recharge_entry_announcement: "",
+  recharge_entry_channels: [],
   // Degradation check feature switch (降智检测)
   degradation_monitor_enabled: false,
   // Model Plaza feature switches + description
@@ -9279,12 +9447,63 @@ const form = reactive<SettingsForm>({
 });
 
 const maxChannelMonitorAnnouncementRunes = 4000;
+const maxRechargeEntryAnnouncementRunes = 12000;
+const maxRechargeEntryChannels = 50;
 
-function updateChannelMonitorAnnouncement(event: Event): void {
-  const target = event.target as HTMLTextAreaElement;
-  const value = Array.from(target.value).slice(0, maxChannelMonitorAnnouncementRunes).join("");
-  target.value = value;
-  form.channel_monitor_announcement = value;
+function addRechargeChannel(): void {
+  form.recharge_entry_channels.push({ name: "", url: "", description: "" });
+}
+
+function removeRechargeChannel(index: number): void {
+  form.recharge_entry_channels.splice(index, 1);
+}
+
+function normalizeRechargeChannelsForSave(): RechargeChannel[] | null {
+  const normalized: RechargeChannel[] = [];
+  for (const [index, channel] of form.recharge_entry_channels.entries()) {
+    const name = channel.name.trim();
+    const url = channel.url.trim();
+    const description = (channel.description || "").trim();
+    if (!name && !url && !description) continue;
+    const position = index + 1;
+    if (!name) {
+      appStore.showError(localText(`充值渠道 ${position}：请填写名称。`, `Recharge channel ${position}: name is required.`));
+      return null;
+    }
+    if (Array.from(name).length > 80) {
+      appStore.showError(localText(`充值渠道 ${position}：名称最多 80 个字符。`, `Recharge channel ${position}: name must be 80 characters or fewer.`));
+      return null;
+    }
+    if (!url) {
+      appStore.showError(localText(`充值渠道 ${position}：请填写跳转 URL。`, `Recharge channel ${position}: URL is required.`));
+      return null;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      appStore.showError(localText(`充值渠道 ${position}：请填写有效的 http(s) URL。`, `Recharge channel ${position}: enter a valid http(s) URL.`));
+      return null;
+    }
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.host) {
+      appStore.showError(localText(`充值渠道 ${position}：请填写有效的 http(s) URL。`, `Recharge channel ${position}: enter a valid http(s) URL.`));
+      return null;
+    }
+    if (Array.from(url).length > 2048) {
+      appStore.showError(localText(`充值渠道 ${position}：URL 过长。`, `Recharge channel ${position}: URL is too long.`));
+      return null;
+    }
+    if (Array.from(description).length > 500) {
+      appStore.showError(localText(`充值渠道 ${position}：渠道介绍最多 500 个字符。`, `Recharge channel ${position}: description must be 500 characters or fewer.`));
+      return null;
+    }
+    normalized.push({ name, url, description });
+  }
+  if (normalized.length > maxRechargeEntryChannels) {
+    appStore.showError(localText(`最多只能添加 ${maxRechargeEntryChannels} 个充值渠道。`, `At most ${maxRechargeEntryChannels} recharge channels are allowed.`));
+    return null;
+  }
+  return normalized;
 }
 
 // 人机验证 UI 状态：单卡片「总开关 + 服务商单选」，落库仍是三个独立
@@ -10208,6 +10427,15 @@ async function loadSettings() {
     );
     form.registration_announcement_enabled = settings.registration_announcement_enabled ?? false;
     form.registration_announcement_content = settings.registration_announcement_content ?? "";
+    form.recharge_entry_enabled = settings.recharge_entry_enabled ?? false;
+    form.recharge_entry_announcement = settings.recharge_entry_announcement ?? "";
+    form.recharge_entry_channels = Array.isArray(settings.recharge_entry_channels)
+      ? settings.recharge_entry_channels.map((channel) => ({
+          name: channel.name || "",
+          url: channel.url || "",
+          description: channel.description || "",
+        }))
+      : [];
     syncCaptchaProviderSelection();
     form.login_agreement_mode =
       settings.login_agreement_mode === "checkbox" ? "checkbox" : "modal";
@@ -10606,6 +10834,17 @@ async function saveSettings() {
     };
     // Optional URL fields: auto-clear invalid values so they don't cause backend 400 errors
     if (!isValidHttpUrl(form.frontend_url)) form.frontend_url = "";
+    if (Array.from(form.recharge_entry_announcement || "").length > maxRechargeEntryAnnouncementRunes) {
+      appStore.showError(localText(
+        `充值入口公告最多 ${maxRechargeEntryAnnouncementRunes} 个字符。`,
+        `Recharge entry announcement must be ${maxRechargeEntryAnnouncementRunes} characters or fewer.`,
+      ));
+      return;
+    }
+    const normalizedRechargeChannels = normalizeRechargeChannelsForSave();
+    if (normalizedRechargeChannels === null) return;
+    form.recharge_entry_channels = normalizedRechargeChannels;
+    form.recharge_entry_announcement = form.recharge_entry_announcement.trim();
     if (!isValidHttpUrl(form.doc_url)) form.doc_url = "";
     syncWeChatConnectMode();
     const wechatStoredMode = deriveWeChatConnectStoredMode(
@@ -10904,6 +11143,10 @@ async function saveSettings() {
       // Available Channels feature switch
       available_channels_enabled: form.available_channels_enabled,
       leaderboard_enabled: form.leaderboard_enabled,
+      // Recharge entry (third-party channel aggregation page)
+      recharge_entry_enabled: form.recharge_entry_enabled,
+      recharge_entry_announcement: form.recharge_entry_announcement.trim(),
+      recharge_entry_channels: form.recharge_entry_channels,
       // Degradation check feature switch
       degradation_monitor_enabled: form.degradation_monitor_enabled,
       // Model Plaza feature switches + description
