@@ -342,28 +342,38 @@ func init() {
 	announcementDescContent := announcementFields[1].Descriptor()
 	// announcement.ContentValidator is a validator for the "content" field. It is called by the builders before save.
 	announcement.ContentValidator = announcementDescContent.Validators[0].(func(string) error)
+	// announcementDescCategory is the schema descriptor for category field.
+	announcementDescCategory := announcementFields[2].Descriptor()
+	// announcement.DefaultCategory holds the default value on creation for the category field.
+	announcement.DefaultCategory = announcementDescCategory.Default.(string)
+	// announcement.CategoryValidator is a validator for the "category" field. It is called by the builders before save.
+	announcement.CategoryValidator = announcementDescCategory.Validators[0].(func(string) error)
 	// announcementDescStatus is the schema descriptor for status field.
-	announcementDescStatus := announcementFields[2].Descriptor()
+	announcementDescStatus := announcementFields[3].Descriptor()
 	// announcement.DefaultStatus holds the default value on creation for the status field.
 	announcement.DefaultStatus = announcementDescStatus.Default.(string)
 	// announcement.StatusValidator is a validator for the "status" field. It is called by the builders before save.
 	announcement.StatusValidator = announcementDescStatus.Validators[0].(func(string) error)
 	// announcementDescNotifyMode is the schema descriptor for notify_mode field.
-	announcementDescNotifyMode := announcementFields[3].Descriptor()
+	announcementDescNotifyMode := announcementFields[4].Descriptor()
 	// announcement.DefaultNotifyMode holds the default value on creation for the notify_mode field.
 	announcement.DefaultNotifyMode = announcementDescNotifyMode.Default.(string)
 	// announcement.NotifyModeValidator is a validator for the "notify_mode" field. It is called by the builders before save.
 	announcement.NotifyModeValidator = announcementDescNotifyMode.Validators[0].(func(string) error)
 	// announcementDescIsPinned is the schema descriptor for is_pinned field.
-	announcementDescIsPinned := announcementFields[4].Descriptor()
+	announcementDescIsPinned := announcementFields[5].Descriptor()
 	// announcement.DefaultIsPinned holds the default value on creation for the is_pinned field.
 	announcement.DefaultIsPinned = announcementDescIsPinned.Default.(bool)
+	// announcementDescIsCategoryPinned is the schema descriptor for is_category_pinned field.
+	announcementDescIsCategoryPinned := announcementFields[6].Descriptor()
+	// announcement.DefaultIsCategoryPinned holds the default value on creation for the is_category_pinned field.
+	announcement.DefaultIsCategoryPinned = announcementDescIsCategoryPinned.Default.(bool)
 	// announcementDescCreatedAt is the schema descriptor for created_at field.
-	announcementDescCreatedAt := announcementFields[10].Descriptor()
+	announcementDescCreatedAt := announcementFields[12].Descriptor()
 	// announcement.DefaultCreatedAt holds the default value on creation for the created_at field.
 	announcement.DefaultCreatedAt = announcementDescCreatedAt.Default.(func() time.Time)
 	// announcementDescUpdatedAt is the schema descriptor for updated_at field.
-	announcementDescUpdatedAt := announcementFields[11].Descriptor()
+	announcementDescUpdatedAt := announcementFields[13].Descriptor()
 	// announcement.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	announcement.DefaultUpdatedAt = announcementDescUpdatedAt.Default.(func() time.Time)
 	// announcement.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.

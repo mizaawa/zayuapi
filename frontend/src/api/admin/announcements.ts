@@ -5,6 +5,7 @@
 import { apiClient } from '../client'
 import type {
   Announcement,
+  AnnouncementStats,
   AnnouncementUserReadStatus,
   BasePaginationResponse,
   CreateAnnouncementRequest,
@@ -15,6 +16,7 @@ export async function list(
   page: number = 1,
   pageSize: number = 20,
   filters?: {
+    category?: string
     status?: string
     search?: string
     sort_by?: string
@@ -53,11 +55,23 @@ export async function deleteAnnouncement(id: number): Promise<{ message: string 
 
 export interface PinAnnouncementResponse {
   announcement: Announcement
+  scope?: 'global' | 'category'
+  category?: string
   replaced_announcement_id?: number
 }
 
 export async function togglePin(id: number): Promise<PinAnnouncementResponse> {
   const { data } = await apiClient.post<PinAnnouncementResponse>(`/admin/announcements/${id}/pin`)
+  return data
+}
+
+export async function toggleCategoryPin(id: number): Promise<PinAnnouncementResponse> {
+  const { data } = await apiClient.post<PinAnnouncementResponse>(`/admin/announcements/${id}/category-pin`)
+  return data
+}
+
+export async function stats(): Promise<AnnouncementStats> {
+  const { data } = await apiClient.get<AnnouncementStats>('/admin/announcements/stats')
   return data
 }
 
@@ -91,6 +105,8 @@ const announcementsAPI = {
   update,
   delete: deleteAnnouncement,
   togglePin,
+  toggleCategoryPin,
+  stats,
   getReadStatus
 }
 

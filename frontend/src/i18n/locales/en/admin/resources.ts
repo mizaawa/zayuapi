@@ -374,11 +374,11 @@ export default {
     // Announcements
     announcements: {
       title: 'Announcements',
-      description: 'Create announcements and target by conditions',
+      description: 'Manage categories, pins and readership in one place',
       createAnnouncement: 'Create Announcement',
       editAnnouncement: 'Edit Announcement',
       deleteAnnouncement: 'Delete Announcement',
-      searchAnnouncements: 'Search announcements...',
+      searchAnnouncements: 'Search title or content...',
       status: 'Status',
       allStatus: 'All Status',
       columns: {
@@ -399,6 +399,44 @@ export default {
         silent: 'Silent',
         popup: 'Popup'
       },
+      categories: {
+        all: 'All',
+        system: 'System',
+        pricing: 'Pricing',
+        model: 'Models'
+      },
+      categoryHints: {
+        system: 'Site, service and maintenance notices',
+        pricing: 'Price, billing and plan changes',
+        model: 'Model launches and capability changes'
+      },
+      filterLabel: 'Announcement categories',
+      stats: {
+        total: 'Total',
+        active: 'Active',
+        globalPinned: 'Global pin',
+        categoryPinned: 'Board pin'
+      },
+      pinnedGlobal: 'Global pin',
+      pinnedCategory: 'Board pin',
+      pinGlobal: 'Pin globally',
+      unpinGlobal: 'Remove global pin',
+      pinCategory: 'Pin to board',
+      unpinCategory: 'Remove board pin',
+      pinGlobalSuccess: 'Pinned globally',
+      pinGlobalReplaced: 'Pinned globally and replaced the previous global pin',
+      unpinGlobalSuccess: 'Global pin removed',
+      pinCategorySuccess: 'Pinned to this board',
+      pinCategoryReplaced: 'Pinned to this board and replaced its previous pin',
+      unpinCategorySuccess: 'Board pin removed',
+      pinScopeHint: 'Only one global pin exists; each category has at most one board pin. Both can apply to the same announcement.',
+      pinGlobalHint: 'Leads every category',
+      pinCategoryHint: 'Leads its own category',
+      readCountShort: '{count} readers',
+      readProgress: 'Read progress',
+      updatedAt: 'Updated {time}',
+      noResults: 'No announcements match',
+      noResultsHint: 'Try another category, status or keyword',
       form: {
         title: 'Title',
         content: 'Content (Markdown supported)',
@@ -419,7 +457,31 @@ export default {
         conditionBalance: 'Balance',
         operator: 'Operator',
         balanceValue: 'Balance threshold',
-        selectPackages: 'Select packages'
+        selectPackages: 'Select packages',
+        category: 'Category',
+        categoryHint: 'Controls which capsule the announcement appears in',
+        pins: 'Pins',
+        publish: 'Publishing',
+        schedule: 'Schedule',
+        audience: 'Audience',
+        markdownTools: 'Markdown tools',
+        write: 'Write',
+        preview: 'Preview',
+        previewEmpty: 'Rendered Markdown appears here',
+        charCount: '{count} characters',
+        titlePlaceholder: 'Give the announcement a clear title',
+        contentPlaceholder: 'Markdown supported: headings, lists, tables, code blocks, links…',
+        bold: 'Bold',
+        italic: 'Italic',
+        heading: 'Heading',
+        quote: 'Quote',
+        bulletList: 'Bullet list',
+        numberedList: 'Numbered list',
+        link: 'Link',
+        inlineCode: 'Inline code',
+        codeBlock: 'Code block',
+        table: 'Table',
+        divider: 'Divider'
       },
       operators: {
         gt: '>',
@@ -440,6 +502,9 @@ export default {
       pinSuccess: 'Announcement pinned',
       pinReplaced: 'Announcement pinned and the previous pin replaced',
       unpinSuccess: 'Announcement unpinned',
+      created: 'Announcement created',
+      updated: 'Announcement updated',
+      invalidSchedule: 'Start time must be before end time',
       failedToPin: 'Failed to update the announcement pin',
       eligible: 'Eligible',
       readAt: 'Read at',
@@ -450,7 +515,8 @@ export default {
       failedToUpdate: 'Failed to update announcement',
       failedToDelete: 'Failed to delete announcement',
       failedToLoadReadStatus: 'Failed to load read status',
-      deleteConfirm: 'Are you sure you want to delete this announcement? This action cannot be undone.'
+      deleteConfirm: 'Are you sure you want to delete this announcement? This action cannot be undone.',
+      deletePinWarning: 'This announcement holds a pin. Deleting it frees that slot.'
     },
 
     // Promo Codes

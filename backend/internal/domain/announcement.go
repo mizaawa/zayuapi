@@ -14,6 +14,27 @@ const (
 )
 
 const (
+	AnnouncementCategorySystem  = "system"
+	AnnouncementCategoryPricing = "pricing"
+	AnnouncementCategoryModel   = "model"
+)
+
+var AnnouncementCategories = []string{
+	AnnouncementCategorySystem,
+	AnnouncementCategoryPricing,
+	AnnouncementCategoryModel,
+}
+
+func IsValidAnnouncementCategory(category string) bool {
+	for _, candidate := range AnnouncementCategories {
+		if category == candidate {
+			return true
+		}
+	}
+	return false
+}
+
+const (
 	AnnouncementNotifyModeSilent = "silent"
 	AnnouncementNotifyModePopup  = "popup"
 )
@@ -33,8 +54,9 @@ const (
 )
 
 var (
-	ErrAnnouncementNotFound      = infraerrors.NotFound("ANNOUNCEMENT_NOT_FOUND", "announcement not found")
-	ErrAnnouncementInvalidTarget = infraerrors.BadRequest("ANNOUNCEMENT_INVALID_TARGET", "invalid announcement targeting rules")
+	ErrAnnouncementNotFound        = infraerrors.NotFound("ANNOUNCEMENT_NOT_FOUND", "announcement not found")
+	ErrAnnouncementInvalidTarget   = infraerrors.BadRequest("ANNOUNCEMENT_INVALID_TARGET", "invalid announcement targeting rules")
+	ErrAnnouncementInvalidCategory = infraerrors.BadRequest("ANNOUNCEMENT_CATEGORY_INVALID", "announcement category is invalid")
 )
 
 type AnnouncementTargeting struct {
@@ -200,19 +222,22 @@ func (c AnnouncementCondition) validate() error {
 }
 
 type Announcement struct {
-	ID         int64
-	Title      string
-	Content    string
-	Status     string
-	NotifyMode string
-	IsPinned   bool
-	Targeting  AnnouncementTargeting
-	StartsAt   *time.Time
-	EndsAt     *time.Time
-	CreatedBy  *int64
-	UpdatedBy  *int64
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID               int64
+	Title            string
+	Content          string
+	Category         string
+	Status           string
+	NotifyMode       string
+	IsPinned         bool
+	IsCategoryPinned bool
+	ReadCount        int64
+	Targeting        AnnouncementTargeting
+	StartsAt         *time.Time
+	EndsAt           *time.Time
+	CreatedBy        *int64
+	UpdatedBy        *int64
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 func (a *Announcement) IsActiveAt(now time.Time) bool {

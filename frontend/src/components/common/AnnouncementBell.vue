@@ -1,465 +1,474 @@
 <template>
-  <div>
-    <!-- 铃铛按钮 -->
+  <div class="ann-bell-root">
     <button
-      @click="openModal"
-      class="relative flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-all hover:bg-gray-100 hover:scale-105 dark:text-gray-400 dark:hover:bg-dark-800"
-      :class="{ 'text-primary-700': unreadCount > 0 }"
+      type="button"
+      class="ann-bell-button"
+      :class="{ 'is-unread': unreadCount > 0 }"
       :aria-label="t('announcements.title')"
+      data-testid="announcement-bell"
+      @click="openModal"
     >
       <Icon name="bell" size="md" />
-      <!-- 未读红点 -->
-      <span
-        v-if="unreadCount > 0"
-        class="absolute right-1 top-1 flex h-2 w-2"
-      >
-        <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75"></span>
-        <span class="relative inline-flex h-2 w-2 rounded-full bg-red-500"></span>
+      <span v-if="unreadCount > 0" class="ann-bell-badge" aria-hidden="true">
+        <span class="ann-bell-badge-dot"></span>
       </span>
     </button>
 
-    <!-- 公告列表 Modal -->
     <Teleport to="body">
-      <Transition name="modal-fade">
-        <div
-          v-if="isModalOpen"
-          class="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-[8vh] backdrop-blur-sm"
-          @click="closeModal"
-        >
+      <Transition name="ann-modal">
+        <div v-if="isOpen" class="ann-overlay" @click.self="closeModal">
           <div
+            ref="dialogRef"
+            class="ann-dialog"
             role="dialog"
             aria-modal="true"
-            :aria-label="t('announcements.title')"
-            class="announcement-surface w-full max-w-[620px] overflow-hidden rounded-3xl shadow-2xl ring-1 ring-black/5"
-            @click.stop
+            :aria-label="selected ? selected.title : t('announcements.title')"
+            data-testid="announcement-dialog"
           >
-            <div class="announcement-header px-5 py-5 sm:px-6">
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <div class="announcement-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-lg">
-                      <Icon name="bell" size="sm" />
-                    </div>
-                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
-                      {{ t('announcements.title') }}
-                    </h2>
-                  </div>
-                  <p v-if="unreadCount > 0" class="mt-2 text-sm text-gray-600 dark:text-gray-400">
-                    <span class="font-medium text-primary-700">{{ unreadCount }}</span>
-                    {{ t('announcements.unread') }}
-                  </p>
-                </div>
-                <div class="flex items-center gap-2">
-                  <button
-                    v-if="unreadCount > 0"
-                    @click="markAllAsRead"
-                    :disabled="loading"
-                    class="btn btn-primary !px-3 !py-2 !text-xs"
-                  >
-                    {{ t('announcements.markAllRead') }}
-                  </button>
-                  <button
-                    @click="closeModal"
-                    class="flex h-9 w-9 items-center justify-center rounded-lg bg-white/50 text-gray-500 backdrop-blur-sm transition-all hover:bg-white hover:text-gray-700 dark:bg-dark-700/50 dark:text-gray-400 dark:hover:bg-dark-700 dark:hover:text-gray-300"
-                    :aria-label="t('common.close')"
-                  >
-                    <Icon name="x" size="sm" />
-                  </button>
-                </div>
+            <span class="ann-grabber" aria-hidden="true"></span>
+
+            <header class="ann-head">
+              <div class="ann-head-copy">
+                <h2 class="ann-title">{{ t('announcements.title') }}</h2>
+                <p v-if="!selected && unreadCount > 0" class="ann-unread-line">
+                  <span class="ann-unread-pulse" aria-hidden="true"></span>
+                  {{ t('announcements.unreadCount', { count: unreadCount }) }}
+                </p>
+                <p v-else-if="!selected && announcements.length > 0" class="ann-unread-line is-clear">{{ t('announcements.allMarkedAsRead') }}</p>
               </div>
-            </div>
-
-            <!-- Body -->
-            <div class="max-h-[65vh] overflow-y-auto">
-              <!-- Loading -->
-              <div v-if="loading" class="flex items-center justify-center py-16">
-                <div class="relative">
-                  <div class="h-12 w-12 animate-spin rounded-full border-4 border-gray-200 border-t-primary-500"></div>
-                </div>
-              </div>
-
-              <!-- Announcements List -->
-              <div v-else-if="announcements.length > 0">
-                <div
-                  v-for="item in announcements"
-                  :key="item.id"
-                  role="button"
-                  tabindex="0"
-                  class="group relative flex cursor-pointer items-center gap-3 border-b border-gray-200 px-5 py-4 transition-colors hover:bg-primary-50 sm:gap-4 sm:px-6"
-                  :class="{ 'bg-primary-50': !item.read_at }"
-                  style="min-height: 72px"
-                  @click="openDetail(item)"
-                  @keydown.enter="openDetail(item)"
-                  @keydown.space.prevent="openDetail(item)"
-                >
-                  <!-- Status Indicator -->
-                  <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center">
-                    <div
-                      v-if="!item.read_at"
-                      class="announcement-icon relative flex h-10 w-10 items-center justify-center rounded-lg"
-                    >
-                      <!-- Icon -->
-                      <svg class="relative z-10 h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                    <div
-                      v-else
-                      class="flex h-10 w-10 items-center justify-center rounded-xl bg-gray-100 text-gray-400 dark:bg-dark-700 dark:text-gray-600"
-                    >
-                      <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                  </div>
-
-                  <!-- Content -->
-                  <div class="flex min-w-0 flex-1 items-center justify-between gap-4">
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-center gap-2">
-                        <h3 class="min-w-0 truncate text-sm font-medium text-gray-900">{{ item.title }}</h3>
-                        <span v-if="item.is_pinned" class="announcement-badge" data-testid="announcement-list-pinned">
-                          <Icon name="pin" size="xs" />
-                          {{ t('announcements.pinned') }}
-                        </span>
-                      </div>
-                      <div class="mt-1 flex flex-wrap items-center gap-2">
-                        <time class="text-xs text-gray-500 dark:text-gray-400">
-                          {{ formatRelativeTime(item.created_at) }}
-                        </time>
-                        <span
-                          v-if="!item.read_at"
-                          class="announcement-badge"
-                        >
-                          {{ t('announcements.unread') }}
-                        </span>
-                      </div>
-                    </div>
-
-                    <!-- Arrow -->
-                    <div class="flex-shrink-0">
-                      <svg
-                        class="h-5 w-5 text-gray-400 transition-transform group-hover:translate-x-1 dark:text-gray-600"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        stroke-width="2"
-                      >
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-                      </svg>
-                    </div>
-                  </div>
-
-                  <!-- Unread indicator bar -->
-                  <div
-                    v-if="!item.read_at"
-                    class="announcement-accent absolute left-0 top-0 h-full w-1"
-                  ></div>
-                </div>
-              </div>
-
-              <!-- Empty State -->
-              <div v-else class="flex flex-col items-center justify-center py-16">
-                <div class="relative mb-4">
-                  <div class="flex h-20 w-20 items-center justify-center rounded-full bg-gradient-to-br from-gray-100 to-gray-200 dark:from-dark-700 dark:to-dark-600">
-                    <Icon name="inbox" size="xl" class="text-gray-400 dark:text-gray-500" />
-                  </div>
-                  <div class="absolute -right-1 -top-1 flex h-6 w-6 items-center justify-center rounded-full bg-green-500 text-white">
-                    <svg class="h-3.5 w-3.5" fill="currentColor" viewBox="0 0 20 20">
-                      <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
-                    </svg>
-                  </div>
-                </div>
-                <p class="text-sm font-medium text-gray-900 dark:text-white">{{ t('announcements.empty') }}</p>
-                <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('announcements.emptyDescription') }}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
-
-    <!-- 公告详情 Modal -->
-    <Teleport to="body">
-      <Transition name="modal-fade">
-        <div
-          v-if="detailModalOpen && selectedAnnouncement"
-          class="fixed inset-0 z-[110] flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-[6vh] backdrop-blur-sm"
-          @click="closeDetail"
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            :aria-label="selectedAnnouncement.title"
-            class="announcement-surface w-full max-w-[780px] overflow-hidden rounded-3xl shadow-2xl ring-1 ring-black/5"
-            @click.stop
-          >
-            <div class="announcement-header px-5 py-5 sm:px-8 sm:py-6">
-              <div class="relative z-10 flex items-start justify-between gap-4">
-                <div class="flex-1 min-w-0">
-                  <!-- Icon and Category -->
-                  <div class="mb-3 flex flex-wrap items-center gap-2">
-                    <div class="announcement-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-lg">
-                      <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="announcement-badge">
-                        {{ t('announcements.title') }}
-                      </span>
-                      <span v-if="selectedAnnouncement.is_pinned" class="announcement-badge" data-testid="announcement-detail-pinned">
-                        <Icon name="pin" size="xs" />
-                        {{ t('announcements.pinned') }}
-                      </span>
-                      <span
-                        v-if="!selectedAnnouncement.read_at"
-                        class="announcement-badge"
-                      >
-                        {{ t('announcements.unread') }}
-                      </span>
-                    </div>
-                  </div>
-
-                  <!-- Title -->
-                  <h2 class="mb-3 break-words text-xl font-bold leading-snug text-gray-900 sm:text-2xl">
-                    {{ selectedAnnouncement.title }}
-                  </h2>
-
-                  <!-- Meta Info -->
-                  <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-600">
-                    <div class="flex items-center gap-1.5">
-                      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      <time>{{ formatRelativeWithDateTime(selectedAnnouncement.created_at) }}</time>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                      </svg>
-                      <span>{{ selectedAnnouncement.read_at ? t('announcements.read') : t('announcements.unread') }}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Close button -->
+              <div class="ann-head-actions">
                 <button
-                  @click="closeDetail"
-                  class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-white/50 text-gray-500 backdrop-blur-sm transition-all hover:bg-white hover:text-gray-700 hover:shadow-lg dark:bg-dark-700/50 dark:text-gray-400 dark:hover:bg-dark-700 dark:hover:text-gray-300"
-                  :aria-label="t('common.close')"
+                  type="button"
+                  class="ann-icon-button"
+                  :class="{ 'is-loading': loading }"
+                  :title="t('common.refresh')"
+                  :aria-label="t('common.refresh')"
+                  data-testid="announcement-refresh"
+                  @click="refresh"
+                >
+                  <Icon name="refresh" size="sm" />
+                </button>
+                <button
+                  type="button"
+                  class="ann-icon-button"
+                  :title="t('announcements.closeAnnouncement')"
+                  :aria-label="t('announcements.closeAnnouncement')"
+                  data-testid="announcement-close"
+                  @click="closeModal"
                 >
                   <Icon name="x" size="md" />
                 </button>
               </div>
-            </div>
+            </header>
 
-            <!-- Body with Enhanced Markdown -->
-            <div class="max-h-[60vh] overflow-y-auto px-5 py-6 sm:px-8 sm:py-8">
-              <!-- Content with decorative border -->
-              <div class="relative">
-                <!-- Decorative left border -->
-                <div class="announcement-accent absolute bottom-0 left-0 top-0 w-1 rounded-full"></div>
-
-                <div class="pl-4 sm:pl-6">
-                  <div
-                    class="markdown-body prose prose-sm max-w-none dark:prose-invert"
-                    v-html="renderMarkdown(selectedAnnouncement.content)"
-                  ></div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Footer with Actions -->
-            <div class="announcement-footer px-5 py-4 sm:px-8 sm:py-5">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-                  <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  <span>{{ selectedAnnouncement.read_at ? t('announcements.readStatus') : t('announcements.markReadHint') }}</span>
-                </div>
-                <div class="ml-auto flex flex-wrap items-center justify-end gap-3">
+            <template v-if="!selected">
+              <div class="ann-filters" role="tablist" :aria-label="t('announcements.filterLabel')">
+                <div class="ann-capsules">
                   <button
-                    @click="closeDetail"
-                    class="btn btn-secondary"
+                    v-for="tab in tabs"
+                    :key="tab.key"
+                    type="button"
+                    role="tab"
+                    class="ann-capsule"
+                    :class="{ 'is-active': activeCategory === tab.key }"
+                    :aria-selected="activeCategory === tab.key"
+                    :data-testid="`announcement-tab-${tab.key}`"
+                    @click="selectCategory(tab.key)"
                   >
-                    {{ t('common.close') }}
-                  </button>
-                  <button
-                    v-if="!selectedAnnouncement.read_at"
-                    @click="markAsReadAndClose(selectedAnnouncement.id)"
-                    class="btn btn-primary"
-                  >
-                    <span class="flex items-center gap-2">
-                      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-                      </svg>
-                      {{ t('announcements.markRead') }}
-                    </span>
+                    <span class="ann-capsule-label">{{ tab.label }}</span>
+                    <span v-if="tab.unread > 0" class="ann-capsule-dot" :title="t('announcements.unread')" :aria-label="t('announcements.unread')"></span>
+                    <span v-if="tab.count > 0" class="ann-capsule-count">{{ tab.count }}</span>
                   </button>
                 </div>
+                <button
+                  type="button"
+                  class="ann-unread-toggle"
+                  :class="{ 'is-active': unreadOnly }"
+                  :aria-pressed="unreadOnly"
+                  data-testid="announcement-unread-only"
+                  @click="unreadOnly = !unreadOnly"
+                >
+                  <span class="ann-unread-toggle-dot" aria-hidden="true"></span>
+                  {{ t('announcements.unreadOnlyLabel') }}
+                </button>
               </div>
-            </div>
+              <div class="ann-body" data-testid="announcement-list">
+                <div v-if="showSkeleton" class="ann-skeleton" aria-busy="true" aria-label="loading">
+                  <div class="ann-skeleton-pinned">
+                    <span v-for="index in 2" :key="index" class="ann-skeleton-card"></span>
+                  </div>
+                  <div v-for="index in 4" :key="`row-${index}`" class="ann-skeleton-row">
+                    <span class="ann-skeleton-dot"></span>
+                    <div class="ann-skeleton-lines">
+                      <span class="ann-skeleton-line is-title"></span>
+                      <span class="ann-skeleton-line"></span>
+                    </div>
+                  </div>
+                  <p class="ann-skeleton-hint">{{ t('announcements.loading') }}</p>
+                </div>
+
+                <template v-else>
+                  <section v-if="pinnedVisible.length > 0" class="ann-pinned" :aria-label="t('announcements.pinnedSection')">
+                    <header class="ann-section-head">
+                      <div class="ann-section-title">
+                        <Icon name="pin" size="sm" />
+                        {{ t('announcements.pinnedSection') }}
+                      </div>
+                      <div class="ann-track-actions">
+                        <button type="button" class="ann-track-button" :title="t('announcements.scrollLeft')" :aria-label="t('announcements.scrollLeft')" @click="scrollPinned(-1)">
+                          <Icon name="chevronLeft" size="sm" />
+                        </button>
+                        <button type="button" class="ann-track-button" :title="t('announcements.scrollRight')" :aria-label="t('announcements.scrollRight')" @click="scrollPinned(1)">
+                          <Icon name="chevronRight" size="sm" />
+                        </button>
+                      </div>
+                    </header>
+                    <div ref="pinnedTrack" class="ann-pinned-track" :aria-label="t('announcements.scrollPinned')" tabindex="0" @keydown.left.prevent="scrollPinned(-1)" @keydown.right.prevent="scrollPinned(1)">
+                      <button
+                        v-for="item in pinnedVisible"
+                        :key="`pin-${item.id}`"
+                        type="button"
+                        class="ann-pin-card"
+                        :class="{ 'is-unread': !item.read_at }"
+                        :data-testid="`announcement-pinned-${item.id}`"
+                        @click="openDetail(item)"
+                      >
+                        <span class="ann-pin-card-head">
+                          <span class="ann-category-chip" :class="`is-${categoryOf(item)}`">
+                            <span class="ann-category-dot" aria-hidden="true"></span>
+                            {{ categoryLabel(categoryOf(item)) }}
+                          </span>
+                          <span v-if="!item.read_at" class="ann-unread-dot" :title="t('announcements.unread')" :aria-label="t('announcements.unread')"></span>
+                        </span>
+                        <span class="ann-pin-card-title">{{ item.title }}</span>
+                        <span class="ann-pin-badges">
+                          <span v-if="item.is_pinned" class="ann-pin-badge is-global">
+                            <Icon name="globe" size="xs" />
+                            {{ t('announcements.globalPinned') }}
+                          </span>
+                          <span v-if="item.is_category_pinned" class="ann-pin-badge">
+                            <Icon name="pin" size="xs" />
+                            {{ t('announcements.categoryPinned') }}
+                          </span>
+                        </span>
+                      </button>
+                    </div>
+                  </section>
+                  <section v-if="visibleAnnouncements.length > 0" class="ann-list" :aria-label="t('announcements.title')">
+                    <button
+                      v-for="item in visibleAnnouncements"
+                      :key="item.id"
+                      type="button"
+                      class="ann-row"
+                      :class="{ 'is-unread': !item.read_at }"
+                      :data-testid="`announcement-row-${item.id}`"
+                      @click="openDetail(item)"
+                    >
+                      <span class="ann-row-rail" aria-hidden="true"></span>
+                      <span class="ann-row-main">
+                        <span class="ann-row-meta">
+                          <span class="ann-category-chip" :class="`is-${categoryOf(item)}`">
+                            <span class="ann-category-dot" aria-hidden="true"></span>
+                            {{ categoryLabel(categoryOf(item)) }}
+                          </span>
+                          <span v-if="item.is_pinned" class="ann-pin-badge is-global">
+                            <Icon name="globe" size="xs" />
+                            {{ t('announcements.globalPinned') }}
+                          </span>
+                          <span v-if="item.is_category_pinned" class="ann-pin-badge">
+                            <Icon name="pin" size="xs" />
+                            {{ t('announcements.categoryPinned') }}
+                          </span>
+                          <span v-if="!item.read_at" class="ann-row-new">
+                            <span class="ann-unread-dot" aria-hidden="true"></span>
+                            {{ t('announcements.unread') }}
+                          </span>
+                        </span>
+                        <span class="ann-row-title">{{ item.title }}</span>
+                        <span class="ann-row-excerpt">{{ excerpt(item.content) }}</span>
+                        <span class="ann-row-time">
+                          <Icon name="clock" size="xs" />
+                          <time :datetime="item.created_at">{{ formatRelativeWithDateTime(item.created_at) }}</time>
+                        </span>
+                      </span>
+                      <span class="ann-row-arrow" aria-hidden="true">
+                        <Icon name="chevronRight" size="sm" />
+                      </span>
+                    </button>
+                  </section>
+                  <div v-else class="ann-empty" :data-testid="emptyTestId">
+                    <span class="ann-empty-icon"><Icon name="inbox" size="lg" /></span>
+                    <p class="ann-empty-title">{{ emptyTitle }}</p>
+                    <p class="ann-empty-copy">{{ emptyCopy }}</p>
+                    <button type="button" class="ann-ghost-button" @click="resetFilters">{{ t('announcements.showAll') }}</button>
+                  </div>
+                </template>
+              </div>
+
+              <footer class="ann-foot">
+                <div class="ann-progress">
+                  <span class="ann-progress-bar" aria-hidden="true">
+                    <span class="ann-progress-fill" :style="{ width: readPercent + '%' }"></span>
+                  </span>
+                  <span class="ann-progress-text">{{ t('announcements.progress', { read: readCount, total: announcements.length }) }}</span>
+                </div>
+                <div class="ann-foot-actions">
+                  <button type="button" class="ann-ghost-button" data-testid="announcement-mark-all" :disabled="unreadCount === 0 || markingAll" @click="markAllAsRead">
+                    <Icon name="check" size="sm" />
+                    {{ t('announcements.markAllRead') }}
+                  </button>
+                  <button type="button" class="ann-primary-button" @click="closeModal">{{ t('announcements.closeAnnouncement') }}</button>
+                </div>
+              </footer>
+            </template>
+            <template v-else>
+              <div class="ann-detail-body" data-testid="announcement-detail">
+                <button type="button" class="ann-back" @click="backToList">
+                  <Icon name="chevronLeft" size="sm" />
+                  {{ t('announcements.backToList') }}
+                </button>
+
+                <div class="ann-detail-tags">
+                  <span class="ann-category-chip" :class="`is-${categoryOf(selected)}`">
+                    <span class="ann-category-dot" aria-hidden="true"></span>
+                    {{ categoryLabel(categoryOf(selected)) }}
+                  </span>
+                  <span v-if="selected.is_pinned" class="ann-pin-badge is-global">
+                    <Icon name="globe" size="xs" />
+                    {{ t('announcements.globalPinned') }}
+                  </span>
+                  <span v-if="selected.is_category_pinned" class="ann-pin-badge">
+                    <Icon name="pin" size="xs" />
+                    {{ t('announcements.categoryPinned') }}
+                  </span>
+                  <span v-if="!selected.read_at" class="ann-detail-unread">
+                    <span class="ann-unread-dot" aria-hidden="true"></span>
+                    {{ t('announcements.unread') }}
+                  </span>
+                </div>
+
+                <h1 class="ann-detail-title">{{ selected.title }}</h1>
+                <p class="ann-detail-meta">
+                  <Icon name="clock" size="xs" />
+                  <time :datetime="selected.created_at">{{ formatRelativeWithDateTime(selected.created_at) }}</time>
+                  <span class="ann-meta-dot" aria-hidden="true"></span>
+                  <span>{{ selected.read_at ? t('announcements.readStatus') : t('announcements.markReadHint') }}</span>
+                </p>
+
+                <MarkdownContent class="ann-detail-markdown" :content="selected.content" />
+              </div>
+
+              <footer class="ann-foot">
+                <div class="ann-progress">
+                  <span class="ann-progress-text">{{ selected.read_at ? t('announcements.read') : t('announcements.unread') }}</span>
+                </div>
+                <div class="ann-foot-actions">
+                  <button type="button" class="ann-ghost-button" data-testid="announcement-mark-all-detail" :disabled="unreadCount === 0 || markingAll" @click="markAllAsRead">
+                    <Icon name="check" size="sm" />
+                    {{ t('announcements.markAllRead') }}
+                  </button>
+                  <button v-if="!selected.read_at" type="button" class="ann-ghost-button" data-testid="announcement-mark-one" :disabled="marking" @click="markSelectedRead">
+                    <Icon name="check" size="sm" />
+                    {{ t('announcements.markRead') }}
+                  </button>
+                  <button type="button" class="ann-primary-button" @click="closeModal">{{ t('announcements.closeAnnouncement') }}</button>
+                </div>
+              </footer>
+            </template>
           </div>
         </div>
       </Transition>
     </Teleport>
   </div>
 </template>
-
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { storeToRefs } from 'pinia'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
 import { useAppStore } from '@/stores/app'
 import { useAnnouncementStore } from '@/stores/announcements'
-import { formatRelativeTime, formatRelativeWithDateTime } from '@/utils/format'
-import type { UserAnnouncement } from '@/types'
+import { formatRelativeWithDateTime } from '@/utils/format'
+import type { AnnouncementCategory, UserAnnouncement } from '@/types'
 import Icon from '@/components/icons/Icon.vue'
+import MarkdownContent from '@/components/common/MarkdownContent.vue'
 import '@/styles/announcement-markdown.css'
-import '@/styles/announcements.css'
+import '@/styles/announcements-panel.css'
+
+type CategoryFilter = 'all' | AnnouncementCategory
+type Tab = { key: CategoryFilter; label: string; count: number; unread: number }
 
 const { t } = useI18n()
 const appStore = useAppStore()
 const announcementStore = useAnnouncementStore()
-
-// Configure marked
-marked.setOptions({
-  breaks: true,
-  gfm: true,
-})
-
-// Use store state (storeToRefs for reactivity)
-const { announcements, loading } = storeToRefs(announcementStore)
+const { announcements, loading, categoryCounts, categoryUnreadCounts, pinnedAnnouncements } = storeToRefs(announcementStore)
 const unreadCount = computed(() => announcementStore.unreadCount)
 
-// Local modal state
-const isModalOpen = ref(false)
-const detailModalOpen = ref(false)
-const selectedAnnouncement = ref<UserAnnouncement | null>(null)
+const isOpen = ref(false)
+const selected = ref<UserAnnouncement | null>(null)
+const activeCategory = ref<CategoryFilter>('all')
+const unreadOnly = ref(false)
+const marking = ref(false)
+const markingAll = ref(false)
+const pinnedTrack = ref<HTMLElement | null>(null)
+const dialogRef = ref<HTMLElement | null>(null)
 
-// Methods
-function renderMarkdown(content: string): string {
-  if (!content) return ''
-  const html = marked.parse(content) as string
-  return DOMPurify.sanitize(html)
+const categoryKeys: AnnouncementCategory[] = ['system', 'pricing', 'model']
+
+const tabs = computed<Tab[]>(() => [
+  {
+    key: 'all',
+    label: t('announcements.categories.all'),
+    count: announcements.value.length,
+    unread: unreadCount.value,
+  },
+  ...categoryKeys.map((key) => ({
+    key,
+    label: t(`announcements.categories.${key}`),
+    count: categoryCounts.value[key],
+    unread: categoryUnreadCounts.value[key],
+  })),
+])
+
+const categoryOf = (item: UserAnnouncement): AnnouncementCategory => item.category ?? 'system'
+const categoryLabel = (category: AnnouncementCategory) => t(`announcements.categories.${category}`)
+
+function matchesView(item: UserAnnouncement): boolean {
+  if (activeCategory.value !== 'all' && categoryOf(item) !== activeCategory.value) return false
+  if (unreadOnly.value && item.read_at) return false
+  return true
+}
+
+const visibleAnnouncements = computed(() => announcements.value.filter(matchesView))
+const pinnedVisible = computed(() => pinnedAnnouncements.value.filter(matchesView))
+const showSkeleton = computed(() => loading.value && announcements.value.length === 0)
+const readCount = computed(() => announcements.value.filter((item) => item.read_at).length)
+const readPercent = computed(() => announcements.value.length === 0 ? 0 : Math.round((readCount.value / announcements.value.length) * 100))
+const emptyTestId = computed(() => {
+  if (unreadOnly.value) return 'announcement-empty-unread'
+  if (activeCategory.value !== 'all') return 'announcement-empty-category'
+  return 'announcement-empty'
+})
+const emptyTitle = computed(() => {
+  if (unreadOnly.value) return t('announcements.emptyUnread')
+  if (activeCategory.value !== 'all') return t('announcements.emptyCategory')
+  return t('announcements.empty')
+})
+const emptyCopy = computed(() => {
+  if (unreadOnly.value) return t('announcements.emptyUnreadDescription')
+  if (activeCategory.value !== 'all') return t('announcements.emptyCategoryDescription')
+  return t('announcements.emptyDescription')
+})
+
+function excerpt(content: string): string {
+  return content
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\[[^\]]*]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
+    .replace(/[#>*_~|-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120)
+}
+
+function selectCategory(category: CategoryFilter) {
+  activeCategory.value = category
+}
+
+function resetFilters() {
+  activeCategory.value = 'all'
+  unreadOnly.value = false
+}
+
+function scrollPinned(direction: 1 | -1) {
+  const track = pinnedTrack.value
+  if (!track) return
+  const amount = Math.max(track.clientWidth * 0.72, 220)
+  track.scrollBy({ left: direction * amount, behavior: 'smooth' })
 }
 
 function openModal() {
-  isModalOpen.value = true
-  announcementStore.fetchAnnouncements(true)
+  isOpen.value = true
+  selected.value = null
+  void announcementStore.fetchAnnouncements(true)
 }
 
 function closeModal() {
-  isModalOpen.value = false
+  isOpen.value = false
+  selected.value = null
 }
 
-function openDetail(announcement: UserAnnouncement) {
-  selectedAnnouncement.value = announcement
-  detailModalOpen.value = true
-  if (!announcement.read_at) {
-    markAsRead(announcement.id)
-  }
+function openDetail(item: UserAnnouncement) {
+  selected.value = item
 }
 
-function closeDetail() {
-  detailModalOpen.value = false
-  selectedAnnouncement.value = null
+function backToList() {
+  selected.value = null
 }
-
-async function markAsRead(id: number) {
+async function markSelectedRead() {
+  if (!selected.value || selected.value.read_at) return
+  marking.value = true
   try {
-    const marked = await announcementStore.markAsRead(id)
-    if (!marked) appStore.showError(t('common.unknownError'))
-    return marked
-  } catch (err: any) {
-    appStore.showError(err?.message || t('common.unknownError'))
-    return false
+    const marked = await announcementStore.markAsRead(selected.value.id)
+    if (!marked) {
+      appStore.showError(t('common.unknownError'))
+      return
+    }
+    selected.value.read_at = new Date().toISOString()
+    appStore.showSuccess(t('announcements.markedAsRead'))
+  } catch (error: any) {
+    appStore.showError(error?.message || t('common.unknownError'))
+  } finally {
+    marking.value = false
   }
-}
-
-async function markAsReadAndClose(id: number) {
-  if (!await markAsRead(id)) return
-  appStore.showSuccess(t('announcements.markedAsRead'))
-  closeDetail()
 }
 
 async function markAllAsRead() {
+  if (unreadCount.value === 0) return
+  markingAll.value = true
   try {
     await announcementStore.markAllAsRead()
     appStore.showSuccess(t('announcements.allMarkedAsRead'))
-  } catch (err: any) {
-    appStore.showError(err?.message || t('common.unknownError'))
+  } catch (error: any) {
+    appStore.showError(error?.message || t('common.unknownError'))
+  } finally {
+    markingAll.value = false
   }
 }
 
-function handleEscape(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
-    if (detailModalOpen.value) {
-      closeDetail()
-    } else if (isModalOpen.value) {
-      closeModal()
-    }
+async function refresh() {
+  await announcementStore.fetchAnnouncements(true)
+}
+
+function handleEscape(event: KeyboardEvent) {
+  if (!isOpen.value || event.key !== 'Escape') return
+  if (selected.value) backToList()
+  else closeModal()
+}
+
+let previousOverflow: string | null = null
+function lockBody(locked: boolean) {
+  if (locked) {
+    previousOverflow ??= document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  } else if (previousOverflow !== null) {
+    document.body.style.overflow = previousOverflow
+    previousOverflow = null
   }
 }
 
-onMounted(() => {
-  document.addEventListener('keydown', handleEscape)
-})
+watch(isOpen, (open) => lockBody(open))
+
+function onKeydown(event: KeyboardEvent) {
+  handleEscape(event)
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', onKeydown)
+}
 
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', handleEscape)
-  document.body.style.overflow = ''
+  document.removeEventListener('keydown', onKeydown)
+  lockBody(false)
 })
-
-watch(
-  [isModalOpen, detailModalOpen, () => announcementStore.currentPopup],
-  ([modal, detail, popup]) => {
-    document.body.style.overflow = (modal || detail || popup) ? 'hidden' : ''
-  }
-)
 </script>
-
-<style scoped>
-/* Modal Animations */
-.modal-fade-enter-active {
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.modal-fade-leave-active {
-  transition: all 0.2s cubic-bezier(0.4, 0, 1, 1);
-}
-
-.modal-fade-enter-from,
-.modal-fade-leave-to {
-  opacity: 0;
-}
-
-.modal-fade-enter-from > div {
-  transform: scale(0.94) translateY(-12px);
-  opacity: 0;
-}
-
-.modal-fade-leave-to > div {
-  transform: scale(0.96) translateY(-8px);
-  opacity: 0;
-}
-
-/* Scrollbar Styling */
-.overflow-y-auto::-webkit-scrollbar {
-  width: 8px;
-}
-
-.overflow-y-auto::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.overflow-y-auto::-webkit-scrollbar-thumb {
-  background: var(--md-sys-color-outline);
-}
-
-</style>

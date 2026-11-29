@@ -115,7 +115,7 @@ describe('AnnouncementPopup', () => {
     store.currentPopup = { ...announcement, is_pinned: true }
     const wrapper = mount(AnnouncementPopup)
 
-    expect(document.body.querySelector('[data-testid="announcement-pinned"]')?.textContent).toContain('announcements.pinned')
+    expect(document.body.querySelector('[data-testid="announcement-pinned"]')?.textContent).toContain('announcements.globalPinned')
 
     await wrapper.setProps({ preview: true, announcement: { ...announcement, is_pinned: false } })
     expect(document.body.querySelector('[data-testid="announcement-pinned"]')).toBeNull()

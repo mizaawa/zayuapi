@@ -36,7 +36,27 @@ func (s *announcementRepoStub) TogglePin(_ context.Context, _ int64) (*Announcem
 		return nil, ErrAnnouncementNotFound
 	}
 	s.item.IsPinned = !s.item.IsPinned
-	return &AnnouncementPinResult{Announcement: s.item}, nil
+	return &AnnouncementPinResult{Announcement: s.item, Scope: AnnouncementPinScopeGlobal}, nil
+}
+
+func (s *announcementRepoStub) ToggleCategoryPin(_ context.Context, _ int64) (*AnnouncementPinResult, error) {
+	if s.item == nil {
+		return nil, ErrAnnouncementNotFound
+	}
+	s.item.IsCategoryPinned = !s.item.IsCategoryPinned
+	return &AnnouncementPinResult{
+		Announcement: s.item,
+		Scope:        AnnouncementPinScopeCategory,
+		Category:     s.item.Category,
+	}, nil
+}
+
+func (*announcementRepoStub) CountReadsByAnnouncementIDs(context.Context, []int64) (map[int64]int64, error) {
+	return map[int64]int64{}, nil
+}
+
+func (*announcementRepoStub) Stats(context.Context) (*AnnouncementStats, error) {
+	return &AnnouncementStats{}, nil
 }
 
 func (*announcementRepoStub) Delete(context.Context, int64) error {
@@ -121,4 +141,63 @@ func TestAnnouncementServiceUpdateRejectsEqualStartEndTimes(t *testing.T) {
 		EndsAt:   &endsAt,
 	})
 	require.ErrorIs(t, err, ErrAnnouncementInvalidSchedule)
+}
+
+func TestAnnouncementListForUserRanksGlobalPinBeforeCategoryPin(t *testing.T) {
+	repo := &announcementRepoStub{items: []Announcement{
+		{ID: 4, Status: AnnouncementStatusActive},
+		{ID: 3, Status: AnnouncementStatusActive},
+		{ID: 2, Status: AnnouncementStatusActive, IsPinned: true, Category: AnnouncementCategorySystem},
+		{ID: 1, Status: AnnouncementStatusActive, IsCategoryPinned: true, Category: AnnouncementCategoryPricing},
+	}}
+	svc := NewAnnouncementService(repo, &announcementPinReadRepo{}, &announcementPinUserRepo{}, &announcementPinSubscriptionRepo{})
+	items, err := svc.ListForUser(context.Background(), 1, false)
+	require.NoError(t, err)
+	require.Len(t, items, 4)
+	require.Equal(t, int64(2), items[0].Announcement.ID)
+	require.Equal(t, int64(1), items[1].Announcement.ID)
+	require.Equal(t, int64(4), items[2].Announcement.ID)
+	require.Equal(t, int64(3), items[3].Announcement.ID)
+}
+
+func TestAnnouncementServiceCreateDefaultsAndValidatesCategory(t *testing.T) {
+	repo := &announcementRepoStub{}
+	svc := NewAnnouncementService(repo, nil, nil, nil)
+
+	created, err := svc.Create(context.Background(), &CreateAnnouncementInput{
+		Title:   "公告",
+		Content: "内容",
+	})
+	require.NoError(t, err)
+	require.Equal(t, AnnouncementCategorySystem, created.Category)
+
+	_, err = svc.Create(context.Background(), &CreateAnnouncementInput{
+		Title:    "公告",
+		Content:  "内容",
+		Category: "unknown",
+	})
+	require.ErrorIs(t, err, ErrAnnouncementInvalidCategory)
+}
+
+func TestAnnouncementServiceUpdateCanSetBothPinsAndCategory(t *testing.T) {
+	repo := &announcementRepoStub{item: &Announcement{
+		ID:       1,
+		Title:    "公告",
+		Content:  "内容",
+		Category: AnnouncementCategorySystem,
+	}}
+	svc := NewAnnouncementService(repo, nil, nil, nil)
+	category := AnnouncementCategoryPricing
+	pinned := true
+	boardPinned := true
+
+	updated, err := svc.Update(context.Background(), 1, &UpdateAnnouncementInput{
+		Category:         &category,
+		IsPinned:         &pinned,
+		IsCategoryPinned: &boardPinned,
+	})
+	require.NoError(t, err)
+	require.Equal(t, AnnouncementCategoryPricing, updated.Category)
+	require.True(t, updated.IsPinned)
+	require.True(t, updated.IsCategoryPinned)
 }

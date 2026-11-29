@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { announcementsAPI } from '@/api'
 import { useAuthStore } from './auth'
-import type { UserAnnouncement } from '@/types'
+import type { AnnouncementCategory, UserAnnouncement } from '@/types'
 
 const THROTTLE_MS = 20 * 60 * 1000 // 20 minutes
 const POPUP_CACHE_PREFIX = 'announcement_popup_state_v1:'
@@ -52,6 +52,36 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   // Getters
   const unreadCount = computed(() =>
     announcements.value.filter((a) => !a.read_at).length
+  )
+  // Unread badges on the category capsules and per-board counters.
+  const categoryUnreadCounts = computed<Record<AnnouncementCategory, number>>(() => {
+    const counts: Record<AnnouncementCategory, number> = { system: 0, pricing: 0, model: 0 }
+    for (const announcement of announcements.value) {
+      if (announcement.read_at) continue
+      const category = announcement.category ?? 'system'
+      if (category in counts) counts[category] += 1
+    }
+    return counts
+  })
+  const categoryCounts = computed<Record<AnnouncementCategory, number>>(() => {
+    const counts: Record<AnnouncementCategory, number> = { system: 0, pricing: 0, model: 0 }
+    for (const announcement of announcements.value) {
+      const category = announcement.category ?? 'system'
+      if (category in counts) counts[category] += 1
+    }
+    return counts
+  })
+  // Global pin first, then one board pin per category. Both pins can coexist.
+  const pinnedAnnouncements = computed(() =>
+    announcements.value
+      .filter((a) => a.is_pinned || a.is_category_pinned)
+      .slice()
+      .sort((a, b) => {
+        const aRank = a.is_pinned ? 2 : a.is_category_pinned ? 1 : 0
+        const bRank = b.is_pinned ? 2 : b.is_category_pinned ? 1 : 0
+        if (aRank !== bRank) return bRank - aRank
+        return b.id - a.id
+      })
   )
   // Popups still waiting behind the one on screen.
   const queuedPopupCount = computed(() => popupQueue.value.length)
@@ -117,7 +147,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     if (!popupCache) {
       popupCache = { initializedAt: fetchedAt, handled: {}, pending: {} }
     }
-    const firstPinned = firstVisit ? announcements.value.find((a) => a.is_pinned) : undefined
+    const firstPinned = firstVisit ? announcements.value.find((a) => a.is_pinned || a.is_category_pinned) : undefined
     const pending: Record<string, string> = {}
     const nextQueue: UserAnnouncement[] = []
 
@@ -189,11 +219,11 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     }
   }
 
-  async function markAllAsRead() {
+  async function markAllAsRead(category?: AnnouncementCategory) {
     const generation = sessionGeneration
     const userId = activeUserId
     if (!isCurrentSession(generation, userId)) return
-    const unread = announcements.value.filter((a) => !a.read_at)
+    const unread = announcements.value.filter((a) => !a.read_at && (!category || (a.category ?? 'system') === category))
     if (unread.length === 0) return
 
     try {
@@ -235,6 +265,9 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     currentPopup,
     // Getters
     unreadCount,
+    categoryUnreadCounts,
+    categoryCounts,
+    pinnedAnnouncements,
     queuedPopupCount,
     // Actions
     fetchAnnouncements,

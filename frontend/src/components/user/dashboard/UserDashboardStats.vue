@@ -1,21 +1,34 @@
 <template>
-  <!-- Hero: the balance leads, today's numbers sit beside it. -->
-  <section class="dash-hero" :class="{ 'dash-hero-simple': isSimple }">
+  <!-- One summary surface: balance on the left, today's numbers and token mix on the right. -->
+  <section class="dash-summary" :class="{ 'is-simple': isSimple }">
     <div v-if="!isSimple" class="dash-balance">
-      <p class="dash-balance-label">{{ t('dashboard.balance') }}</p>
+      <div class="dash-balance-head">
+        <span class="dash-balance-label">{{ t('dashboard.balance') }}</span>
+        <span class="dash-balance-unit"><Icon name="wallet" size="xs" /> USD</span>
+      </div>
       <p class="dash-balance-figure" :class="balanceToneClass">${{ formatBalance(balance) }}</p>
-      <p class="dash-balance-caption">
-        {{ t('dashboard.keysSummary', { total: stats.total_api_keys || 0, active: stats.active_api_keys || 0 }) }}
-      </p>
+      <p class="dash-balance-caption">{{ t('dashboard.keysSummary', { total: stats.total_api_keys || 0, active: stats.active_api_keys || 0 }) }}</p>
+      <dl class="dash-balance-facts">
+        <div>
+          <dt>{{ t('dashboard.todayRequests') }}</dt>
+          <dd>{{ formatNumber(stats.today_requests || 0) }}</dd>
+        </div>
+        <div>
+          <dt>{{ t('dashboard.todayTokens') }}</dt>
+          <dd>{{ formatTokens(stats.today_tokens || 0) }}</dd>
+        </div>
+      </dl>
     </div>
 
     <div class="dash-today">
       <header class="dash-today-head">
-        <h2 class="dash-section-title">{{ t('dashboard.today') }}</h2>
-        <p class="dash-live">
-          <span class="dash-live-dot" :class="{ 'is-active': (stats.rpm || 0) > 0 }" aria-hidden="true"></span>
-          {{ t('dashboard.liveThroughput', { rpm: formatTokens(stats.rpm || 0), tpm: formatTokens(stats.tpm || 0) }) }}
-        </p>
+        <div class="dash-today-copy">
+          <h2 class="dash-section-title">{{ t('dashboard.today') }}</h2>
+          <p class="dash-live">
+            <span class="dash-live-dot" :class="{ 'is-active': (stats.rpm || 0) > 0 }" aria-hidden="true"></span>
+            {{ t('dashboard.liveThroughput', { rpm: formatTokens(stats.rpm || 0), tpm: formatTokens(stats.tpm || 0) }) }}
+          </p>
+        </div>
       </header>
 
       <dl class="dash-kpis">
@@ -28,11 +41,7 @@
           <dt>{{ t('dashboard.todayCost') }}</dt>
           <dd class="dash-kpi-value" :title="t('dashboard.actual')">${{ formatCost(stats.today_actual_cost || 0) }}</dd>
           <dd class="dash-kpi-sub">
-            <span
-              v-if="(stats.today_cost || 0) > (stats.today_actual_cost || 0)"
-              class="dash-kpi-list-price"
-              :title="t('dashboard.standard')"
-            >${{ formatCost(stats.today_cost || 0) }}</span>
+            <span v-if="(stats.today_cost || 0) > (stats.today_actual_cost || 0)" class="dash-kpi-list-price" :title="t('dashboard.standard')">${{ formatCost(stats.today_cost || 0) }}</span>
             <span :title="stats.totals_updated_at || t('dashboard.actual')">{{ t('common.total') }}: {{ formatTotal(stats.total_actual_cost, (value) => '$' + formatCost(value)) }}</span>
           </dd>
         </div>
@@ -47,8 +56,6 @@
           <dd class="dash-kpi-sub">{{ t('dashboard.averageTime') }}</dd>
         </div>
       </dl>
-
-      <!-- Token mix: same entity colours as the token trend chart. -->
       <div class="dash-mix">
         <div class="dash-mix-head">
           <span>{{ t('dashboard.tokenMix') }}</span>
@@ -75,13 +82,15 @@
   </section>
 
   <!-- Per-platform spend with any quota windows the admin configured. -->
-  <section v-if="!isSimple && platformCards.length > 0" class="dash-panel">
-    <header class="dash-panel-head">
-      <h2 class="dash-section-title">{{ t('dashboard.platformBreakdown') }}</h2>
-      <span class="dash-panel-meta">{{ t('dashboard.platformCount', { count: sortedPlatforms.length }) }}</span>
+  <section v-if="!isSimple && platformCards.length > 0" class="dash-platform-panel">
+    <header class="dash-platform-head">
+      <div>
+        <h2 class="dash-section-title">{{ t('dashboard.platformBreakdown') }}</h2>
+        <p class="dash-platform-subtitle">{{ t('dashboard.platformCount', { count: sortedPlatforms.length }) }}</p>
+      </div>
     </header>
-    <ul class="dash-platforms">
-      <li v-for="item in platformCards" :key="item.platform" class="dash-platform">
+    <ul class="dash-platform-list">
+      <li v-for="item in platformCards" :key="item.platform" class="dash-platform-item">
         <div class="dash-platform-row">
           <span class="dash-platform-icon" :style="{ '--chip-accent': platformAccentColor(item.platform) }">
             <Icon v-if="item.isOther" name="cube" size="sm" />
@@ -95,20 +104,14 @@
             </span>
           </div>
           <div class="dash-platform-share" :title="t('dashboard.shareOfSpend', { percent: sharePercent(item) })">
-            <span class="dash-share-track">
-              <span class="dash-share-fill" :style="{ width: sharePercent(item) + '%' }"></span>
-            </span>
+            <span class="dash-share-track"><span class="dash-share-fill" :style="{ width: sharePercent(item) + '%' }"></span></span>
             <span class="dash-share-percent">{{ sharePercent(item) }}%</span>
           </div>
           <div class="dash-platform-cost">
-            <span class="dash-platform-total" :title="t('dashboard.actual')">
-              {{ formatTotal(item.total_actual_cost, (value) => '$' + formatCost(value)) }}
-            </span>
+            <span class="dash-platform-total" :title="t('dashboard.actual')">{{ formatTotal(item.total_actual_cost, (value) => '$' + formatCost(value)) }}</span>
             <span class="dash-platform-today">{{ t('dashboard.todayCost') }} ${{ formatCost(item.today_actual_cost) }}</span>
           </div>
         </div>
-
-        <!-- Quota windows: only when a limit is configured for this platform. -->
         <div v-if="hasAnyLimit(item.quota) && !item.isOther" class="dash-quota">
           <template v-for="w in (['daily', 'weekly', 'monthly'] as const)" :key="w">
             <div v-if="quotaVal(item.quota, `${w}_limit_usd`) != null" class="dash-quota-window">
@@ -122,16 +125,10 @@
               <template v-else>
                 <div class="dash-quota-head">
                   <span>{{ t(`dashboard.platformQuota.${w}`) }}</span>
-                  <span class="tabular-nums">
-                    ${{ formatUsd((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0) }} / ${{ formatUsd(quotaVal(item.quota, `${w}_limit_usd`) as number) }}
-                  </span>
+                  <span class="tabular-nums">${{ formatUsd((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0) }} / ${{ formatUsd(quotaVal(item.quota, `${w}_limit_usd`) as number) }}</span>
                 </div>
                 <div class="dash-meter">
-                  <div
-                    class="dash-meter-fill"
-                    :class="quotaBarClass(calcPercent((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0, quotaVal(item.quota, `${w}_limit_usd`) as number))"
-                    :style="{ width: calcPercent((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0, quotaVal(item.quota, `${w}_limit_usd`) as number) + '%' }"
-                  />
+                  <div class="dash-meter-fill" :class="quotaBarClass(calcPercent((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0, quotaVal(item.quota, `${w}_limit_usd`) as number))" :style="{ width: calcPercent((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0, quotaVal(item.quota, `${w}_limit_usd`) as number) + '%' }" />
                 </div>
                 <p v-if="quotaVal(item.quota, `${w}_window_resets_at`)" class="dash-quota-reset">
                   {{ t('dashboard.platformQuota.resetsAt', { time: formatResetTime(quotaVal(item.quota, `${w}_window_resets_at`) as string) }) }}
@@ -364,53 +361,100 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 </script>
 
 <style scoped>
-.dash-hero {
+.dash-summary {
   display: grid;
-  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
   padding: 1.25rem;
-  border-radius: 1.75rem;
+  border-radius: 1.5rem;
   background: var(--md-sys-color-surface);
   box-shadow: var(--theme-highlight), var(--theme-elevation-1);
 }
 
+.dash-summary.is-simple {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .dash-balance {
-  position: relative;
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  justify-content: center;
   gap: 0.375rem;
-  overflow: hidden;
-  padding: 1.25rem 1.375rem;
-  border-radius: 1.25rem;
-  background: #fff7d6;
+  padding: 1.125rem 1.25rem;
+  border-radius: 1.125rem;
+  background:
+    radial-gradient(22rem 10rem at 0% 0%, rgb(255 231 138 / 0.5), transparent 70%),
+    #fff7d6;
+}
+
+.dash-balance-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .dash-balance-label {
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: 0.8125rem;
+  font-weight: 650;
   color: #6b6045;
 }
 
-/* The one hero figure on this page. */
-.dash-balance-figure {
-  font-size: clamp(2.5rem, 6vw, 3.5rem);
+.dash-balance-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: rgb(255 254 248 / 0.7);
+  font-size: 0.625rem;
   font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.02em;
-  color: #3f3420;
+  letter-spacing: 0.04em;
+  color: #7e5600;
+}
+
+.dash-balance-figure {
+  margin-top: 0.125rem;
   overflow-wrap: anywhere;
+  font-size: clamp(2.5rem, 6vw, 3.5rem);
+  font-weight: 750;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: #3f3420;
 }
 
 .dash-balance-caption {
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   color: #6b6045;
 }
 
+.dash-balance-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.35);
+}
+
+.dash-balance-facts dt {
+  font-size: 0.6875rem;
+  color: #6b6045;
+}
+
+.dash-balance-facts dd {
+  margin-top: 0.125rem;
+  font-size: 0.9375rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: #3f3420;
+}
 .dash-today {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.875rem;
 }
 
 .dash-today-head {
@@ -423,7 +467,7 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 
 .dash-section-title {
   font-size: 0.9375rem;
-  font-weight: 700;
+  font-weight: 750;
   color: var(--md-sys-color-on-surface);
 }
 
@@ -434,7 +478,7 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   padding: 0.1875rem 0.625rem;
   border-radius: 999px;
   background: #faf6e8;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   color: var(--md-sys-color-on-surface-variant);
 }
 
@@ -453,21 +497,21 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 .dash-kpis {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.625rem;
+  gap: 0.5rem;
 }
 
 .dash-kpi {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.875rem 1rem;
-  border-radius: 1rem;
+  gap: 0.1875rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.875rem;
   background: #fffbe8;
 }
 
 .dash-kpi dt {
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 500;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -476,9 +520,10 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 1.375rem;
-  font-weight: 700;
-  line-height: 1.75rem;
+  font-size: 1.25rem;
+  font-weight: 750;
+  line-height: 1.6rem;
+  font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-on-surface);
 }
 
@@ -486,7 +531,7 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   display: flex;
   flex-wrap: wrap;
   gap: 0 0.5rem;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   color: var(--md-sys-color-on-surface-variant);
 }
 
@@ -498,7 +543,9 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 .dash-mix {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.375rem;
+  padding-top: 0.75rem;
+  box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.3);
 }
 
 .dash-mix-head {
@@ -506,8 +553,8 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.6875rem;
+  font-weight: 650;
   color: var(--md-sys-color-on-surface-variant);
 }
 
@@ -515,11 +562,10 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   font-weight: 400;
 }
 
-/* Stacked bar: 2px surface gaps between segments instead of strokes. */
 .dash-mix-bar {
   display: flex;
   gap: 2px;
-  height: 0.625rem;
+  height: 0.5rem;
   overflow: hidden;
   border-radius: 999px;
   background: #eee5c9;
@@ -533,14 +579,14 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 .dash-mix-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.375rem 1rem;
-  font-size: 0.75rem;
+  gap: 0.25rem 0.875rem;
+  font-size: 0.6875rem;
 }
 
 .dash-mix-legend li {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: 0.3125rem;
   color: var(--md-sys-color-on-surface-variant);
 }
 
@@ -549,26 +595,25 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 }
 
 .dash-mix-swatch {
-  width: 0.5rem;
-  height: 0.5rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
   border-radius: 0.125rem;
 }
 
 .dash-mix-value {
-  font-weight: 650;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-on-surface);
 }
-
 /* ---------- Platform breakdown ---------- */
-.dash-panel {
+.dash-platform-panel {
   padding: 1.25rem;
   border-radius: 1.5rem;
   background: var(--md-sys-color-surface);
   box-shadow: var(--theme-highlight), var(--theme-elevation-1);
 }
 
-.dash-panel-head {
+.dash-platform-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -576,21 +621,23 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   margin-bottom: 0.75rem;
 }
 
-.dash-panel-meta {
+.dash-platform-subtitle {
+  margin-top: 0.125rem;
   font-size: 0.75rem;
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.dash-platforms {
+.dash-platform-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
 }
 
-.dash-platform {
-  padding: 0.75rem 0.875rem;
-  border-radius: 1rem;
-  background: #fffbe8;
+.dash-platform-item {
+  padding: 0.75rem 0.25rem;
+}
+
+.dash-platform-item + .dash-platform-item {
+  box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.22);
 }
 
 .dash-platform-row {
@@ -602,8 +649,8 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 
 .dash-platform-icon {
   display: inline-flex;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.125rem;
+  height: 2.125rem;
   align-items: center;
   justify-content: center;
   border-radius: 0.75rem;
@@ -620,7 +667,7 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 
 .dash-platform-title {
   font-size: 0.875rem;
-  font-weight: 650;
+  font-weight: 700;
   color: var(--md-sys-color-on-surface);
 }
 
@@ -628,7 +675,7 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   display: flex;
   flex-wrap: wrap;
   gap: 0 0.75rem;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   color: var(--md-sys-color-on-surface-variant);
 }
 
@@ -640,7 +687,7 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 
 .dash-share-track {
   display: block;
-  width: 9rem;
+  width: 8rem;
   height: 0.375rem;
   overflow: hidden;
   border-radius: 999px;
@@ -657,7 +704,7 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 .dash-share-percent {
   width: 2.5rem;
   text-align: right;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -671,13 +718,13 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 
 .dash-platform-total {
   font-size: 0.9375rem;
-  font-weight: 700;
+  font-weight: 750;
   font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-on-surface);
 }
 
 .dash-platform-today {
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-on-surface-variant);
 }
@@ -686,9 +733,9 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
   gap: 0.5rem 1rem;
-  margin-top: 0.75rem;
-  padding-top: 0.75rem;
-  box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.3);
+  margin-top: 0.625rem;
+  padding-top: 0.625rem;
+  box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.25);
 }
 
 .dash-quota-window {
@@ -701,18 +748,18 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   display: flex;
   justify-content: space-between;
   gap: 0.5rem;
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   color: var(--md-sys-color-on-surface-variant);
 }
 
 .dash-quota-reset {
-  font-size: 0.6875rem;
+  font-size: 0.625rem;
   color: var(--md-sys-color-on-surface-variant);
   opacity: 0.8;
 }
 
 .dash-meter {
-  height: 0.375rem;
+  height: 0.3125rem;
   overflow: hidden;
   border-radius: 999px;
   background: #eee5c9;
@@ -735,7 +782,8 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 }
 
 @media (min-width: 768px) {
-  .dash-hero {
+  .dash-summary,
+  .dash-platform-panel {
     padding: 1.5rem;
   }
 
@@ -745,13 +793,9 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 }
 
 @media (min-width: 1024px) {
-  .dash-hero {
-    grid-template-columns: minmax(16rem, 0.38fr) minmax(0, 1fr);
-    gap: 1.5rem;
-  }
-
-  .dash-hero.dash-hero-simple {
-    grid-template-columns: minmax(0, 1fr);
+  .dash-summary {
+    grid-template-columns: minmax(16rem, 0.36fr) minmax(0, 1fr);
+    gap: 1.25rem;
   }
 
   .dash-kpis {
@@ -762,6 +806,12 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
 @media (min-width: 1280px) {
   .dash-kpis {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-meter-fill {
+    transition: none;
   }
 }
 </style>

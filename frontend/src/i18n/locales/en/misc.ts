@@ -87,7 +87,7 @@ export default {
 
   // Announcements Page
   announcements: {
-    title: 'Announcements',
+    title: 'Announcement updates',
     pinned: 'Pinned',
     description: 'View system announcements',
     unreadOnly: 'Show unread only',
@@ -96,7 +96,9 @@ export default {
     viewAll: 'View all announcements',
     markedAsRead: 'Marked as read',
     allMarkedAsRead: 'All announcements marked as read',
+    categoryMarkedAsRead: 'This category is now fully read',
     newCount: '{count} new announcement | {count} new announcements',
+    unreadCount: '{count} unread',
     readAt: 'Read at',
     read: 'Read',
     unread: 'Unread',
@@ -104,11 +106,42 @@ export default {
     endsAt: 'Ends at',
     empty: 'No announcements',
     emptyUnread: 'No unread announcements',
+    emptyUnreadDescription: 'Everything is already read. Nice.',
     total: 'announcements',
     emptyDescription: 'There are no system announcements at this time',
+    emptyCategory: 'Nothing in this category yet',
+    emptyCategoryDescription: 'Try another category',
     readStatus: 'You have read this announcement',
     markReadHint: 'Click "Mark as read" to mark this announcement',
-    moreQueued: '{count} more announcement | {count} more announcements'
+    moreQueued: '{count} more announcement | {count} more announcements',
+    loading: 'Loading announcements…',
+    loadingHint: 'Hang tight, almost there',
+    categories: {
+      all: 'All',
+      system: 'System',
+      pricing: 'Pricing',
+      model: 'Models'
+    },
+    categoryHints: {
+      system: 'Site and service notices',
+      pricing: 'Price and billing changes',
+      model: 'Model launches and capability changes'
+    },
+    pinnedSection: 'Pinned',
+    globalPinned: 'Global pin',
+    categoryPinned: 'Board pin',
+    viewDetail: 'View details',
+    backToList: 'Back to list',
+    closeAnnouncement: 'Close',
+    filterLabel: 'Announcement categories',
+    unreadOnlyLabel: 'Unread only',
+    showAll: 'Show all',
+    scrollPinned: 'Scroll pinned announcements horizontally',
+    scrollLeft: 'Scroll left',
+    scrollRight: 'Scroll right',
+    markCategoryRead: 'Mark category read',
+    progress: '{read}/{total} read',
+    updatedAt: 'Updated {time}'
   },
 
   // User Subscriptions Page

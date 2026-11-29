@@ -18,12 +18,16 @@ const (
 	FieldTitle = "title"
 	// FieldContent holds the string denoting the content field in the database.
 	FieldContent = "content"
+	// FieldCategory holds the string denoting the category field in the database.
+	FieldCategory = "category"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
 	// FieldNotifyMode holds the string denoting the notify_mode field in the database.
 	FieldNotifyMode = "notify_mode"
 	// FieldIsPinned holds the string denoting the is_pinned field in the database.
 	FieldIsPinned = "is_pinned"
+	// FieldIsCategoryPinned holds the string denoting the is_category_pinned field in the database.
+	FieldIsCategoryPinned = "is_category_pinned"
 	// FieldTargeting holds the string denoting the targeting field in the database.
 	FieldTargeting = "targeting"
 	// FieldStartsAt holds the string denoting the starts_at field in the database.
@@ -56,9 +60,11 @@ var Columns = []string{
 	FieldID,
 	FieldTitle,
 	FieldContent,
+	FieldCategory,
 	FieldStatus,
 	FieldNotifyMode,
 	FieldIsPinned,
+	FieldIsCategoryPinned,
 	FieldTargeting,
 	FieldStartsAt,
 	FieldEndsAt,
@@ -83,6 +89,10 @@ var (
 	TitleValidator func(string) error
 	// ContentValidator is a validator for the "content" field. It is called by the builders before save.
 	ContentValidator func(string) error
+	// DefaultCategory holds the default value on creation for the "category" field.
+	DefaultCategory string
+	// CategoryValidator is a validator for the "category" field. It is called by the builders before save.
+	CategoryValidator func(string) error
 	// DefaultStatus holds the default value on creation for the "status" field.
 	DefaultStatus string
 	// StatusValidator is a validator for the "status" field. It is called by the builders before save.
@@ -93,6 +103,8 @@ var (
 	NotifyModeValidator func(string) error
 	// DefaultIsPinned holds the default value on creation for the "is_pinned" field.
 	DefaultIsPinned bool
+	// DefaultIsCategoryPinned holds the default value on creation for the "is_category_pinned" field.
+	DefaultIsCategoryPinned bool
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultUpdatedAt holds the default value on creation for the "updated_at" field.
@@ -119,6 +131,11 @@ func ByContent(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldContent, opts...).ToFunc()
 }
 
+// ByCategory orders the results by the category field.
+func ByCategory(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCategory, opts...).ToFunc()
+}
+
 // ByStatus orders the results by the status field.
 func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldStatus, opts...).ToFunc()
@@ -132,6 +149,11 @@ func ByNotifyMode(opts ...sql.OrderTermOption) OrderOption {
 // ByIsPinned orders the results by the is_pinned field.
 func ByIsPinned(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldIsPinned, opts...).ToFunc()
+}
+
+// ByIsCategoryPinned orders the results by the is_category_pinned field.
+func ByIsCategoryPinned(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIsCategoryPinned, opts...).ToFunc()
 }
 
 // ByStartsAt orders the results by the starts_at field.

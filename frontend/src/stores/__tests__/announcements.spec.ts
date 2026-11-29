@@ -311,4 +311,33 @@ describe('announcement popup delivery', () => {
     expect(store.currentPopup?.id).toBe(1)
     expect(() => JSON.parse(localStorage.getItem(CACHE_KEY)!)).not.toThrow()
   })
+
+  it('counts unread per category and orders both pin scopes', async () => {
+    api.list.mockResolvedValue([
+      announcement(1, { category: 'system', is_pinned: true, is_category_pinned: true }),
+      announcement(2, { category: 'pricing', is_category_pinned: true }),
+      announcement(3, { category: 'model' }),
+      announcement(4, { category: 'system', read_at: FIRST_VISIT }),
+    ])
+    await store.fetchAnnouncements()
+
+    expect(store.categoryUnreadCounts).toEqual({ system: 1, pricing: 1, model: 1 })
+    expect(store.categoryCounts).toEqual({ system: 2, pricing: 1, model: 1 })
+    expect(store.pinnedAnnouncements.map((item) => item.id)).toEqual([1, 2])
+  })
+
+  it('marks only one category when asked to clear that board', async () => {
+    api.list.mockResolvedValue([
+      announcement(1, { category: 'system' }),
+      announcement(2, { category: 'pricing' }),
+      announcement(3, { category: 'pricing' }),
+    ])
+    await store.fetchAnnouncements()
+    await store.markAllAsRead('pricing')
+
+    expect(api.markRead).toHaveBeenCalledTimes(2)
+    expect(store.announcements.find((item) => item.id === 1)?.read_at).toBeUndefined()
+    expect(store.announcements.find((item) => item.id === 2)?.read_at).toBeTruthy()
+    expect(store.announcements.find((item) => item.id === 3)?.read_at).toBeTruthy()
+  })
 })

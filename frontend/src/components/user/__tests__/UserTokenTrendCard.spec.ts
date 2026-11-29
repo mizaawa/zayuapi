@@ -6,13 +6,6 @@ vi.mock('vue-i18n', async () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }))
 
-vi.mock('vue-chartjs', () => ({
-  Line: {
-    props: ['data', 'options'],
-    template: '<div class="chart-data">{{ JSON.stringify(data) }}</div>',
-  },
-}))
-
 import UserTokenTrendCard from '../dashboard/UserTokenTrendCard.vue'
 import type { TrendDataPoint } from '@/types'
 
@@ -31,23 +24,26 @@ const point = (date: string, input: number, output: number, cacheWrite: number, 
 function mountCard(trend: TrendDataPoint[], props: Record<string, unknown> = {}) {
   return mount(UserTokenTrendCard, {
     props: { trend, range: 7, startDate: '2026-10-23', endDate: '2026-10-29', ...props },
-    global: { stubs: { Icon: true, LoadingSpinner: true } },
+    global: { stubs: { Icon: true } },
   })
 }
 
-const chartData = (wrapper: ReturnType<typeof mountCard>) => JSON.parse(wrapper.get('.chart-data').text())
+const series = (wrapper: ReturnType<typeof mountCard>) => JSON.parse(
+  wrapper.get('[data-testid="token-trend-chart"]').attributes('data-series')!,
+)
 
 describe('UserTokenTrendCard', () => {
   it('plots every day of the range, filling quiet days with zero', () => {
     const wrapper = mountCard([point('2026-10-24', 100, 10, 20, 300), point('2026-10-29', 50, 5, 0, 50)])
-    const data = chartData(wrapper)
+    const data = series(wrapper)
 
-    expect(data.labels).toEqual(['2026-10-23', '2026-10-24', '2026-10-25', '2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29'])
-    const [total, hit, miss] = data.datasets
-    expect(total.data).toEqual([0, 430, 0, 0, 0, 0, 105])
-    expect(hit.data).toEqual([0, 300, 0, 0, 0, 0, 50])
+    expect(data.map((day: { date: string }) => day.date)).toEqual([
+      '2026-10-23', '2026-10-24', '2026-10-25', '2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29',
+    ])
+    expect(data.map((day: { total: number }) => day.total)).toEqual([0, 430, 0, 0, 0, 0, 105])
+    expect(data.map((day: { hit: number }) => day.hit)).toEqual([0, 300, 0, 0, 0, 0, 50])
     // Misses are the prompt tokens that did not come from cache: input + cache writes.
-    expect(miss.data).toEqual([0, 120, 0, 0, 0, 0, 50])
+    expect(data.map((day: { miss: number }) => day.miss)).toEqual([0, 120, 0, 0, 0, 0, 50])
   })
 
   it('sums the range and computes the hit rate from hits and misses', () => {
@@ -65,7 +61,6 @@ describe('UserTokenTrendCard', () => {
     expect(wrapper.get('[data-testid="token-trend-kpi-rate"]').text()).toContain('—')
     expect(wrapper.text()).toContain('dashboard.tokenTrend.empty')
   })
-
   it('switches ranges through the parent and toggles a series without repainting the others', async () => {
     const wrapper = mountCard([point('2026-10-29', 1, 1, 1, 1)])
 
@@ -74,11 +69,11 @@ describe('UserTokenTrendCard', () => {
     await wrapper.get('[data-testid="token-trend-range-30"]').trigger('click')
     expect(wrapper.emitted('update:range')).toEqual([[30]])
 
-    const colours = chartData(wrapper).datasets.map((dataset: { borderColor: string }) => dataset.borderColor)
+    expect(wrapper.findAll('path.dash-tt-line')).toHaveLength(3)
     await wrapper.get('[data-testid="token-trend-kpi-hit"]').trigger('click')
-    const datasets = chartData(wrapper).datasets
-    expect(datasets.map((dataset: { hidden: boolean }) => dataset.hidden)).toEqual([false, true, false])
-    expect(datasets.map((dataset: { borderColor: string }) => dataset.borderColor)).toEqual(colours)
+    expect(wrapper.get('[data-testid="token-trend-kpi-hit"]').attributes('aria-pressed')).toBe('false')
+    const visibleStrokes = wrapper.findAll('path.dash-tt-line').map((path) => path.attributes('stroke'))
+    expect(visibleStrokes).toEqual(['#7e5600', '#ea580c'])
   })
 
   it('offers a daily table as the accessible twin of the chart', async () => {

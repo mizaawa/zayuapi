@@ -274,9 +274,11 @@ var (
 		{Name: "id", Type: field.TypeInt64, Increment: true},
 		{Name: "title", Type: field.TypeString, Size: 200},
 		{Name: "content", Type: field.TypeString, SchemaType: map[string]string{"postgres": "text"}},
+		{Name: "category", Type: field.TypeString, Size: 20, Default: "system"},
 		{Name: "status", Type: field.TypeString, Size: 20, Default: "draft"},
 		{Name: "notify_mode", Type: field.TypeString, Size: 20, Default: "silent"},
 		{Name: "is_pinned", Type: field.TypeBool, Default: false},
+		{Name: "is_category_pinned", Type: field.TypeBool, Default: false},
 		{Name: "targeting", Type: field.TypeJSON, Nullable: true, SchemaType: map[string]string{"postgres": "jsonb"}},
 		{Name: "starts_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "ends_at", Type: field.TypeTime, Nullable: true, SchemaType: map[string]string{"postgres": "timestamptz"}},
@@ -294,30 +296,43 @@ var (
 			{
 				Name:    "announcements_single_pinned",
 				Unique:  true,
-				Columns: []*schema.Column{AnnouncementsColumns[5]},
+				Columns: []*schema.Column{AnnouncementsColumns[6]},
 				Annotation: &entsql.IndexAnnotation{
 					Where: "is_pinned = true",
 				},
 			},
 			{
-				Name:    "announcement_status",
+				Name:    "announcements_single_category_pinned",
+				Unique:  true,
+				Columns: []*schema.Column{AnnouncementsColumns[3]},
+				Annotation: &entsql.IndexAnnotation{
+					Where: "is_category_pinned = true",
+				},
+			},
+			{
+				Name:    "announcement_category",
 				Unique:  false,
 				Columns: []*schema.Column{AnnouncementsColumns[3]},
 			},
 			{
+				Name:    "announcement_status",
+				Unique:  false,
+				Columns: []*schema.Column{AnnouncementsColumns[4]},
+			},
+			{
 				Name:    "announcement_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{AnnouncementsColumns[11]},
+				Columns: []*schema.Column{AnnouncementsColumns[13]},
 			},
 			{
 				Name:    "announcement_starts_at",
 				Unique:  false,
-				Columns: []*schema.Column{AnnouncementsColumns[7]},
+				Columns: []*schema.Column{AnnouncementsColumns[9]},
 			},
 			{
 				Name:    "announcement_ends_at",
 				Unique:  false,
-				Columns: []*schema.Column{AnnouncementsColumns[8]},
+				Columns: []*schema.Column{AnnouncementsColumns[10]},
 			},
 		},
 	}

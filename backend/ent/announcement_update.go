@@ -58,6 +58,20 @@ func (_u *AnnouncementUpdate) SetNillableContent(v *string) *AnnouncementUpdate 
 	return _u
 }
 
+// SetCategory sets the "category" field.
+func (_u *AnnouncementUpdate) SetCategory(v string) *AnnouncementUpdate {
+	_u.mutation.SetCategory(v)
+	return _u
+}
+
+// SetNillableCategory sets the "category" field if the given value is not nil.
+func (_u *AnnouncementUpdate) SetNillableCategory(v *string) *AnnouncementUpdate {
+	if v != nil {
+		_u.SetCategory(*v)
+	}
+	return _u
+}
+
 // SetStatus sets the "status" field.
 func (_u *AnnouncementUpdate) SetStatus(v string) *AnnouncementUpdate {
 	_u.mutation.SetStatus(v)
@@ -96,6 +110,20 @@ func (_u *AnnouncementUpdate) SetIsPinned(v bool) *AnnouncementUpdate {
 func (_u *AnnouncementUpdate) SetNillableIsPinned(v *bool) *AnnouncementUpdate {
 	if v != nil {
 		_u.SetIsPinned(*v)
+	}
+	return _u
+}
+
+// SetIsCategoryPinned sets the "is_category_pinned" field.
+func (_u *AnnouncementUpdate) SetIsCategoryPinned(v bool) *AnnouncementUpdate {
+	_u.mutation.SetIsCategoryPinned(v)
+	return _u
+}
+
+// SetNillableIsCategoryPinned sets the "is_category_pinned" field if the given value is not nil.
+func (_u *AnnouncementUpdate) SetNillableIsCategoryPinned(v *bool) *AnnouncementUpdate {
+	if v != nil {
+		_u.SetIsCategoryPinned(*v)
 	}
 	return _u
 }
@@ -309,6 +337,11 @@ func (_u *AnnouncementUpdate) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Announcement.content": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Category(); ok {
+		if err := announcement.CategoryValidator(v); err != nil {
+			return &ValidationError{Name: "category", err: fmt.Errorf(`ent: validator failed for field "Announcement.category": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Status(); ok {
 		if err := announcement.StatusValidator(v); err != nil {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "Announcement.status": %w`, err)}
@@ -340,6 +373,9 @@ func (_u *AnnouncementUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(announcement.FieldContent, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.Category(); ok {
+		_spec.SetField(announcement.FieldCategory, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(announcement.FieldStatus, field.TypeString, value)
 	}
@@ -348,6 +384,9 @@ func (_u *AnnouncementUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.IsPinned(); ok {
 		_spec.SetField(announcement.FieldIsPinned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.IsCategoryPinned(); ok {
+		_spec.SetField(announcement.FieldIsCategoryPinned, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Targeting(); ok {
 		_spec.SetField(announcement.FieldTargeting, field.TypeJSON, value)
@@ -481,6 +520,20 @@ func (_u *AnnouncementUpdateOne) SetNillableContent(v *string) *AnnouncementUpda
 	return _u
 }
 
+// SetCategory sets the "category" field.
+func (_u *AnnouncementUpdateOne) SetCategory(v string) *AnnouncementUpdateOne {
+	_u.mutation.SetCategory(v)
+	return _u
+}
+
+// SetNillableCategory sets the "category" field if the given value is not nil.
+func (_u *AnnouncementUpdateOne) SetNillableCategory(v *string) *AnnouncementUpdateOne {
+	if v != nil {
+		_u.SetCategory(*v)
+	}
+	return _u
+}
+
 // SetStatus sets the "status" field.
 func (_u *AnnouncementUpdateOne) SetStatus(v string) *AnnouncementUpdateOne {
 	_u.mutation.SetStatus(v)
@@ -519,6 +572,20 @@ func (_u *AnnouncementUpdateOne) SetIsPinned(v bool) *AnnouncementUpdateOne {
 func (_u *AnnouncementUpdateOne) SetNillableIsPinned(v *bool) *AnnouncementUpdateOne {
 	if v != nil {
 		_u.SetIsPinned(*v)
+	}
+	return _u
+}
+
+// SetIsCategoryPinned sets the "is_category_pinned" field.
+func (_u *AnnouncementUpdateOne) SetIsCategoryPinned(v bool) *AnnouncementUpdateOne {
+	_u.mutation.SetIsCategoryPinned(v)
+	return _u
+}
+
+// SetNillableIsCategoryPinned sets the "is_category_pinned" field if the given value is not nil.
+func (_u *AnnouncementUpdateOne) SetNillableIsCategoryPinned(v *bool) *AnnouncementUpdateOne {
+	if v != nil {
+		_u.SetIsCategoryPinned(*v)
 	}
 	return _u
 }
@@ -745,6 +812,11 @@ func (_u *AnnouncementUpdateOne) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Announcement.content": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Category(); ok {
+		if err := announcement.CategoryValidator(v); err != nil {
+			return &ValidationError{Name: "category", err: fmt.Errorf(`ent: validator failed for field "Announcement.category": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.Status(); ok {
 		if err := announcement.StatusValidator(v); err != nil {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "Announcement.status": %w`, err)}
@@ -793,6 +865,9 @@ func (_u *AnnouncementUpdateOne) sqlSave(ctx context.Context) (_node *Announceme
 	if value, ok := _u.mutation.Content(); ok {
 		_spec.SetField(announcement.FieldContent, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.Category(); ok {
+		_spec.SetField(announcement.FieldCategory, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(announcement.FieldStatus, field.TypeString, value)
 	}
@@ -801,6 +876,9 @@ func (_u *AnnouncementUpdateOne) sqlSave(ctx context.Context) (_node *Announceme
 	}
 	if value, ok := _u.mutation.IsPinned(); ok {
 		_spec.SetField(announcement.FieldIsPinned, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.IsCategoryPinned(); ok {
+		_spec.SetField(announcement.FieldIsCategoryPinned, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Targeting(); ok {
 		_spec.SetField(announcement.FieldTargeting, field.TypeJSON, value)

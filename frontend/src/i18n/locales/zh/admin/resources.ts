@@ -371,11 +371,11 @@ export default {
     // Announcements
     announcements: {
       title: '公告管理',
-      description: '创建公告并按条件投放',
+      description: '按分组管理公告、置顶与已读情况',
       createAnnouncement: '创建公告',
       editAnnouncement: '编辑公告',
       deleteAnnouncement: '删除公告',
-      searchAnnouncements: '搜索公告...',
+      searchAnnouncements: '搜索标题或正文...',
       status: '状态',
       allStatus: '全部状态',
       columns: {
@@ -396,6 +396,44 @@ export default {
         silent: '静默',
         popup: '弹窗'
       },
+      categories: {
+        all: '全部',
+        system: '系统公告',
+        pricing: '调价公告',
+        model: '模型更新'
+      },
+      categoryHints: {
+        system: '站点、服务与维护通知',
+        pricing: '价格、计费与套餐调整',
+        model: '模型上下线与能力变化'
+      },
+      filterLabel: '公告分组',
+      stats: {
+        total: '公告总数',
+        active: '展示中',
+        globalPinned: '全局置顶',
+        categoryPinned: '板块置顶'
+      },
+      pinnedGlobal: '全局置顶',
+      pinnedCategory: '板块置顶',
+      pinGlobal: '设为全局置顶',
+      unpinGlobal: '取消全局置顶',
+      pinCategory: '设为板块置顶',
+      unpinCategory: '取消板块置顶',
+      pinGlobalSuccess: '已设为全局置顶',
+      pinGlobalReplaced: '已设为全局置顶，并替换了原全局置顶',
+      unpinGlobalSuccess: '已取消全局置顶',
+      pinCategorySuccess: '已设为板块置顶',
+      pinCategoryReplaced: '已设为板块置顶，并替换了该分组的原置顶',
+      unpinCategorySuccess: '已取消板块置顶',
+      pinScopeHint: '全局置顶全站仅一个；板块置顶每个分组仅一个。两者可同时生效。',
+      pinGlobalHint: '显示在所有分组最前方',
+      pinCategoryHint: '显示在当前分组最前方',
+      readCountShort: '{count} 人已读',
+      readProgress: '已读进度',
+      updatedAt: '更新于 {time}',
+      noResults: '没有符合条件的公告',
+      noResultsHint: '换个分组、状态或关键词试试',
       form: {
         title: '标题',
         content: '内容（支持 Markdown）',
@@ -416,7 +454,31 @@ export default {
         conditionBalance: '余额',
         operator: '运算符',
         balanceValue: '余额阈值',
-        selectPackages: '选择套餐'
+        selectPackages: '选择套餐',
+        category: '公告分组',
+        categoryHint: '决定公告出现在哪个胶囊分组里',
+        pins: '置顶设置',
+        publish: '发布设置',
+        schedule: '展示时间',
+        audience: '投放范围',
+        markdownTools: 'Markdown 工具',
+        write: '编辑',
+        preview: '预览',
+        previewEmpty: '内容会实时渲染在这里',
+        charCount: '{count} 字',
+        titlePlaceholder: '给公告起一个清楚的标题',
+        contentPlaceholder: '支持 Markdown：标题、列表、表格、代码块、链接…',
+        bold: '加粗',
+        italic: '斜体',
+        heading: '标题',
+        quote: '引用',
+        bulletList: '无序列表',
+        numberedList: '有序列表',
+        link: '链接',
+        inlineCode: '行内代码',
+        codeBlock: '代码块',
+        table: '表格',
+        divider: '分隔线'
       },
       operators: {
         gt: '>',
@@ -437,6 +499,9 @@ export default {
       pinSuccess: '公告已置顶',
       pinReplaced: '公告已置顶，已替换原置顶公告',
       unpinSuccess: '已取消公告置顶',
+      created: '公告已创建',
+      updated: '公告已更新',
+      invalidSchedule: '开始时间必须早于结束时间',
       failedToPin: '更新公告置顶状态失败',
       eligible: '符合条件',
       readAt: '已读时间',
@@ -447,7 +512,8 @@ export default {
       failedToUpdate: '更新公告失败',
       failedToDelete: '删除公告失败',
       failedToLoadReadStatus: '加载已读情况失败',
-      deleteConfirm: '确定要删除该公告吗？此操作无法撤销。'
+      deleteConfirm: '确定要删除该公告吗？此操作无法撤销。',
+      deletePinWarning: '该公告已置顶，删除后置顶位会空出来。'
     },
 
     // Promo Codes

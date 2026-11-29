@@ -16,6 +16,17 @@ const (
 )
 
 const (
+	AnnouncementCategorySystem  = domain.AnnouncementCategorySystem
+	AnnouncementCategoryPricing = domain.AnnouncementCategoryPricing
+	AnnouncementCategoryModel   = domain.AnnouncementCategoryModel
+)
+
+const (
+	AnnouncementPinScopeGlobal   = "global"
+	AnnouncementPinScopeCategory = "category"
+)
+
+const (
 	AnnouncementNotifyModeSilent = domain.AnnouncementNotifyModeSilent
 	AnnouncementNotifyModePopup  = domain.AnnouncementNotifyModePopup
 )
@@ -37,6 +48,7 @@ const (
 var (
 	ErrAnnouncementNotFound        = domain.ErrAnnouncementNotFound
 	ErrAnnouncementInvalidTarget   = domain.ErrAnnouncementInvalidTarget
+	ErrAnnouncementInvalidCategory = domain.ErrAnnouncementInvalidCategory
 	ErrAnnouncementNilInput        = infraerrors.BadRequest("ANNOUNCEMENT_INPUT_REQUIRED", "announcement input is required")
 	ErrAnnouncementInvalidTitle    = infraerrors.BadRequest("ANNOUNCEMENT_TITLE_INVALID", "announcement title is invalid")
 	ErrAnnouncementContentRequired = infraerrors.BadRequest(
@@ -63,13 +75,24 @@ type AnnouncementCondition = domain.AnnouncementCondition
 type Announcement = domain.Announcement
 
 type AnnouncementListFilters struct {
-	Status string
-	Search string
+	Status   string
+	Category string
+	Search   string
 }
 
 type AnnouncementPinResult struct {
 	Announcement           *Announcement
+	Scope                  string
+	Category               string
 	ReplacedAnnouncementID *int64
+}
+
+type AnnouncementStats struct {
+	Total          int64            `json:"total"`
+	ByCategory     map[string]int64 `json:"by_category"`
+	ByStatus       map[string]int64 `json:"by_status"`
+	GlobalPinned   int64            `json:"global_pinned"`
+	CategoryPinned int64            `json:"category_pinned"`
 }
 
 type AnnouncementRepository interface {
@@ -77,10 +100,13 @@ type AnnouncementRepository interface {
 	GetByID(ctx context.Context, id int64) (*Announcement, error)
 	Update(ctx context.Context, a *Announcement) error
 	TogglePin(ctx context.Context, id int64) (*AnnouncementPinResult, error)
+	ToggleCategoryPin(ctx context.Context, id int64) (*AnnouncementPinResult, error)
 	Delete(ctx context.Context, id int64) error
 
 	List(ctx context.Context, params pagination.PaginationParams, filters AnnouncementListFilters) ([]Announcement, *pagination.PaginationResult, error)
 	ListActive(ctx context.Context, now time.Time) ([]Announcement, error)
+	CountReadsByAnnouncementIDs(ctx context.Context, announcementIDs []int64) (map[int64]int64, error)
+	Stats(ctx context.Context) (*AnnouncementStats, error)
 }
 
 type AnnouncementReadRepository interface {

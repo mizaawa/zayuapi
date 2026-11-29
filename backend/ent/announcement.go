@@ -23,12 +23,16 @@ type Announcement struct {
 	Title string `json:"title,omitempty"`
 	// 公告内容（支持 Markdown）
 	Content string `json:"content,omitempty"`
+	// 公告分组: system(系统公告), pricing(调价公告), model(模型更新)
+	Category string `json:"category,omitempty"`
 	// 状态: draft, active, archived
 	Status string `json:"status,omitempty"`
 	// 通知模式: silent(仅铃铛), popup(弹窗提醒)
 	NotifyMode string `json:"notify_mode,omitempty"`
-	// IsPinned holds the value of the "is_pinned" field.
+	// 全局置顶（全站最多一个）
 	IsPinned bool `json:"is_pinned,omitempty"`
+	// 板块置顶（每个分组最多一个）
+	IsCategoryPinned bool `json:"is_category_pinned,omitempty"`
 	// 展示条件（JSON 规则）
 	Targeting domain.AnnouncementTargeting `json:"targeting,omitempty"`
 	// 开始展示时间（为空表示立即生效）
@@ -74,11 +78,11 @@ func (*Announcement) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case announcement.FieldTargeting:
 			values[i] = new([]byte)
-		case announcement.FieldIsPinned:
+		case announcement.FieldIsPinned, announcement.FieldIsCategoryPinned:
 			values[i] = new(sql.NullBool)
 		case announcement.FieldID, announcement.FieldCreatedBy, announcement.FieldUpdatedBy:
 			values[i] = new(sql.NullInt64)
-		case announcement.FieldTitle, announcement.FieldContent, announcement.FieldStatus, announcement.FieldNotifyMode:
+		case announcement.FieldTitle, announcement.FieldContent, announcement.FieldCategory, announcement.FieldStatus, announcement.FieldNotifyMode:
 			values[i] = new(sql.NullString)
 		case announcement.FieldStartsAt, announcement.FieldEndsAt, announcement.FieldCreatedAt, announcement.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -115,6 +119,12 @@ func (_m *Announcement) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Content = value.String
 			}
+		case announcement.FieldCategory:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field category", values[i])
+			} else if value.Valid {
+				_m.Category = value.String
+			}
 		case announcement.FieldStatus:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field status", values[i])
@@ -132,6 +142,12 @@ func (_m *Announcement) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field is_pinned", values[i])
 			} else if value.Valid {
 				_m.IsPinned = value.Bool
+			}
+		case announcement.FieldIsCategoryPinned:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field is_category_pinned", values[i])
+			} else if value.Valid {
+				_m.IsCategoryPinned = value.Bool
 			}
 		case announcement.FieldTargeting:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -228,6 +244,9 @@ func (_m *Announcement) String() string {
 	builder.WriteString("content=")
 	builder.WriteString(_m.Content)
 	builder.WriteString(", ")
+	builder.WriteString("category=")
+	builder.WriteString(_m.Category)
+	builder.WriteString(", ")
 	builder.WriteString("status=")
 	builder.WriteString(_m.Status)
 	builder.WriteString(", ")
@@ -236,6 +255,9 @@ func (_m *Announcement) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("is_pinned=")
 	builder.WriteString(fmt.Sprintf("%v", _m.IsPinned))
+	builder.WriteString(", ")
+	builder.WriteString("is_category_pinned=")
+	builder.WriteString(fmt.Sprintf("%v", _m.IsCategoryPinned))
 	builder.WriteString(", ")
 	builder.WriteString("targeting=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Targeting))

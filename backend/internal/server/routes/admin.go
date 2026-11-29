@@ -440,10 +440,12 @@ func registerAnnouncementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	announcements := admin.Group("/announcements")
 	{
 		announcements.GET("", h.Admin.Announcement.List)
+		announcements.GET("/stats", h.Admin.Announcement.Stats)
 		announcements.POST("", h.Admin.Announcement.Create)
 		announcements.GET("/:id", h.Admin.Announcement.GetByID)
 		announcements.PUT("/:id", h.Admin.Announcement.Update)
 		announcements.POST("/:id/pin", h.Admin.Announcement.TogglePin)
+		announcements.POST("/:id/category-pin", h.Admin.Announcement.ToggleCategoryPin)
 		announcements.DELETE("/:id", h.Admin.Announcement.Delete)
 		announcements.GET("/:id/read-status", h.Admin.Announcement.ListReadStatus)
 	}

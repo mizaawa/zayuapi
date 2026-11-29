@@ -85,16 +85,18 @@ export default {
 
   // Announcements Page
   announcements: {
-    title: '公告',
+    title: '公告更新',
     pinned: '置顶',
     description: '查看系统公告',
     unreadOnly: '仅显示未读',
     markRead: '标记已读',
-    markAllRead: '全部已读',
+    markAllRead: '一键已读',
     viewAll: '查看全部公告',
     markedAsRead: '已标记为已读',
     allMarkedAsRead: '所有公告已标记为已读',
+    categoryMarkedAsRead: '当前分组已全部标记为已读',
     newCount: '有 {count} 条新公告',
+    unreadCount: '{count} 条未读',
     readAt: '已读时间',
     read: '已读',
     unread: '未读',
@@ -102,11 +104,42 @@ export default {
     endsAt: '结束时间',
     empty: '暂无公告',
     emptyUnread: '暂无未读公告',
+    emptyUnreadDescription: '所有公告都已经读过了，真棒',
     total: '条公告',
     emptyDescription: '暂时没有任何系统公告',
+    emptyCategory: '这个分组还没有公告',
+    emptyCategoryDescription: '切换到其他分组看看吧',
     readStatus: '您已阅读此公告',
     markReadHint: '点击"已读"标记此公告',
-    moreQueued: '还有 {count} 条公告'
+    moreQueued: '还有 {count} 条公告',
+    loading: '正在加载公告…',
+    loadingHint: '稍等一下，马上就好',
+    categories: {
+      all: '全部',
+      system: '系统公告',
+      pricing: '调价公告',
+      model: '模型更新'
+    },
+    categoryHints: {
+      system: '站点与服务通知',
+      pricing: '价格与计费调整',
+      model: '模型上下线与能力变化'
+    },
+    pinnedSection: '置顶公告',
+    globalPinned: '全局置顶',
+    categoryPinned: '板块置顶',
+    viewDetail: '查看详情',
+    backToList: '返回列表',
+    closeAnnouncement: '关闭',
+    filterLabel: '公告分组',
+    unreadOnlyLabel: '仅看未读',
+    showAll: '查看全部',
+    scrollPinned: '横向滚动置顶公告',
+    scrollLeft: '向左滚动',
+    scrollRight: '向右滚动',
+    markCategoryRead: '本组已读',
+    progress: '已读 {read}/{total}',
+    updatedAt: '更新于 {time}'
   },
 
   // User Subscriptions Page

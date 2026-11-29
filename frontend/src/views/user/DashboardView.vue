@@ -1,43 +1,83 @@
 <template>
   <AppLayout class="dashboard-layout">
-    <div class="space-y-6">
-      <div v-if="loading && !stats" class="flex items-center justify-center py-16"><PageLoader /></div>
-      <div v-if="statsError || totalsError" role="alert" class="dash-alert">
-        <span>{{ t(statsError ? 'dashboard.statsLoadFailed' : 'dashboard.totalsLoadFailed') }}</span>
-        <button type="button" class="btn btn-secondary dash-alert-retry" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="statsError ? loadStats() : loadTotals()">
-          <Icon name="refresh" size="sm" />
-        </button>
+    <div class="dash-page">
+      <div v-if="loading && !stats" class="dash-boot" data-testid="dashboard-boot">
+        <PageLoader />
       </div>
-      <UserDashboardStats v-if="stats" :stats="stats" :balance="user?.balance || 0" :is-simple="authStore.isSimpleMode" :platform-quotas="platformQuotas" />
-      <UserTokenTrendCard
-        :range="tokenTrendRange"
-        :trend="tokenTrend"
-        :start-date="tokenTrendWindow.start"
-        :end-date="tokenTrendWindow.end"
-        :loading="loadingTokenTrend"
-        :error="tokenTrendError"
-        @update:range="onTokenTrendRangeChange"
-        @retry="loadTokenTrend"
-      />
-      <div v-if="chartsError" role="alert" class="dash-alert">
-        <span>{{ t('dashboard.chartsLoadFailed') }}</span>
-        <button type="button" class="btn btn-secondary dash-alert-retry" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="loadCharts"><Icon name="refresh" size="sm" /></button>
-      </div>
-      <UserDashboardCharts v-model:startDate="startDate" v-model:endDate="endDate" v-model:granularity="granularity" :loading="loadingCharts" :trend="trendData" :models="modelStats" @dateRangeChange="loadCharts" @granularityChange="loadCharts" @refresh="refreshAll" />
-      <div class="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-3">
-        <div class="flex flex-col gap-3 lg:col-span-2">
-          <div v-if="recentError" role="alert" class="dash-alert">
-            <span>{{ t('dashboard.recentLoadFailed') }}</span>
-            <button type="button" class="btn btn-secondary dash-alert-retry" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="loadRecent"><Icon name="refresh" size="sm" /></button>
-          </div>
-          <UserDashboardRecentUsage class="flex-1" :data="recentUsage" :loading="loadingUsage" />
+
+      <div class="dash-page-body">
+        <div v-if="statsError || totalsError" role="alert" class="dash-alert">
+          <Icon name="exclamationCircle" size="sm" />
+          <span>{{ t(statsError ? 'dashboard.statsLoadFailed' : 'dashboard.totalsLoadFailed') }}</span>
+          <button
+            type="button"
+            class="dash-alert-retry"
+            :title="t('common.refresh')"
+            :aria-label="t('common.refresh')"
+            @click="statsError ? loadStats() : loadTotals()"
+          >
+            <Icon name="refresh" size="sm" />
+          </button>
         </div>
-        <div class="lg:col-span-1"><UserDashboardQuickActions /></div>
+
+        <UserDashboardStats
+          v-if="stats"
+          :stats="stats"
+          :balance="user?.balance || 0"
+          :is-simple="authStore.isSimpleMode"
+          :platform-quotas="platformQuotas"
+        />
+
+        <UserTokenTrendCard
+          :range="tokenTrendRange"
+          :trend="tokenTrend"
+          :start-date="tokenTrendWindow.start"
+          :end-date="tokenTrendWindow.end"
+          :loading="loadingTokenTrend"
+          :error="tokenTrendError"
+          @update:range="onTokenTrendRangeChange"
+          @retry="loadTokenTrend"
+        />
+
+        <div v-if="chartsError" role="alert" class="dash-alert">
+          <Icon name="exclamationCircle" size="sm" />
+          <span>{{ t('dashboard.chartsLoadFailed') }}</span>
+          <button type="button" class="dash-alert-retry" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="loadCharts">
+            <Icon name="refresh" size="sm" />
+          </button>
+        </div>
+
+        <UserDashboardCharts
+          v-model:startDate="startDate"
+          v-model:endDate="endDate"
+          v-model:granularity="granularity"
+          :loading="loadingCharts"
+          :trend="trendData"
+          :models="modelStats"
+          @dateRangeChange="loadCharts"
+          @granularityChange="loadCharts"
+          @refresh="refreshAll"
+        />
+
+        <div class="dash-lower">
+          <div class="dash-lower-main">
+            <div v-if="recentError" role="alert" class="dash-alert">
+              <Icon name="exclamationCircle" size="sm" />
+              <span>{{ t('dashboard.recentLoadFailed') }}</span>
+              <button type="button" class="dash-alert-retry" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="loadRecent">
+                <Icon name="refresh" size="sm" />
+              </button>
+            </div>
+            <UserDashboardRecentUsage class="dash-fill" :data="recentUsage" :loading="loadingUsage" />
+          </div>
+          <div class="dash-lower-side">
+            <UserDashboardQuickActions />
+          </div>
+        </div>
       </div>
     </div>
   </AppLayout>
 </template>
-
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, defineAsyncComponent } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -140,7 +180,7 @@ async function loadCharts(): Promise<void> {
   try {
     const [trend, models] = await Promise.all([
       usageAPI.getDashboardTrend({ ...params, granularity: granularity.value === 'hour' ? 'hour' : 'day' }, { signal: controller.signal }),
-      usageAPI.getDashboardModels(params, { signal: controller.signal })
+      usageAPI.getDashboardModels(params, { signal: controller.signal }),
     ])
     if (!isCurrent('charts', controller)) return
     trendData.value = trend.trend || []
@@ -164,7 +204,7 @@ async function loadTokenTrend(): Promise<void> {
   try {
     const data = await usageAPI.getDashboardTrend(
       { start_date: dates.start, end_date: dates.end, granularity: 'day' },
-      { signal: controller.signal }
+      { signal: controller.signal },
     )
     if (!isCurrent('tokenTrend', controller)) return
     tokenTrendWindow.value = dates
@@ -227,22 +267,85 @@ watch(() => authStore.user?.id, () => {
 onMounted(refreshAll)
 onBeforeUnmount(abortRequests)
 </script>
-
 <style scoped>
+.dash-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.dash-page-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.dash-boot {
+  display: flex;
+  min-height: 18rem;
+  align-items: center;
+  justify-content: center;
+}
+
 .dash-alert {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.625rem 0.75rem 0.625rem 1rem;
-  border-radius: 1rem;
+  gap: 0.5rem;
+  padding: 0.5rem 0.625rem 0.5rem 0.875rem;
+  border-radius: 0.875rem;
   background: #fef2f2;
-  font-size: 0.875rem;
-  color: #b91c1c;
+  font-size: 0.8125rem;
+  color: #b02a20;
+  box-shadow: inset 0 0 0 1px rgb(199 53 69 / 0.14);
 }
 
 .dash-alert-retry {
+  display: inline-flex;
   margin-left: auto;
-  padding: 0.4375rem;
-  border-radius: 0.75rem;
+  padding: 0.375rem;
+  border-radius: 0.625rem;
+  color: #b02a20;
+  transition: background-color 150ms ease;
+}
+
+.dash-alert-retry:hover {
+  background: rgb(199 53 69 / 0.1);
+}
+
+.dash-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+}
+
+.dash-lower-main,
+.dash-lower-side {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.dash-fill {
+  flex: 1;
+}
+
+@media (min-width: 1024px) {
+  .dash-page,
+  .dash-page-body {
+    gap: 1.25rem;
+  }
+
+  .dash-lower {
+    grid-template-columns: minmax(0, 1.9fr) minmax(17rem, 1fr);
+    gap: 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-alert-retry {
+    transition: none;
+  }
 }
 </style>

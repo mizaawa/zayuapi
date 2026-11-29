@@ -33,25 +33,31 @@ func NewAnnouncementService(
 }
 
 type CreateAnnouncementInput struct {
-	Title      string
-	Content    string
-	Status     string
-	NotifyMode string
-	Targeting  AnnouncementTargeting
-	StartsAt   *time.Time
-	EndsAt     *time.Time
-	ActorID    *int64 // 管理员用户ID
+	Title            string
+	Content          string
+	Category         string
+	Status           string
+	NotifyMode       string
+	IsPinned         bool
+	IsCategoryPinned bool
+	Targeting        AnnouncementTargeting
+	StartsAt         *time.Time
+	EndsAt           *time.Time
+	ActorID          *int64 // 管理员用户ID
 }
 
 type UpdateAnnouncementInput struct {
-	Title      *string
-	Content    *string
-	Status     *string
-	NotifyMode *string
-	Targeting  *AnnouncementTargeting
-	StartsAt   **time.Time
-	EndsAt     **time.Time
-	ActorID    *int64 // 管理员用户ID
+	Title            *string
+	Content          *string
+	Category         *string
+	Status           *string
+	NotifyMode       *string
+	IsPinned         *bool
+	IsCategoryPinned *bool
+	Targeting        *AnnouncementTargeting
+	StartsAt         **time.Time
+	EndsAt           **time.Time
+	ActorID          *int64 // 管理员用户ID
 }
 
 type UserAnnouncement struct {
@@ -90,6 +96,14 @@ func (s *AnnouncementService) Create(ctx context.Context, input *CreateAnnouncem
 		return nil, ErrAnnouncementInvalidStatus
 	}
 
+	category := strings.TrimSpace(input.Category)
+	if category == "" {
+		category = AnnouncementCategorySystem
+	}
+	if !domain.IsValidAnnouncementCategory(category) {
+		return nil, ErrAnnouncementInvalidCategory
+	}
+
 	targeting, err := domain.AnnouncementTargeting(input.Targeting).NormalizeAndValidate()
 	if err != nil {
 		return nil, err
@@ -110,13 +124,16 @@ func (s *AnnouncementService) Create(ctx context.Context, input *CreateAnnouncem
 	}
 
 	a := &Announcement{
-		Title:      title,
-		Content:    content,
-		Status:     status,
-		NotifyMode: notifyMode,
-		Targeting:  targeting,
-		StartsAt:   input.StartsAt,
-		EndsAt:     input.EndsAt,
+		Title:            title,
+		Content:          content,
+		Category:         category,
+		Status:           status,
+		NotifyMode:       notifyMode,
+		IsPinned:         input.IsPinned,
+		IsCategoryPinned: input.IsCategoryPinned,
+		Targeting:        targeting,
+		StartsAt:         input.StartsAt,
+		EndsAt:           input.EndsAt,
 	}
 	if input.ActorID != nil && *input.ActorID > 0 {
 		a.CreatedBy = input.ActorID
@@ -153,6 +170,13 @@ func (s *AnnouncementService) Update(ctx context.Context, id int64, input *Updat
 		}
 		a.Content = content
 	}
+	if input.Category != nil {
+		category := strings.TrimSpace(*input.Category)
+		if !domain.IsValidAnnouncementCategory(category) {
+			return nil, ErrAnnouncementInvalidCategory
+		}
+		a.Category = category
+	}
 	if input.Status != nil {
 		status := strings.TrimSpace(*input.Status)
 		if !isValidAnnouncementStatus(status) {
@@ -167,6 +191,13 @@ func (s *AnnouncementService) Update(ctx context.Context, id int64, input *Updat
 			return nil, ErrAnnouncementInvalidNotifyMode
 		}
 		a.NotifyMode = notifyMode
+	}
+
+	if input.IsPinned != nil {
+		a.IsPinned = *input.IsPinned
+	}
+	if input.IsCategoryPinned != nil {
+		a.IsCategoryPinned = *input.IsCategoryPinned
 	}
 
 	if input.Targeting != nil {
@@ -215,12 +246,42 @@ func (s *AnnouncementService) TogglePin(ctx context.Context, id int64) (*Announc
 	return result, nil
 }
 
+func (s *AnnouncementService) ToggleCategoryPin(ctx context.Context, id int64) (*AnnouncementPinResult, error) {
+	result, err := s.announcementRepo.ToggleCategoryPin(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("toggle announcement category pin: %w", err)
+	}
+	return result, nil
+}
+
+func (s *AnnouncementService) Stats(ctx context.Context) (*AnnouncementStats, error) {
+	return s.announcementRepo.Stats(ctx)
+}
+
 func (s *AnnouncementService) GetByID(ctx context.Context, id int64) (*Announcement, error) {
 	return s.announcementRepo.GetByID(ctx, id)
 }
 
 func (s *AnnouncementService) List(ctx context.Context, params pagination.PaginationParams, filters AnnouncementListFilters) ([]Announcement, *pagination.PaginationResult, error) {
-	return s.announcementRepo.List(ctx, params, filters)
+	items, page, err := s.announcementRepo.List(ctx, params, filters)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	ids := make([]int64, 0, len(items))
+	for i := range items {
+		ids = append(ids, items[i].ID)
+	}
+	if len(ids) > 0 {
+		counts, err := s.announcementRepo.CountReadsByAnnouncementIDs(ctx, ids)
+		if err != nil {
+			return nil, nil, fmt.Errorf("count announcement reads: %w", err)
+		}
+		for i := range items {
+			items[i].ReadCount = counts[items[i].ID]
+		}
+	}
+	return items, page, nil
 }
 
 func (s *AnnouncementService) ListForUser(ctx context.Context, userID int64, unreadOnly bool) ([]UserAnnouncement, error) {
@@ -285,11 +346,14 @@ func (s *AnnouncementService) ListForUser(ctx context.Context, userID int64, unr
 		})
 	}
 
-	// 置顶优先，再按未读状态和创建时间倒序。
+	// 置顶优先（全局置顶 > 板块置顶），再按未读状态和创建时间倒序。
 	sort.Slice(out, func(i, j int) bool {
 		ai, aj := out[i], out[j]
 		if ai.Announcement.IsPinned != aj.Announcement.IsPinned {
 			return ai.Announcement.IsPinned
+		}
+		if ai.Announcement.IsCategoryPinned != aj.Announcement.IsCategoryPinned {
+			return ai.Announcement.IsCategoryPinned
 		}
 		if (ai.ReadAt == nil) != (aj.ReadAt == nil) {
 			return ai.ReadAt == nil

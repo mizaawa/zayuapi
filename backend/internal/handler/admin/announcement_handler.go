@@ -27,23 +27,29 @@ func NewAnnouncementHandler(announcementService *service.AnnouncementService) *A
 }
 
 type CreateAnnouncementRequest struct {
-	Title      string                        `json:"title" binding:"required"`
-	Content    string                        `json:"content" binding:"required"`
-	Status     string                        `json:"status" binding:"omitempty,oneof=draft active archived"`
-	NotifyMode string                        `json:"notify_mode" binding:"omitempty,oneof=silent popup"`
-	Targeting  service.AnnouncementTargeting `json:"targeting"`
-	StartsAt   *int64                        `json:"starts_at"` // Unix seconds, 0/empty = immediate
-	EndsAt     *int64                        `json:"ends_at"`   // Unix seconds, 0/empty = never
+	Title            string                        `json:"title" binding:"required"`
+	Content          string                        `json:"content" binding:"required"`
+	Category         string                        `json:"category" binding:"omitempty,oneof=system pricing model"`
+	Status           string                        `json:"status" binding:"omitempty,oneof=draft active archived"`
+	NotifyMode       string                        `json:"notify_mode" binding:"omitempty,oneof=silent popup"`
+	IsPinned         bool                          `json:"is_pinned"`
+	IsCategoryPinned bool                          `json:"is_category_pinned"`
+	Targeting        service.AnnouncementTargeting `json:"targeting"`
+	StartsAt         *int64                        `json:"starts_at"` // Unix seconds, 0/empty = immediate
+	EndsAt           *int64                        `json:"ends_at"`   // Unix seconds, 0/empty = never
 }
 
 type UpdateAnnouncementRequest struct {
-	Title      *string                        `json:"title"`
-	Content    *string                        `json:"content"`
-	Status     *string                        `json:"status" binding:"omitempty,oneof=draft active archived"`
-	NotifyMode *string                        `json:"notify_mode" binding:"omitempty,oneof=silent popup"`
-	Targeting  *service.AnnouncementTargeting `json:"targeting"`
-	StartsAt   *int64                         `json:"starts_at"` // Unix seconds, 0 = clear
-	EndsAt     *int64                         `json:"ends_at"`   // Unix seconds, 0 = clear
+	Title            *string                        `json:"title"`
+	Content          *string                        `json:"content"`
+	Category         *string                        `json:"category" binding:"omitempty,oneof=system pricing model"`
+	Status           *string                        `json:"status" binding:"omitempty,oneof=draft active archived"`
+	NotifyMode       *string                        `json:"notify_mode" binding:"omitempty,oneof=silent popup"`
+	IsPinned         *bool                          `json:"is_pinned"`
+	IsCategoryPinned *bool                          `json:"is_category_pinned"`
+	Targeting        *service.AnnouncementTargeting `json:"targeting"`
+	StartsAt         *int64                         `json:"starts_at"` // Unix seconds, 0 = clear
+	EndsAt           *int64                         `json:"ends_at"`   // Unix seconds, 0 = clear
 }
 
 // List handles listing announcements with filters
@@ -51,6 +57,7 @@ type UpdateAnnouncementRequest struct {
 func (h *AnnouncementHandler) List(c *gin.Context) {
 	page, pageSize := response.ParsePagination(c)
 	status := strings.TrimSpace(c.Query("status"))
+	category := strings.TrimSpace(c.Query("category"))
 	search := strings.TrimSpace(c.Query("search"))
 	sortBy := c.DefaultQuery("sort_by", "created_at")
 	sortOrder := c.DefaultQuery("sort_order", "desc")
@@ -68,7 +75,7 @@ func (h *AnnouncementHandler) List(c *gin.Context) {
 	items, paginationResult, err := h.announcementService.List(
 		c.Request.Context(),
 		params,
-		service.AnnouncementListFilters{Status: status, Search: search},
+		service.AnnouncementListFilters{Status: status, Category: category, Search: search},
 	)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -116,12 +123,15 @@ func (h *AnnouncementHandler) Create(c *gin.Context) {
 	}
 
 	input := &service.CreateAnnouncementInput{
-		Title:      req.Title,
-		Content:    req.Content,
-		Status:     req.Status,
-		NotifyMode: req.NotifyMode,
-		Targeting:  req.Targeting,
-		ActorID:    &subject.UserID,
+		Title:            req.Title,
+		Content:          req.Content,
+		Category:         req.Category,
+		Status:           req.Status,
+		NotifyMode:       req.NotifyMode,
+		IsPinned:         req.IsPinned,
+		IsCategoryPinned: req.IsCategoryPinned,
+		Targeting:        req.Targeting,
+		ActorID:          &subject.UserID,
 	}
 
 	if req.StartsAt != nil && *req.StartsAt > 0 {
@@ -164,12 +174,15 @@ func (h *AnnouncementHandler) Update(c *gin.Context) {
 	}
 
 	input := &service.UpdateAnnouncementInput{
-		Title:      req.Title,
-		Content:    req.Content,
-		Status:     req.Status,
-		NotifyMode: req.NotifyMode,
-		Targeting:  req.Targeting,
-		ActorID:    &subject.UserID,
+		Title:            req.Title,
+		Content:          req.Content,
+		Category:         req.Category,
+		Status:           req.Status,
+		NotifyMode:       req.NotifyMode,
+		IsPinned:         req.IsPinned,
+		IsCategoryPinned: req.IsCategoryPinned,
+		Targeting:        req.Targeting,
+		ActorID:          &subject.UserID,
 	}
 
 	if req.StartsAt != nil {
@@ -236,11 +249,54 @@ func (h *AnnouncementHandler) TogglePin(c *gin.Context) {
 	}
 	response.Success(c, struct {
 		Announcement           *dto.Announcement `json:"announcement"`
+		Scope                  string            `json:"scope"`
+		Category               string            `json:"category,omitempty"`
 		ReplacedAnnouncementID *int64            `json:"replaced_announcement_id,omitempty"`
 	}{
 		Announcement:           dto.AnnouncementFromService(result.Announcement),
+		Scope:                  result.Scope,
+		Category:               result.Category,
 		ReplacedAnnouncementID: result.ReplacedAnnouncementID,
 	})
+}
+
+// ToggleCategoryPin toggles the board pin of an announcement, replacing any
+// previous board pin in the same category.
+// POST /api/v1/admin/announcements/:id/category-pin
+func (h *AnnouncementHandler) ToggleCategoryPin(c *gin.Context) {
+	announcementID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || announcementID <= 0 {
+		response.BadRequest(c, "Invalid announcement ID")
+		return
+	}
+
+	result, err := h.announcementService.ToggleCategoryPin(c.Request.Context(), announcementID)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, struct {
+		Announcement           *dto.Announcement `json:"announcement"`
+		Scope                  string            `json:"scope"`
+		Category               string            `json:"category,omitempty"`
+		ReplacedAnnouncementID *int64            `json:"replaced_announcement_id,omitempty"`
+	}{
+		Announcement:           dto.AnnouncementFromService(result.Announcement),
+		Scope:                  result.Scope,
+		Category:               result.Category,
+		ReplacedAnnouncementID: result.ReplacedAnnouncementID,
+	})
+}
+
+// Stats returns aggregate announcement counts for the admin filter bar.
+// GET /api/v1/admin/announcements/stats
+func (h *AnnouncementHandler) Stats(c *gin.Context) {
+	stats, err := h.announcementService.Stats(c.Request.Context())
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, stats)
 }
 
 // ListReadStatus handles listing users read status for an announcement

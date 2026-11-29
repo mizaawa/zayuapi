@@ -37,6 +37,10 @@ func (Announcement) Fields() []ent.Field {
 			SchemaType(map[string]string{dialect.Postgres: "text"}).
 			NotEmpty().
 			Comment("公告内容（支持 Markdown）"),
+		field.String("category").
+			MaxLen(20).
+			Default(domain.AnnouncementCategorySystem).
+			Comment("公告分组: system(系统公告), pricing(调价公告), model(模型更新)"),
 		field.String("status").
 			MaxLen(20).
 			Default(domain.AnnouncementStatusDraft).
@@ -46,7 +50,11 @@ func (Announcement) Fields() []ent.Field {
 			Default(domain.AnnouncementNotifyModeSilent).
 			Comment("通知模式: silent(仅铃铛), popup(弹窗提醒)"),
 		field.Bool("is_pinned").
-			Default(false),
+			Default(false).
+			Comment("全局置顶（全站最多一个）"),
+		field.Bool("is_category_pinned").
+			Default(false).
+			Comment("板块置顶（每个分组最多一个）"),
 		field.JSON("targeting", domain.AnnouncementTargeting{}).
 			Optional().
 			SchemaType(map[string]string{dialect.Postgres: "jsonb"}).
@@ -92,6 +100,11 @@ func (Announcement) Indexes() []ent.Index {
 			Unique().
 			StorageKey("announcements_single_pinned").
 			Annotations(entsql.IndexWhere("is_pinned = true")),
+		index.Fields("category").
+			Unique().
+			StorageKey("announcements_single_category_pinned").
+			Annotations(entsql.IndexWhere("is_category_pinned = true")),
+		index.Fields("category"),
 		index.Fields("status"),
 		index.Fields("created_at"),
 		index.Fields("starts_at"),

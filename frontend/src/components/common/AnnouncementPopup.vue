@@ -21,9 +21,16 @@
                 <Icon name="megaphone" size="sm" />
               </span>
               <span class="announcement-kind">{{ t('announcements.title') }}</span>
+              <span v-if="category" class="announcement-category" :class="`is-${category}`">
+                {{ t(`announcements.categories.${category}`) }}
+              </span>
               <span v-if="displayedAnnouncement.is_pinned" class="announcement-pin" data-testid="announcement-pinned">
+                <Icon name="globe" size="xs" />
+                {{ t('announcements.globalPinned') }}
+              </span>
+              <span v-if="displayedAnnouncement.is_category_pinned" class="announcement-pin is-board" data-testid="announcement-category-pinned">
                 <Icon name="pin" size="xs" />
-                {{ t('announcements.pinned') }}
+                {{ t('announcements.categoryPinned') }}
               </span>
             </div>
 
@@ -38,10 +45,7 @@
           </header>
 
           <div id="announcement-popup-body" class="announcement-body">
-            <div
-              class="markdown-body"
-              v-html="renderedContent"
-            ></div>
+            <MarkdownContent :content="displayedAnnouncement.content" />
           </div>
 
           <footer class="announcement-foot">
@@ -68,15 +72,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
 import { useAnnouncementStore } from '@/stores/announcements'
 import { formatRelativeWithDateTime } from '@/utils/format'
 import type { Announcement, UserAnnouncement } from '@/types'
 import Icon from '@/components/icons/Icon.vue'
+import MarkdownContent from '@/components/common/MarkdownContent.vue'
 import '@/styles/announcement-markdown.css'
 
-type PreviewAnnouncement = Pick<Announcement | UserAnnouncement, 'title' | 'content' | 'created_at' | 'is_pinned'>
+type PreviewAnnouncement = Pick<Announcement | UserAnnouncement, 'title' | 'content' | 'created_at' | 'is_pinned'> & {
+  category?: Announcement['category']
+  is_category_pinned?: boolean
+}
 
 const props = withDefaults(defineProps<{
   announcement?: PreviewAnnouncement | null
@@ -99,17 +105,7 @@ const displayedAnnouncement = computed(() => (
 // An admin preview stands alone; only real popups can have more waiting.
 const queuedCount = computed(() => (props.preview ? 0 : announcementStore.queuedPopupCount ?? 0))
 
-marked.setOptions({
-  breaks: true,
-  gfm: true,
-})
-
-const renderedContent = computed(() => {
-  const content = displayedAnnouncement.value?.content
-  if (!content) return ''
-  const html = marked.parse(content) as string
-  return DOMPurify.sanitize(html)
-})
+const category = computed(() => displayedAnnouncement.value?.category ?? 'system')
 
 function handleDismiss() {
   if (props.preview) {
@@ -215,6 +211,28 @@ onBeforeUnmount(restoreBodyOverflow)
   color: #7e5600;
 }
 
+.announcement-category {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: #fff3bd;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.375rem;
+  color: #7e5600;
+}
+
+.announcement-category.is-pricing {
+  background: #ffedd5;
+  color: #b34a0d;
+}
+
+.announcement-category.is-model {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
 .announcement-pin {
   display: inline-flex;
   align-items: center;
@@ -226,6 +244,12 @@ onBeforeUnmount(restoreBodyOverflow)
   font-weight: 700;
   line-height: 1.375rem;
   color: #fff3bd;
+}
+
+.announcement-pin.is-board {
+  background: #faf3dc;
+  color: #6b6045;
+  box-shadow: inset 0 0 0 1px rgb(215 193 106 / 0.45);
 }
 
 .announcement-title {

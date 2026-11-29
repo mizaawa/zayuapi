@@ -364,6 +364,7 @@ export interface UpdateSubscriptionRequest {
 
 export type AnnouncementStatus = 'draft' | 'active' | 'archived'
 export type AnnouncementNotifyMode = 'silent' | 'popup'
+export type AnnouncementCategory = 'system' | 'pricing' | 'model'
 
 export type AnnouncementConditionType = 'subscription' | 'balance'
 
@@ -388,9 +389,12 @@ export interface Announcement {
   id: number
   title: string
   content: string
+  category: AnnouncementCategory
   status: AnnouncementStatus
   notify_mode: AnnouncementNotifyMode
   is_pinned?: boolean
+  is_category_pinned?: boolean
+  read_count?: number
   targeting: AnnouncementTargeting
   starts_at?: string
   ends_at?: string
@@ -404,8 +408,10 @@ export interface UserAnnouncement {
   id: number
   title: string
   content: string
+  category: AnnouncementCategory
   notify_mode: AnnouncementNotifyMode
   is_pinned?: boolean
+  is_category_pinned?: boolean
   starts_at?: string
   ends_at?: string
   read_at?: string
@@ -416,8 +422,11 @@ export interface UserAnnouncement {
 export interface CreateAnnouncementRequest {
   title: string
   content: string
+  category?: AnnouncementCategory
   status?: AnnouncementStatus
   notify_mode?: AnnouncementNotifyMode
+  is_pinned?: boolean
+  is_category_pinned?: boolean
   targeting: AnnouncementTargeting
   starts_at?: number
   ends_at?: number
@@ -426,11 +435,22 @@ export interface CreateAnnouncementRequest {
 export interface UpdateAnnouncementRequest {
   title?: string
   content?: string
+  category?: AnnouncementCategory
   status?: AnnouncementStatus
   notify_mode?: AnnouncementNotifyMode
+  is_pinned?: boolean
+  is_category_pinned?: boolean
   targeting?: AnnouncementTargeting
   starts_at?: number
   ends_at?: number
+}
+
+export interface AnnouncementStats {
+  total: number
+  by_category: Record<string, number>
+  by_status: Record<string, number>
+  global_pinned: number
+  category_pinned: number
 }
 
 export interface AnnouncementUserReadStatus {

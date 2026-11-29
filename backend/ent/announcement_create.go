@@ -36,6 +36,20 @@ func (_c *AnnouncementCreate) SetContent(v string) *AnnouncementCreate {
 	return _c
 }
 
+// SetCategory sets the "category" field.
+func (_c *AnnouncementCreate) SetCategory(v string) *AnnouncementCreate {
+	_c.mutation.SetCategory(v)
+	return _c
+}
+
+// SetNillableCategory sets the "category" field if the given value is not nil.
+func (_c *AnnouncementCreate) SetNillableCategory(v *string) *AnnouncementCreate {
+	if v != nil {
+		_c.SetCategory(*v)
+	}
+	return _c
+}
+
 // SetStatus sets the "status" field.
 func (_c *AnnouncementCreate) SetStatus(v string) *AnnouncementCreate {
 	_c.mutation.SetStatus(v)
@@ -74,6 +88,20 @@ func (_c *AnnouncementCreate) SetIsPinned(v bool) *AnnouncementCreate {
 func (_c *AnnouncementCreate) SetNillableIsPinned(v *bool) *AnnouncementCreate {
 	if v != nil {
 		_c.SetIsPinned(*v)
+	}
+	return _c
+}
+
+// SetIsCategoryPinned sets the "is_category_pinned" field.
+func (_c *AnnouncementCreate) SetIsCategoryPinned(v bool) *AnnouncementCreate {
+	_c.mutation.SetIsCategoryPinned(v)
+	return _c
+}
+
+// SetNillableIsCategoryPinned sets the "is_category_pinned" field if the given value is not nil.
+func (_c *AnnouncementCreate) SetNillableIsCategoryPinned(v *bool) *AnnouncementCreate {
+	if v != nil {
+		_c.SetIsCategoryPinned(*v)
 	}
 	return _c
 }
@@ -226,6 +254,10 @@ func (_c *AnnouncementCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *AnnouncementCreate) defaults() {
+	if _, ok := _c.mutation.Category(); !ok {
+		v := announcement.DefaultCategory
+		_c.mutation.SetCategory(v)
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		v := announcement.DefaultStatus
 		_c.mutation.SetStatus(v)
@@ -237,6 +269,10 @@ func (_c *AnnouncementCreate) defaults() {
 	if _, ok := _c.mutation.IsPinned(); !ok {
 		v := announcement.DefaultIsPinned
 		_c.mutation.SetIsPinned(v)
+	}
+	if _, ok := _c.mutation.IsCategoryPinned(); !ok {
+		v := announcement.DefaultIsCategoryPinned
+		_c.mutation.SetIsCategoryPinned(v)
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := announcement.DefaultCreatedAt()
@@ -266,6 +302,14 @@ func (_c *AnnouncementCreate) check() error {
 			return &ValidationError{Name: "content", err: fmt.Errorf(`ent: validator failed for field "Announcement.content": %w`, err)}
 		}
 	}
+	if _, ok := _c.mutation.Category(); !ok {
+		return &ValidationError{Name: "category", err: errors.New(`ent: missing required field "Announcement.category"`)}
+	}
+	if v, ok := _c.mutation.Category(); ok {
+		if err := announcement.CategoryValidator(v); err != nil {
+			return &ValidationError{Name: "category", err: fmt.Errorf(`ent: validator failed for field "Announcement.category": %w`, err)}
+		}
+	}
 	if _, ok := _c.mutation.Status(); !ok {
 		return &ValidationError{Name: "status", err: errors.New(`ent: missing required field "Announcement.status"`)}
 	}
@@ -284,6 +328,9 @@ func (_c *AnnouncementCreate) check() error {
 	}
 	if _, ok := _c.mutation.IsPinned(); !ok {
 		return &ValidationError{Name: "is_pinned", err: errors.New(`ent: missing required field "Announcement.is_pinned"`)}
+	}
+	if _, ok := _c.mutation.IsCategoryPinned(); !ok {
+		return &ValidationError{Name: "is_category_pinned", err: errors.New(`ent: missing required field "Announcement.is_category_pinned"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Announcement.created_at"`)}
@@ -326,6 +373,10 @@ func (_c *AnnouncementCreate) createSpec() (*Announcement, *sqlgraph.CreateSpec)
 		_spec.SetField(announcement.FieldContent, field.TypeString, value)
 		_node.Content = value
 	}
+	if value, ok := _c.mutation.Category(); ok {
+		_spec.SetField(announcement.FieldCategory, field.TypeString, value)
+		_node.Category = value
+	}
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(announcement.FieldStatus, field.TypeString, value)
 		_node.Status = value
@@ -337,6 +388,10 @@ func (_c *AnnouncementCreate) createSpec() (*Announcement, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.IsPinned(); ok {
 		_spec.SetField(announcement.FieldIsPinned, field.TypeBool, value)
 		_node.IsPinned = value
+	}
+	if value, ok := _c.mutation.IsCategoryPinned(); ok {
+		_spec.SetField(announcement.FieldIsCategoryPinned, field.TypeBool, value)
+		_node.IsCategoryPinned = value
 	}
 	if value, ok := _c.mutation.Targeting(); ok {
 		_spec.SetField(announcement.FieldTargeting, field.TypeJSON, value)
@@ -458,6 +513,18 @@ func (u *AnnouncementUpsert) UpdateContent() *AnnouncementUpsert {
 	return u
 }
 
+// SetCategory sets the "category" field.
+func (u *AnnouncementUpsert) SetCategory(v string) *AnnouncementUpsert {
+	u.Set(announcement.FieldCategory, v)
+	return u
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *AnnouncementUpsert) UpdateCategory() *AnnouncementUpsert {
+	u.SetExcluded(announcement.FieldCategory)
+	return u
+}
+
 // SetStatus sets the "status" field.
 func (u *AnnouncementUpsert) SetStatus(v string) *AnnouncementUpsert {
 	u.Set(announcement.FieldStatus, v)
@@ -491,6 +558,18 @@ func (u *AnnouncementUpsert) SetIsPinned(v bool) *AnnouncementUpsert {
 // UpdateIsPinned sets the "is_pinned" field to the value that was provided on create.
 func (u *AnnouncementUpsert) UpdateIsPinned() *AnnouncementUpsert {
 	u.SetExcluded(announcement.FieldIsPinned)
+	return u
+}
+
+// SetIsCategoryPinned sets the "is_category_pinned" field.
+func (u *AnnouncementUpsert) SetIsCategoryPinned(v bool) *AnnouncementUpsert {
+	u.Set(announcement.FieldIsCategoryPinned, v)
+	return u
+}
+
+// UpdateIsCategoryPinned sets the "is_category_pinned" field to the value that was provided on create.
+func (u *AnnouncementUpsert) UpdateIsCategoryPinned() *AnnouncementUpsert {
+	u.SetExcluded(announcement.FieldIsCategoryPinned)
 	return u
 }
 
@@ -681,6 +760,20 @@ func (u *AnnouncementUpsertOne) UpdateContent() *AnnouncementUpsertOne {
 	})
 }
 
+// SetCategory sets the "category" field.
+func (u *AnnouncementUpsertOne) SetCategory(v string) *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetCategory(v)
+	})
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *AnnouncementUpsertOne) UpdateCategory() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateCategory()
+	})
+}
+
 // SetStatus sets the "status" field.
 func (u *AnnouncementUpsertOne) SetStatus(v string) *AnnouncementUpsertOne {
 	return u.Update(func(s *AnnouncementUpsert) {
@@ -720,6 +813,20 @@ func (u *AnnouncementUpsertOne) SetIsPinned(v bool) *AnnouncementUpsertOne {
 func (u *AnnouncementUpsertOne) UpdateIsPinned() *AnnouncementUpsertOne {
 	return u.Update(func(s *AnnouncementUpsert) {
 		s.UpdateIsPinned()
+	})
+}
+
+// SetIsCategoryPinned sets the "is_category_pinned" field.
+func (u *AnnouncementUpsertOne) SetIsCategoryPinned(v bool) *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetIsCategoryPinned(v)
+	})
+}
+
+// UpdateIsCategoryPinned sets the "is_category_pinned" field to the value that was provided on create.
+func (u *AnnouncementUpsertOne) UpdateIsCategoryPinned() *AnnouncementUpsertOne {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateIsCategoryPinned()
 	})
 }
 
@@ -1095,6 +1202,20 @@ func (u *AnnouncementUpsertBulk) UpdateContent() *AnnouncementUpsertBulk {
 	})
 }
 
+// SetCategory sets the "category" field.
+func (u *AnnouncementUpsertBulk) SetCategory(v string) *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetCategory(v)
+	})
+}
+
+// UpdateCategory sets the "category" field to the value that was provided on create.
+func (u *AnnouncementUpsertBulk) UpdateCategory() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateCategory()
+	})
+}
+
 // SetStatus sets the "status" field.
 func (u *AnnouncementUpsertBulk) SetStatus(v string) *AnnouncementUpsertBulk {
 	return u.Update(func(s *AnnouncementUpsert) {
@@ -1134,6 +1255,20 @@ func (u *AnnouncementUpsertBulk) SetIsPinned(v bool) *AnnouncementUpsertBulk {
 func (u *AnnouncementUpsertBulk) UpdateIsPinned() *AnnouncementUpsertBulk {
 	return u.Update(func(s *AnnouncementUpsert) {
 		s.UpdateIsPinned()
+	})
+}
+
+// SetIsCategoryPinned sets the "is_category_pinned" field.
+func (u *AnnouncementUpsertBulk) SetIsCategoryPinned(v bool) *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.SetIsCategoryPinned(v)
+	})
+}
+
+// UpdateIsCategoryPinned sets the "is_category_pinned" field to the value that was provided on create.
+func (u *AnnouncementUpsertBulk) UpdateIsCategoryPinned() *AnnouncementUpsertBulk {
+	return u.Update(func(s *AnnouncementUpsert) {
+		s.UpdateIsCategoryPinned()
 	})
 }
 

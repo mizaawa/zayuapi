@@ -4,7 +4,7 @@ package ent
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"sync"
@@ -6284,30 +6284,32 @@ func (m *AccountGroupMutation) ResetEdge(name string) error {
 // AnnouncementMutation represents an operation that mutates the Announcement nodes in the graph.
 type AnnouncementMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *int64
-	title         *string
-	content       *string
-	status        *string
-	notify_mode   *string
-	is_pinned     *bool
-	targeting     *domain.AnnouncementTargeting
-	starts_at     *time.Time
-	ends_at       *time.Time
-	created_by    *int64
-	addcreated_by *int64
-	updated_by    *int64
-	addupdated_by *int64
-	created_at    *time.Time
-	updated_at    *time.Time
-	clearedFields map[string]struct{}
-	reads         map[int64]struct{}
-	removedreads  map[int64]struct{}
-	clearedreads  bool
-	done          bool
-	oldValue      func(context.Context) (*Announcement, error)
-	predicates    []predicate.Announcement
+	op                 Op
+	typ                string
+	id                 *int64
+	title              *string
+	content            *string
+	category           *string
+	status             *string
+	notify_mode        *string
+	is_pinned          *bool
+	is_category_pinned *bool
+	targeting          *domain.AnnouncementTargeting
+	starts_at          *time.Time
+	ends_at            *time.Time
+	created_by         *int64
+	addcreated_by      *int64
+	updated_by         *int64
+	addupdated_by      *int64
+	created_at         *time.Time
+	updated_at         *time.Time
+	clearedFields      map[string]struct{}
+	reads              map[int64]struct{}
+	removedreads       map[int64]struct{}
+	clearedreads       bool
+	done               bool
+	oldValue           func(context.Context) (*Announcement, error)
+	predicates         []predicate.Announcement
 }
 
 var _ ent.Mutation = (*AnnouncementMutation)(nil)
@@ -6480,6 +6482,42 @@ func (m *AnnouncementMutation) ResetContent() {
 	m.content = nil
 }
 
+// SetCategory sets the "category" field.
+func (m *AnnouncementMutation) SetCategory(s string) {
+	m.category = &s
+}
+
+// Category returns the value of the "category" field in the mutation.
+func (m *AnnouncementMutation) Category() (r string, exists bool) {
+	v := m.category
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCategory returns the old "category" field's value of the Announcement entity.
+// If the Announcement object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnnouncementMutation) OldCategory(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCategory is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCategory requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCategory: %w", err)
+	}
+	return oldValue.Category, nil
+}
+
+// ResetCategory resets all changes to the "category" field.
+func (m *AnnouncementMutation) ResetCategory() {
+	m.category = nil
+}
+
 // SetStatus sets the "status" field.
 func (m *AnnouncementMutation) SetStatus(s string) {
 	m.status = &s
@@ -6586,6 +6624,42 @@ func (m *AnnouncementMutation) OldIsPinned(ctx context.Context) (v bool, err err
 // ResetIsPinned resets all changes to the "is_pinned" field.
 func (m *AnnouncementMutation) ResetIsPinned() {
 	m.is_pinned = nil
+}
+
+// SetIsCategoryPinned sets the "is_category_pinned" field.
+func (m *AnnouncementMutation) SetIsCategoryPinned(b bool) {
+	m.is_category_pinned = &b
+}
+
+// IsCategoryPinned returns the value of the "is_category_pinned" field in the mutation.
+func (m *AnnouncementMutation) IsCategoryPinned() (r bool, exists bool) {
+	v := m.is_category_pinned
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIsCategoryPinned returns the old "is_category_pinned" field's value of the Announcement entity.
+// If the Announcement object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AnnouncementMutation) OldIsCategoryPinned(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIsCategoryPinned is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIsCategoryPinned requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIsCategoryPinned: %w", err)
+	}
+	return oldValue.IsCategoryPinned, nil
+}
+
+// ResetIsCategoryPinned resets all changes to the "is_category_pinned" field.
+func (m *AnnouncementMutation) ResetIsCategoryPinned() {
+	m.is_category_pinned = nil
 }
 
 // SetTargeting sets the "targeting" field.
@@ -7035,12 +7109,15 @@ func (m *AnnouncementMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AnnouncementMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 14)
 	if m.title != nil {
 		fields = append(fields, announcement.FieldTitle)
 	}
 	if m.content != nil {
 		fields = append(fields, announcement.FieldContent)
+	}
+	if m.category != nil {
+		fields = append(fields, announcement.FieldCategory)
 	}
 	if m.status != nil {
 		fields = append(fields, announcement.FieldStatus)
@@ -7050,6 +7127,9 @@ func (m *AnnouncementMutation) Fields() []string {
 	}
 	if m.is_pinned != nil {
 		fields = append(fields, announcement.FieldIsPinned)
+	}
+	if m.is_category_pinned != nil {
+		fields = append(fields, announcement.FieldIsCategoryPinned)
 	}
 	if m.targeting != nil {
 		fields = append(fields, announcement.FieldTargeting)
@@ -7084,12 +7164,16 @@ func (m *AnnouncementMutation) Field(name string) (ent.Value, bool) {
 		return m.Title()
 	case announcement.FieldContent:
 		return m.Content()
+	case announcement.FieldCategory:
+		return m.Category()
 	case announcement.FieldStatus:
 		return m.Status()
 	case announcement.FieldNotifyMode:
 		return m.NotifyMode()
 	case announcement.FieldIsPinned:
 		return m.IsPinned()
+	case announcement.FieldIsCategoryPinned:
+		return m.IsCategoryPinned()
 	case announcement.FieldTargeting:
 		return m.Targeting()
 	case announcement.FieldStartsAt:
@@ -7117,12 +7201,16 @@ func (m *AnnouncementMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldTitle(ctx)
 	case announcement.FieldContent:
 		return m.OldContent(ctx)
+	case announcement.FieldCategory:
+		return m.OldCategory(ctx)
 	case announcement.FieldStatus:
 		return m.OldStatus(ctx)
 	case announcement.FieldNotifyMode:
 		return m.OldNotifyMode(ctx)
 	case announcement.FieldIsPinned:
 		return m.OldIsPinned(ctx)
+	case announcement.FieldIsCategoryPinned:
+		return m.OldIsCategoryPinned(ctx)
 	case announcement.FieldTargeting:
 		return m.OldTargeting(ctx)
 	case announcement.FieldStartsAt:
@@ -7160,6 +7248,13 @@ func (m *AnnouncementMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetContent(v)
 		return nil
+	case announcement.FieldCategory:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCategory(v)
+		return nil
 	case announcement.FieldStatus:
 		v, ok := value.(string)
 		if !ok {
@@ -7180,6 +7275,13 @@ func (m *AnnouncementMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetIsPinned(v)
+		return nil
+	case announcement.FieldIsCategoryPinned:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIsCategoryPinned(v)
 		return nil
 	case announcement.FieldTargeting:
 		v, ok := value.(domain.AnnouncementTargeting)
@@ -7345,6 +7447,9 @@ func (m *AnnouncementMutation) ResetField(name string) error {
 	case announcement.FieldContent:
 		m.ResetContent()
 		return nil
+	case announcement.FieldCategory:
+		m.ResetCategory()
+		return nil
 	case announcement.FieldStatus:
 		m.ResetStatus()
 		return nil
@@ -7353,6 +7458,9 @@ func (m *AnnouncementMutation) ResetField(name string) error {
 		return nil
 	case announcement.FieldIsPinned:
 		m.ResetIsPinned()
+		return nil
+	case announcement.FieldIsCategoryPinned:
+		m.ResetIsCategoryPinned()
 		return nil
 	case announcement.FieldTargeting:
 		m.ResetTargeting()
@@ -44108,8 +44216,8 @@ type UsageCleanupTaskMutation struct {
 	created_at      *time.Time
 	updated_at      *time.Time
 	status          *string
-	filters         *json.RawMessage
-	appendfilters   json.RawMessage
+	filters         *jsontext.Value
+	appendfilters   jsontext.Value
 	created_by      *int64
 	addcreated_by   *int64
 	deleted_rows    *int64
@@ -44333,13 +44441,13 @@ func (m *UsageCleanupTaskMutation) ResetStatus() {
 }
 
 // SetFilters sets the "filters" field.
-func (m *UsageCleanupTaskMutation) SetFilters(j json.RawMessage) {
+func (m *UsageCleanupTaskMutation) SetFilters(j jsontext.Value) {
 	m.filters = &j
 	m.appendfilters = nil
 }
 
 // Filters returns the value of the "filters" field in the mutation.
-func (m *UsageCleanupTaskMutation) Filters() (r json.RawMessage, exists bool) {
+func (m *UsageCleanupTaskMutation) Filters() (r jsontext.Value, exists bool) {
 	v := m.filters
 	if v == nil {
 		return
@@ -44350,7 +44458,7 @@ func (m *UsageCleanupTaskMutation) Filters() (r json.RawMessage, exists bool) {
 // OldFilters returns the old "filters" field's value of the UsageCleanupTask entity.
 // If the UsageCleanupTask object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *UsageCleanupTaskMutation) OldFilters(ctx context.Context) (v json.RawMessage, err error) {
+func (m *UsageCleanupTaskMutation) OldFilters(ctx context.Context) (v jsontext.Value, err error) {
 	if !m.op.Is(OpUpdateOne) {
 		return v, errors.New("OldFilters is only allowed on UpdateOne operations")
 	}
@@ -44365,12 +44473,12 @@ func (m *UsageCleanupTaskMutation) OldFilters(ctx context.Context) (v json.RawMe
 }
 
 // AppendFilters adds j to the "filters" field.
-func (m *UsageCleanupTaskMutation) AppendFilters(j json.RawMessage) {
+func (m *UsageCleanupTaskMutation) AppendFilters(j jsontext.Value) {
 	m.appendfilters = append(m.appendfilters, j...)
 }
 
 // AppendedFilters returns the list of values that were appended to the "filters" field in this mutation.
-func (m *UsageCleanupTaskMutation) AppendedFilters() (json.RawMessage, bool) {
+func (m *UsageCleanupTaskMutation) AppendedFilters() (jsontext.Value, bool) {
 	if len(m.appendfilters) == 0 {
 		return nil, false
 	}
@@ -44921,7 +45029,7 @@ func (m *UsageCleanupTaskMutation) SetField(name string, value ent.Value) error 
 		m.SetStatus(v)
 		return nil
 	case usagecleanuptask.FieldFilters:
-		v, ok := value.(json.RawMessage)
+		v, ok := value.(jsontext.Value)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}

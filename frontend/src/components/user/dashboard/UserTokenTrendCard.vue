@@ -37,13 +37,13 @@
     </header>
 
     <div v-if="error" role="alert" class="dash-tt-alert">
+      <Icon name="exclamationCircle" size="sm" />
       <span>{{ t('dashboard.tokenTrend.loadFailed') }}</span>
-      <button type="button" class="btn btn-secondary dash-tt-retry" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="emit('retry')">
+      <button type="button" class="dash-tt-retry" :title="t('common.refresh')" :aria-label="t('common.refresh')" @click="emit('retry')">
         <Icon name="refresh" size="sm" />
       </button>
     </div>
 
-    <!-- The series tiles double as the legend: each carries its line key, and tapping one hides that line. -->
     <ul class="dash-tt-kpis" :class="{ 'is-refreshing': loading && hasData }">
       <li v-for="series in seriesTiles" :key="series.key" class="dash-tt-kpi-wrap">
         <button
@@ -74,13 +74,117 @@
         </div>
       </li>
     </ul>
-
-    <div v-if="loading && !hasData" class="dash-tt-placeholder">
-      <LoadingSpinner size="md" />
+    <div v-if="loading && !hasData" class="dash-tt-skeleton" aria-busy="true">
+      <span class="dash-tt-skeleton-plot"></span>
+      <span class="dash-tt-skeleton-line"></span>
     </div>
     <template v-else>
-      <div v-if="!showTable" class="dash-tt-plot" :class="{ 'is-refreshing': loading }">
-        <Line :data="chartData" :options="chartOptions" />
+      <div v-if="!showTable" class="dash-tt-plot-wrap" :class="{ 'is-refreshing': loading }">
+        <div ref="plotBox" class="dash-tt-plot" data-testid="token-trend-chart" :data-series="seriesSnapshot">
+          <svg
+            class="dash-tt-svg"
+            :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
+            role="img"
+            :aria-label="chartAriaLabel"
+            @pointermove="onPointerMove"
+            @pointerleave="hoverIndex = null"
+          >
+            <title>{{ chartAriaLabel }}</title>
+            <defs>
+              <linearGradient id="token-trend-area" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#7e5600" stop-opacity="0.18" />
+                <stop offset="100%" stop-color="#7e5600" stop-opacity="0.01" />
+              </linearGradient>
+            </defs>
+
+            <g aria-hidden="true">
+              <line
+                v-for="tick in yTicks"
+                :key="`grid-${tick.value}`"
+                :x1="padLeft"
+                :x2="chartWidth - padRight"
+                :y1="yFor(tick.value)"
+                :y2="yFor(tick.value)"
+                class="dash-tt-grid"
+              />
+              <text
+                v-for="tick in yTicks"
+                :key="`label-${tick.value}`"
+                :x="padLeft - 8"
+                :y="yFor(tick.value) + 3"
+                class="dash-tt-y-label"
+                text-anchor="end"
+              >{{ tick.label }}</text>
+            </g>
+
+            <g aria-hidden="true">
+              <text
+                v-for="index in xTickIndices"
+                :key="`x-${index}`"
+                :x="xFor(index)"
+                :y="chartHeight - 6"
+                class="dash-tt-x-label"
+                :text-anchor="xLabelAnchor(index)"
+              >{{ xLabel(index) }}</text>
+            </g>
+
+            <g v-if="visiblePaths.length > 0" aria-hidden="true">
+              <path v-if="!hiddenSeries.has('total')" :d="areaPath" fill="url(#token-trend-area)" />
+              <path
+                v-for="series in visiblePaths"
+                :key="series.key"
+                :d="series.path"
+                class="dash-tt-line"
+                :stroke="series.color"
+              />
+              <template v-if="range === 7">
+                <template v-for="series in visiblePaths" :key="`dots-${series.key}`">
+                  <circle
+                    v-for="point in series.points"
+                    :key="`${series.key}-${point.index}`"
+                    :cx="point.x"
+                    :cy="point.y"
+                    r="3"
+                    :fill="series.color"
+                    stroke="#fffef8"
+                    stroke-width="1.5"
+                  />
+                </template>
+              </template>
+            </g>
+
+            <g v-if="hoverIndex !== null" aria-hidden="true">
+              <line
+                :x1="xFor(hoverIndex)"
+                :x2="xFor(hoverIndex)"
+                :y1="padTop"
+                :y2="chartHeight - padBottom"
+                class="dash-tt-crosshair"
+              />
+              <circle
+                v-for="series in visiblePaths"
+                :key="`hover-${series.key}`"
+                :cx="xFor(hoverIndex)"
+                :cy="yFor(dayValue(days[hoverIndex], series.key))"
+                r="4"
+                :fill="series.color"
+                stroke="#fffef8"
+                stroke-width="2"
+              />
+            </g>
+          </svg>
+          <div v-if="hoverDay" class="dash-tt-tooltip" :style="tooltipStyle" role="status">
+            <p class="dash-tt-tooltip-date">{{ hoverDay.date }}</p>
+            <p v-for="series in visibleSeries" :key="series.key" class="dash-tt-tooltip-row">
+              <span class="dash-tt-tooltip-key" :style="{ background: series.color }" aria-hidden="true"></span>
+              <span>{{ series.label }}</span>
+              <strong>{{ formatTokens(dayValue(hoverDay, series.key)) }}</strong>
+            </p>
+            <p v-if="hoverDay.rate !== null" class="dash-tt-tooltip-rate">
+              {{ t('dashboard.tokenTrend.hitRate') }} {{ hoverDay.rate.toFixed(1) }}%
+            </p>
+          </div>
+        </div>
         <p v-if="totals.total === 0" class="dash-tt-empty">{{ t('dashboard.tokenTrend.empty') }}</p>
       </div>
       <div v-else class="dash-tt-table-wrap" :class="{ 'is-refreshing': loading }">
@@ -108,27 +212,13 @@
     </template>
   </section>
 </template>
-
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Tooltip,
-  Filler
-} from 'chart.js'
-import { Line } from 'vue-chartjs'
 import Icon from '@/components/icons/Icon.vue'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import type { TrendDataPoint } from '@/types'
 import { formatCompactNumber } from '@/utils/format'
 import { shortenTrendLabel } from '@/utils/chartLabels'
-
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Filler)
 
 type SeriesKey = 'total' | 'hit' | 'miss'
 export type TokenTrendRange = 7 | 30
@@ -142,7 +232,7 @@ const props = withDefaults(defineProps<{
   error?: boolean
 }>(), {
   loading: false,
-  error: false
+  error: false,
 })
 
 const emit = defineEmits<{
@@ -158,16 +248,26 @@ const { t } = useI18n()
 const SERIES_COLORS: Record<SeriesKey, string> = {
   total: '#7e5600',
   hit: '#0891b2',
-  miss: '#ea580c'
+  miss: '#ea580c',
 }
 
 const rangeOptions = computed(() => [
   { value: 7 as const, label: t('dashboard.tokenTrend.last7') },
-  { value: 30 as const, label: t('dashboard.tokenTrend.last30') }
+  { value: 30 as const, label: t('dashboard.tokenTrend.last30') },
 ])
 
 const showTable = ref(false)
 const hiddenSeries = ref(new Set<SeriesKey>())
+const hoverIndex = ref<number | null>(null)
+const plotBox = ref<HTMLElement | null>(null)
+const chartWidth = ref(720)
+const chartHeight = 240
+const padTop = 14
+const padBottom = 26
+const padRight = 12
+const padLeft = computed(() => (chartWidth.value < 480 ? 34 : 44))
+const plotWidth = computed(() => Math.max(10, chartWidth.value - padLeft.value - padRight))
+const plotHeight = chartHeight - padTop - padBottom
 
 const selectRange = (value: TokenTrendRange) => {
   if (value !== props.range) emit('update:range', value)
@@ -211,115 +311,144 @@ const days = computed(() => {
 })
 
 const hasData = computed(() => (props.trend?.length ?? 0) > 0)
-
 const totals = computed(() => days.value.reduce(
   (acc, day) => ({ total: acc.total + day.total, hit: acc.hit + day.hit, miss: acc.miss + day.miss }),
-  { total: 0, hit: 0, miss: 0 }
+  { total: 0, hit: 0, miss: 0 },
 ))
-
 const hitRate = computed<number | null>(() => {
   const prompt = totals.value.hit + totals.value.miss
   return prompt > 0 ? (totals.value.hit / prompt) * 100 : null
 })
-
 const seriesTiles = computed(() => [
   {
     key: 'total' as const,
     label: t('dashboard.tokenTrend.total'),
     color: SERIES_COLORS.total,
     sum: totals.value.total,
-    hint: t('dashboard.tokenTrend.dailyAverage', { value: formatTokens(days.value.length ? totals.value.total / days.value.length : 0) })
+    hint: t('dashboard.tokenTrend.dailyAverage', { value: formatTokens(days.value.length ? totals.value.total / days.value.length : 0) }),
   },
   { key: 'hit' as const, label: t('dashboard.tokenTrend.hit'), color: SERIES_COLORS.hit, sum: totals.value.hit, hint: t('dashboard.tokenTrend.hitHint') },
-  { key: 'miss' as const, label: t('dashboard.tokenTrend.miss'), color: SERIES_COLORS.miss, sum: totals.value.miss, hint: t('dashboard.tokenTrend.missHint') }
+  { key: 'miss' as const, label: t('dashboard.tokenTrend.miss'), color: SERIES_COLORS.miss, sum: totals.value.miss, hint: t('dashboard.tokenTrend.missHint') },
 ])
-
+const visibleSeries = computed(() => seriesTiles.value.filter((series) => !hiddenSeries.value.has(series.key)))
 const tableRows = computed(() => [...days.value].reverse())
+function niceMax(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 10
+  const padded = value * 1.08
+  const exponent = Math.floor(Math.log10(padded))
+  const base = 10 ** exponent
+  const normalized = padded / base
+  const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
+  return step * base
+}
 
-const chartData = computed(() => ({
-  labels: days.value.map((day) => day.date),
-  datasets: seriesTiles.value.map((series) => ({
-    label: series.label,
-    data: days.value.map((day) => day[series.key]),
-    borderColor: series.color,
-    backgroundColor: series.key === 'total' ? 'rgba(126, 86, 0, 0.08)' : series.color,
-    fill: series.key === 'total' ? 'origin' : false,
-    borderWidth: 2,
-    borderCapStyle: 'round' as const,
-    borderJoinStyle: 'round' as const,
-    tension: 0.3,
-    pointRadius: props.range === 7 ? 3 : 0,
-    pointHoverRadius: 5,
-    pointHitRadius: 14,
-    pointBackgroundColor: series.color,
-    pointBorderColor: '#fffef8',
-    pointBorderWidth: 2,
-    hidden: hiddenSeries.value.has(series.key)
-  }))
+const yMax = computed(() => niceMax(Math.max(
+  0,
+  ...visibleSeries.value.flatMap((series) => days.value.map((day) => day[series.key])),
+)))
+
+const yTicks = computed(() => Array.from({ length: 5 }, (_, index) => {
+  const value = (yMax.value / 4) * index
+  return { value, label: formatTokens(value) }
 }))
 
-const chartOptions = computed(() => ({
-  responsive: true,
-  maintainAspectRatio: false,
-  animation: { duration: 300 },
-  // Room for the first and last date labels, which are centred on the edge points.
-  layout: { padding: { left: 6, right: 14 } },
-  interaction: { mode: 'index' as const, intersect: false },
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      backgroundColor: '#3f3420',
-      titleColor: '#fffef8',
-      bodyColor: '#fffef8',
-      footerColor: '#ffe78a',
-      padding: 10,
-      cornerRadius: 10,
-      boxPadding: 4,
-      usePointStyle: true,
-      callbacks: {
-        label: (context: { dataset: { label?: string }; raw: unknown }) =>
-          `${context.dataset.label}: ${formatTokens(Number(context.raw))}`,
-        footer: (items: Array<{ dataIndex: number }>) => {
-          const day = days.value[items[0]?.dataIndex ?? -1]
-          return day && day.rate !== null ? `${t('dashboard.tokenTrend.hitRate')} ${day.rate.toFixed(1)}%` : ''
-        }
-      }
-    }
-  },
-  scales: {
-    x: {
-      grid: { display: false },
-      border: { color: '#d7c16a' },
-      ticks: {
-        color: '#6b6045',
-        maxRotation: 0,
-        autoSkip: true,
-        maxTicksLimit: props.range === 7 ? 7 : 8,
-        font: { size: 10 },
-        callback(this: { getLabelForValue: (value: number) => string | number }, value: string | number) {
-          return shortenTrendLabel(String(this.getLabelForValue(Number(value))))
-        }
-      }
-    },
-    y: {
-      beginAtZero: true,
-      border: { display: false },
-      grid: { color: '#eee5c9' },
-      ticks: {
-        color: '#6b6045',
-        maxTicksLimit: 5,
-        font: { size: 10 },
-        callback: (value: string | number) => formatTokens(Number(value))
-      }
-    }
+const xFor = (index: number): number => {
+  if (days.value.length <= 1) return padLeft.value + plotWidth.value / 2
+  return padLeft.value + (plotWidth.value * index) / (days.value.length - 1)
+}
+const yFor = (value: number): number => {
+  const ratio = yMax.value > 0 ? value / yMax.value : 0
+  return padTop + plotHeight * (1 - Math.min(1, Math.max(0, ratio)))
+}
+
+const visiblePaths = computed(() => visibleSeries.value.map((series) => {
+  const points = days.value.map((day, index) => ({ index, x: xFor(index), y: yFor(day[series.key]) }))
+  const path = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ')
+  return { ...series, points, path }
+}))
+
+const areaPath = computed(() => {
+  const total = visiblePaths.value.find((series) => series.key === 'total')
+  if (!total || total.points.length === 0) return ''
+  const baseline = yFor(0)
+  const first = total.points[0]
+  const last = total.points[total.points.length - 1]
+  return `${total.path} L${last.x.toFixed(1)} ${baseline.toFixed(1)} L${first.x.toFixed(1)} ${baseline.toFixed(1)} Z`
+})
+
+const xTickIndices = computed(() => {
+  const count = days.value.length
+  if (count === 0) return []
+  if (count <= 8) return days.value.map((_, index) => index)
+  const ticks = new Set<number>()
+  for (let step = 0; step <= 4; step++) ticks.add(Math.round(((count - 1) * step) / 4))
+  return [...ticks]
+})
+
+const xLabel = (index: number): string => shortenTrendLabel(days.value[index]?.date ?? '')
+const xLabelAnchor = (index: number): 'start' | 'middle' | 'end' => {
+  if (index === 0) return 'start'
+  if (index === days.value.length - 1) return 'end'
+  return 'middle'
+}
+
+const dayValue = (day: { total: number; hit: number; miss: number } | undefined, key: SeriesKey): number => day?.[key] ?? 0
+
+const hoverDay = computed(() => {
+  if (hoverIndex.value === null) return null
+  return days.value[hoverIndex.value] ?? null
+})
+
+const tooltipStyle = computed(() => {
+  if (hoverIndex.value === null) return { left: '50%' }
+  const ratio = xFor(hoverIndex.value) / Math.max(chartWidth.value, 1)
+  const clamped = Math.min(0.84, Math.max(0.16, ratio))
+  return { left: `${(clamped * 100).toFixed(2)}%` }
+})
+
+const seriesSnapshot = computed(() => JSON.stringify(days.value))
+const chartAriaLabel = computed(() => days.value.map((day) => (
+  `${day.date}: ${t('dashboard.tokenTrend.total')} ${formatTokens(day.total)}, ${t('dashboard.tokenTrend.hit')} ${formatTokens(day.hit)}, ${t('dashboard.tokenTrend.miss')} ${formatTokens(day.miss)}`
+)).join('; '))
+
+function onPointerMove(event: PointerEvent) {
+  const element = event.currentTarget as SVGSVGElement
+  const rect = element.getBoundingClientRect()
+  if (!rect.width || days.value.length === 0) return
+  const svgX = ((event.clientX - rect.left) / rect.width) * chartWidth.value
+  const ratio = (svgX - padLeft.value) / plotWidth.value
+  const index = Math.round(ratio * (days.value.length - 1))
+  hoverIndex.value = Math.min(days.value.length - 1, Math.max(0, index))
+}
+
+let observer: ResizeObserver | null = null
+function measurePlot() {
+  const element = plotBox.value
+  if (!element) return
+  const width = element.clientWidth || chartWidth.value
+  chartWidth.value = Math.min(1000, Math.max(300, width))
+}
+
+watch(plotBox, (element) => {
+  observer?.disconnect()
+  observer = null
+  if (!element) return
+  measurePlot()
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(measurePlot)
+    observer.observe(element)
   }
-}))
+}, { immediate: true })
+
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  observer = null
+})
 
 function formatTokens(value: number): string {
   return formatCompactNumber(Math.round(value))
 }
 </script>
-
 <style scoped>
 .dash-tt {
   display: flex;
@@ -342,7 +471,7 @@ function formatTokens(value: number): string {
 
 .dash-tt-title {
   font-size: 0.9375rem;
-  font-weight: 700;
+  font-weight: 750;
   color: var(--md-sys-color-on-surface);
 }
 
@@ -386,18 +515,24 @@ function formatTokens(value: number): string {
 .dash-tt-alert {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
   padding: 0.5rem 0.625rem 0.5rem 0.875rem;
   border-radius: 0.875rem;
   background: #fef2f2;
   font-size: 0.8125rem;
-  color: #b91c1c;
+  color: #b02a20;
 }
 
 .dash-tt-retry {
+  display: inline-flex;
   margin-left: auto;
   padding: 0.375rem;
   border-radius: 0.625rem;
+  color: #b02a20;
+}
+
+.dash-tt-retry:hover {
+  background: rgb(199 53 69 / 0.1);
 }
 
 .dash-tt-kpis {
@@ -430,11 +565,6 @@ button.dash-tt-kpi:hover {
   background: #fff3bd;
 }
 
-button.dash-tt-kpi:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
-  outline-offset: 2px;
-}
-
 .dash-tt-kpi.is-hidden {
   opacity: 0.5;
 }
@@ -455,7 +585,6 @@ button.dash-tt-kpi:focus-visible {
   color: var(--md-sys-color-on-surface-variant);
 }
 
-/* A short stroke mirrors the plotted line. */
 .dash-tt-key {
   width: 0.875rem;
   height: 0.1875rem;
@@ -470,8 +599,9 @@ button.dash-tt-kpi:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 1.25rem;
-  font-weight: 700;
+  font-weight: 750;
   line-height: 1.75rem;
+  font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-on-surface);
 }
 
@@ -502,19 +632,123 @@ button.dash-tt-kpi:focus-visible {
   background: #0891b2;
   transition: width 300ms ease;
 }
-
-.dash-tt-placeholder {
+.dash-tt-skeleton {
   display: flex;
-  height: 14rem;
-  align-items: center;
-  justify-content: center;
+  height: 15rem;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: 1rem;
+  background: #fffbe8;
+}
+
+.dash-tt-skeleton-plot {
+  width: 100%;
+  height: 10rem;
+  border-radius: 0.75rem;
+  background: var(--md-sys-color-surface-container);
+  animation: dash-tt-pulse 1.4s ease-in-out infinite;
+}
+
+.dash-tt-skeleton-line {
+  width: 55%;
+  height: 0.625rem;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container);
+  animation: dash-tt-pulse 1.4s ease-in-out infinite;
+}
+
+.dash-tt-plot-wrap {
+  position: relative;
+  transition: opacity 200ms ease;
 }
 
 .dash-tt-plot {
   position: relative;
-  height: 14rem;
   min-width: 0;
-  transition: opacity 200ms ease;
+}
+
+.dash-tt-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.dash-tt-grid {
+  stroke: #eee5c9;
+  stroke-width: 1;
+}
+
+.dash-tt-y-label,
+.dash-tt-x-label {
+  fill: #6b6045;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-tt-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.dash-tt-crosshair {
+  stroke: rgb(63 52 32 / 0.28);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.dash-tt-tooltip {
+  position: absolute;
+  top: 0.25rem;
+  z-index: 2;
+  min-width: 9rem;
+  max-width: 15rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.75rem;
+  background: #3f3420;
+  color: #fffef8;
+  box-shadow: 0 12px 24px -12px rgb(63 52 32 / 0.6);
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.dash-tt-tooltip-date {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: #ffe78a;
+}
+
+.dash-tt-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+  font-size: 0.6875rem;
+}
+
+.dash-tt-tooltip-row strong {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: #fffef8;
+}
+
+.dash-tt-tooltip-key {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+}
+
+.dash-tt-tooltip-rate {
+  margin-top: 0.3125rem;
+  padding-top: 0.3125rem;
+  border-top: 1px solid rgb(255 231 138 / 0.25);
+  font-size: 0.625rem;
+  color: #ffe78a;
 }
 
 .dash-tt-empty {
@@ -533,7 +767,7 @@ button.dash-tt-kpi:focus-visible {
 }
 
 .dash-tt-table-wrap {
-  max-height: 16rem;
+  max-height: 18rem;
   overflow: auto;
   border-radius: 1rem;
   background: #fffbe8;
@@ -578,6 +812,11 @@ button.dash-tt-kpi:focus-visible {
   color: var(--md-sys-color-on-surface);
 }
 
+@keyframes dash-tt-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
 @media (min-width: 768px) {
   .dash-tt {
     padding: 1.5rem;
@@ -587,17 +826,38 @@ button.dash-tt-kpi:focus-visible {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  .dash-tt-plot,
-  .dash-tt-placeholder {
-    height: 16rem;
+  .dash-tt-skeleton {
+    height: 17rem;
+  }
+
+  .dash-tt-skeleton-plot {
+    height: 12rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .dash-tt-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .dash-tt-tooltip {
+    min-width: 8rem;
+    max-width: 11rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .dash-tt-meter-fill,
   .dash-tt-kpis,
-  .dash-tt-plot {
+  .dash-tt-plot-wrap,
+  .dash-tt-table-wrap {
     transition: none;
+  }
+
+  .dash-tt-skeleton-plot,
+  .dash-tt-skeleton-line {
+    animation: none;
   }
 }
 </style>

@@ -7,12 +7,15 @@ import (
 )
 
 type Announcement struct {
-	ID         int64  `json:"id"`
-	Title      string `json:"title"`
-	Content    string `json:"content"`
-	Status     string `json:"status"`
-	NotifyMode string `json:"notify_mode"`
-	IsPinned   bool   `json:"is_pinned"`
+	ID               int64  `json:"id"`
+	Title            string `json:"title"`
+	Content          string `json:"content"`
+	Category         string `json:"category"`
+	Status           string `json:"status"`
+	NotifyMode       string `json:"notify_mode"`
+	IsPinned         bool   `json:"is_pinned"`
+	IsCategoryPinned bool   `json:"is_category_pinned"`
+	ReadCount        int64  `json:"read_count"`
 
 	Targeting service.AnnouncementTargeting `json:"targeting"`
 
@@ -27,11 +30,13 @@ type Announcement struct {
 }
 
 type UserAnnouncement struct {
-	ID         int64  `json:"id"`
-	Title      string `json:"title"`
-	Content    string `json:"content"`
-	NotifyMode string `json:"notify_mode"`
-	IsPinned   bool   `json:"is_pinned"`
+	ID               int64  `json:"id"`
+	Title            string `json:"title"`
+	Content          string `json:"content"`
+	Category         string `json:"category"`
+	NotifyMode       string `json:"notify_mode"`
+	IsPinned         bool   `json:"is_pinned"`
+	IsCategoryPinned bool   `json:"is_category_pinned"`
 
 	StartsAt *time.Time `json:"starts_at,omitempty"`
 	EndsAt   *time.Time `json:"ends_at,omitempty"`
@@ -47,19 +52,22 @@ func AnnouncementFromService(a *service.Announcement) *Announcement {
 		return nil
 	}
 	return &Announcement{
-		ID:         a.ID,
-		Title:      a.Title,
-		Content:    a.Content,
-		Status:     a.Status,
-		NotifyMode: a.NotifyMode,
-		IsPinned:   a.IsPinned,
-		Targeting:  a.Targeting,
-		StartsAt:   a.StartsAt,
-		EndsAt:     a.EndsAt,
-		CreatedBy:  a.CreatedBy,
-		UpdatedBy:  a.UpdatedBy,
-		CreatedAt:  a.CreatedAt,
-		UpdatedAt:  a.UpdatedAt,
+		ID:               a.ID,
+		Title:            a.Title,
+		Content:          a.Content,
+		Category:         a.Category,
+		Status:           a.Status,
+		NotifyMode:       a.NotifyMode,
+		IsPinned:         a.IsPinned,
+		IsCategoryPinned: a.IsCategoryPinned,
+		ReadCount:        a.ReadCount,
+		Targeting:        a.Targeting,
+		StartsAt:         a.StartsAt,
+		EndsAt:           a.EndsAt,
+		CreatedBy:        a.CreatedBy,
+		UpdatedBy:        a.UpdatedBy,
+		CreatedAt:        a.CreatedAt,
+		UpdatedAt:        a.UpdatedAt,
 	}
 }
 
@@ -68,15 +76,17 @@ func UserAnnouncementFromService(a *service.UserAnnouncement) *UserAnnouncement 
 		return nil
 	}
 	return &UserAnnouncement{
-		ID:         a.Announcement.ID,
-		Title:      a.Announcement.Title,
-		Content:    a.Announcement.Content,
-		NotifyMode: a.Announcement.NotifyMode,
-		IsPinned:   a.Announcement.IsPinned,
-		StartsAt:   a.Announcement.StartsAt,
-		EndsAt:     a.Announcement.EndsAt,
-		ReadAt:     a.ReadAt,
-		CreatedAt:  a.Announcement.CreatedAt,
-		UpdatedAt:  a.Announcement.UpdatedAt,
+		ID:               a.Announcement.ID,
+		Title:            a.Announcement.Title,
+		Content:          a.Announcement.Content,
+		Category:         a.Announcement.Category,
+		NotifyMode:       a.Announcement.NotifyMode,
+		IsPinned:         a.Announcement.IsPinned,
+		IsCategoryPinned: a.Announcement.IsCategoryPinned,
+		StartsAt:         a.Announcement.StartsAt,
+		EndsAt:           a.Announcement.EndsAt,
+		ReadAt:           a.ReadAt,
+		CreatedAt:        a.Announcement.CreatedAt,
+		UpdatedAt:        a.Announcement.UpdatedAt,
 	}
 }
