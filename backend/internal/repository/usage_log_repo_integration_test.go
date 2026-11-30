@@ -1080,6 +1080,16 @@ func (s *UsageLogRepoSuite) TestDashboardAggregationConsistency() {
 	_, err = s.repo.Create(s.ctx, log3)
 	s.Require().NoError(err)
 
+	// Other integration tests commit their own usage logs to the shared
+	// database (for example a settlement fixture dated 24h ago). The aggregation
+	// widens the requested range to whole hours and to whole days, so purge
+	// anything that is not ours before computing the buckets. The delete runs
+	// inside this test's transaction and is rolled back with it.
+	_, err = s.tx.ExecContext(s.ctx,
+		`DELETE FROM usage_logs WHERE created_at >= $1 AND created_at < $2 AND id NOT IN ($3, $4, $5)`,
+		dayStart, dayStart.Add(24*time.Hour), log1.ID, log2.ID, log3.ID)
+	s.Require().NoError(err, "purge foreign usage logs in the aggregation window")
+
 	aggRepo := newDashboardAggregationRepositoryWithSQL(s.tx)
 	aggStart := hour1.Add(-5 * time.Minute)
 	aggEnd := hour2.Add(time.Hour) // 确保覆盖 hour2 的所有数据
