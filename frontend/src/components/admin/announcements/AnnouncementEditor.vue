@@ -258,8 +258,10 @@ const form = reactive({
   title: '',
   content: '',
   category: 'system' as AnnouncementCategory,
-  status: 'draft',
-  notify_mode: 'silent',
+  // A new announcement is published live and pops up by default; admins can
+  // switch back to draft/silent when they only want to stage it.
+  status: 'active',
+  notify_mode: 'popup',
   is_pinned: false,
   is_category_pinned: false,
   starts_at_str: '',
@@ -329,8 +331,8 @@ function resetForm() {
   form.title = ''
   form.content = ''
   form.category = 'system'
-  form.status = 'draft'
-  form.notify_mode = 'silent'
+  form.status = 'active'
+  form.notify_mode = 'popup'
   form.is_pinned = false
   form.is_category_pinned = false
   form.starts_at_str = ''
@@ -344,7 +346,7 @@ function fillForm(announcement: Announcement) {
   form.content = announcement.content
   form.category = announcement.category ?? 'system'
   form.status = announcement.status
-  form.notify_mode = announcement.notify_mode || 'silent'
+  form.notify_mode = announcement.notify_mode || 'popup'
   form.is_pinned = Boolean(announcement.is_pinned)
   form.is_category_pinned = Boolean(announcement.is_category_pinned)
   form.starts_at_str = announcement.starts_at
@@ -598,12 +600,14 @@ function handleClose() {
   font-size: 0.8125rem;
   font-weight: 700;
   color: var(--md-sys-color-on-surface);
+  overflow-wrap: anywhere;
 }
 
 .ann-category-option-hint {
   font-size: 0.6875rem;
   line-height: 1.35;
   color: var(--md-sys-color-on-surface-variant);
+  overflow-wrap: anywhere;
 }
 
 .ann-category-option-check {
@@ -860,12 +864,39 @@ function handleClose() {
 }
 
 @media (max-width: 639px) {
+  .ann-editor-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+  }
+
+  .ann-editor-footer-hint {
+    justify-content: center;
+    text-align: center;
+    line-height: 1.4;
+  }
+
   .ann-editor-footer-actions {
     width: 100%;
+    flex: none;
+    flex-wrap: nowrap;
   }
 
   .ann-editor-footer-actions .btn {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .ann-editor-footer-actions .btn svg {
+    flex-shrink: 0;
+  }
+
+  .ann-category-option {
+    align-items: center;
+    padding: 0.625rem 0.75rem;
   }
 
   .ann-editor-tab-hint {

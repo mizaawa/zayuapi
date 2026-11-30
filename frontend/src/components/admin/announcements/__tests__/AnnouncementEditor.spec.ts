@@ -1,7 +1,16 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Announcement } from '@/types'
 import AnnouncementEditor from '../AnnouncementEditor.vue'
+
+const componentSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), '../AnnouncementEditor.vue'),
+  'utf8',
+)
 
 const { create, update, showSuccess, showError } = vi.hoisted(() => ({
   create: vi.fn(),
@@ -86,6 +95,20 @@ describe('AnnouncementEditor', () => {
     expect(wrapper.emitted('saved')).toHaveLength(1)
     wrapper.unmount()
   })
+  it('defaults a new announcement to live and popup notification', async () => {
+    const wrapper = mountEditor()
+    await wrapper.get('#ann-title').setValue('Publish now')
+    await wrapper.get('#ann-content').setValue('Body')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'active',
+      notify_mode: 'popup',
+    }))
+    wrapper.unmount()
+  })
+
   it('sends only changed fields when editing, including category and board pin', async () => {
     const original = existingAnnouncement()
     const wrapper = mountEditor(original)
@@ -136,5 +159,15 @@ describe('AnnouncementEditor', () => {
     expect(create).not.toHaveBeenCalled()
     expect(showError).toHaveBeenCalledWith('admin.announcements.invalidSchedule')
     wrapper.unmount()
+  })
+
+  it('keeps the footer buttons on one line on phones', () => {
+    const mobileBlock = componentSource.match(
+      /@media \(max-width: 639px\) \{[\s\S]*?\n\}/,
+    )?.[0] ?? ''
+
+    expect(mobileBlock).toContain('.ann-editor-footer-actions .btn')
+    expect(mobileBlock).toContain('white-space: nowrap')
+    expect(mobileBlock).toContain('flex-wrap: nowrap')
   })
 })

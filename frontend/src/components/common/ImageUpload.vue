@@ -41,7 +41,7 @@
 
     <!-- Controls -->
     <div class="flex-1 space-y-2">
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <label class="btn btn-secondary btn-sm cursor-pointer">
           <input
             type="file"

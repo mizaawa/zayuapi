@@ -174,13 +174,17 @@
   border-bottom: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 24%, transparent);
 }
 
+/* The board filter shares the full sidebar width instead of hugging the left
+ * edge, so equal-width tabs sit evenly under the header. */
 .ann-tab {
   position: relative;
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: 1 1 0;
+  min-width: 0;
   align-items: center;
+  justify-content: center;
   gap: 0.3125rem;
-  padding: 0.6875rem 0.5rem 0.625rem;
+  padding: 0.6875rem 0.25rem 0.625rem;
   border-radius: 0.5rem 0.5rem 0 0;
   font-size: 0.8125rem;
   font-weight: 600;
@@ -209,6 +213,13 @@
   height: 2px;
   border-radius: 2px;
   background: #3f3420;
+}
+
+/* Equal-width tabs can get tight on small laptops; clip instead of bleeding. */
+.ann-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ann-dot {
