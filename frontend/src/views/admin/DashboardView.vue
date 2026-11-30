@@ -1,306 +1,290 @@
 <template>
   <AppLayout class="dashboard-layout">
-    <div class="space-y-6">
-      <div v-if="!stats && statsError" class="card dash-error" role="alert" data-testid="dashboard-error">
-        <Icon name="exclamationCircle" size="lg" />
+    <div class="ov-page">
+      <div v-if="!stats && statsError" class="ov-alert" role="alert" data-testid="dashboard-error">
+        <Icon name="exclamationCircle" size="md" />
         <p>{{ t('admin.dashboard.failedToLoad') }}</p>
         <button type="button" class="btn btn-secondary" @click="loadDashboardStats">
           {{ t('common.refresh') }}
         </button>
       </div>
 
-      <!-- The page shell paints immediately; values stream in behind these skeletons. -->
-      <div v-else-if="!stats" class="dash-skeleton" data-testid="dashboard-skeleton" aria-busy="true">
-        <section class="dash-overview is-skeleton" aria-hidden="true">
-          <div class="dash-overview-head">
-            <span class="dash-skeleton-line is-title"></span>
-            <span class="dash-skeleton-line is-meta"></span>
-          </div>
-          <div class="dash-metrics">
-            <article v-for="index in 8" :key="index" class="dash-metric is-skeleton">
-              <span class="dash-skeleton-line is-label"></span>
-              <span class="dash-skeleton-line is-value"></span>
-              <span class="dash-skeleton-line is-hint"></span>
+      <div v-else-if="!stats" class="ov-skeleton" data-testid="dashboard-skeleton" aria-busy="true">
+        <section class="ov-panel">
+          <span class="ov-skel-line is-title"></span>
+          <div class="ov-metric-grid">
+            <article v-for="index in 8" :key="index" class="ov-skel-metric">
+              <span class="ov-skel-line is-label"></span>
+              <span class="ov-skel-line is-value"></span>
+              <span class="ov-skel-line"></span>
             </article>
           </div>
         </section>
-        <section class="card adm-hero is-skeleton" aria-hidden="true">
-          <span class="dash-skeleton-block"></span>
-          <span class="dash-skeleton-block"></span>
-          <span class="dash-skeleton-block is-short"></span>
+        <section class="ov-panel">
+          <span class="ov-skel-block"></span>
         </section>
-        <div class="adm-resources">
-          <span v-for="index in 4" :key="index" class="dash-skeleton-card"></span>
+        <div class="ov-resource-grid">
+          <span v-for="index in 4" :key="index" class="ov-skel-block is-tall"></span>
         </div>
-        <section class="card dash-chart-skeleton" aria-hidden="true">
-          <span class="dash-skeleton-line is-title"></span>
-          <span class="dash-skeleton-block is-chart"></span>
+        <section class="ov-panel">
+          <span class="ov-skel-block is-chart"></span>
         </section>
       </div>
 
       <template v-else-if="stats">
-        <!-- Dense at-a-glance metrics; the live hero below carries the short-window picture. -->
-        <section class="dash-overview" data-testid="dashboard-overview">
-          <header class="dash-overview-head">
-            <div class="min-w-0">
-              <h2 class="dash-overview-title">{{ t('admin.dashboard.overviewTitle') }}</h2>
-              <p class="dash-overview-hint">{{ t('admin.dashboard.overviewHint') }}</p>
+        <!-- Overview: exact figures with the same card language as the rest of the page. -->
+        <section class="ov-panel" data-testid="dashboard-overview">
+          <header class="ov-panel-head">
+            <div class="ov-panel-copy">
+              <h2 class="ov-panel-title">{{ t('admin.dashboard.overviewTitle') }}</h2>
+              <p class="ov-panel-hint">{{ t('admin.dashboard.overviewHint') }}</p>
             </div>
-            <div class="dash-level-legend" :aria-label="t('admin.dashboard.dataLevel')">
-              <span class="dash-level is-good"><span class="dash-level-dot"></span>{{ t('admin.dashboard.levelGood') }}</span>
-              <span class="dash-level is-warn"><span class="dash-level-dot"></span>{{ t('admin.dashboard.levelWarn') }}</span>
-              <span class="dash-level is-critical"><span class="dash-level-dot"></span>{{ t('admin.dashboard.levelCritical') }}</span>
-              <span class="dash-level is-info"><span class="dash-level-dot"></span>{{ t('admin.dashboard.levelInfo') }}</span>
-            </div>
+            <span
+              v-if="statsUpdatedTime"
+              class="ov-updated"
+              :class="{ 'is-stale': stats.stats_stale }"
+              data-testid="dashboard-stats-updated"
+            >
+              <Icon name="clock" size="xs" />
+              {{ stats.stats_stale
+                ? t('admin.dashboard.statsStale', { time: statsUpdatedTime })
+                : t('admin.dashboard.statsUpdatedAt', { time: statsUpdatedTime }) }}
+            </span>
           </header>
 
-          <dl class="dash-metrics">
+          <dl class="ov-metric-grid">
             <div
               v-for="metric in metricCards"
               :key="metric.key"
-              class="dash-metric"
-              :class="`is-${metric.tone}`"
+              class="ov-metric"
               :data-metric="metric.key"
             >
-              <dt class="dash-metric-label">
-                <span class="dash-metric-dot" aria-hidden="true"></span>
+              <dt class="ov-metric-label">
+                <span class="ov-metric-dot" :class="`is-${metric.tone}`" aria-hidden="true"></span>
                 {{ metric.label }}
               </dt>
-              <dd class="dash-metric-value" :title="metric.title">{{ metric.value }}</dd>
-              <dd class="dash-metric-hint">{{ metric.hint }}</dd>
+              <dd class="ov-metric-value" :title="metric.title">{{ metric.value }}</dd>
+              <dd class="ov-metric-hint">{{ metric.hint }}</dd>
             </div>
           </dl>
         </section>
 
-        <!-- Live throughput and tokens lead; spend, latency and the request count sit in the strip below. -->
-        <section class="card adm-hero">
-          <div class="adm-live">
-            <p class="adm-live-head">
-              <span class="adm-live-dot" :class="{ 'is-active': (stats.rpm || 0) > 0 }" aria-hidden="true"></span>
-              <span class="adm-live-title">{{ t('admin.dashboard.liveNow') }}</span>
-              <span class="adm-live-window">{{ t('admin.dashboard.liveWindow') }}</span>
-            </p>
-            <dl class="adm-live-figures">
-              <div class="adm-live-figure" data-testid="dashboard-rpm">
-                <dt class="adm-live-unit">RPM</dt>
-                <dd class="adm-live-value" :title="formatNumber(stats.rpm)">{{ formatHeroNumber(stats.rpm) }}</dd>
-                <dd class="adm-live-caption">{{ t('admin.dashboard.rpmCaption') }}</dd>
-              </div>
-              <div class="adm-live-figure" data-testid="dashboard-tpm">
-                <dt class="adm-live-unit">TPM</dt>
-                <dd class="adm-live-value" :title="formatNumber(stats.tpm)">{{ formatHeroNumber(stats.tpm) }}</dd>
-                <dd class="adm-live-caption">{{ t('admin.dashboard.tpmCaption') }}</dd>
-              </div>
-            </dl>
+        <!-- Live throughput: the four numbers an operator watches first. -->
+        <section class="ov-panel">
+          <header class="ov-panel-head">
+            <div class="ov-panel-copy">
+              <h2 class="ov-panel-title">
+                <span class="ov-live-dot" :class="{ 'is-active': (stats.rpm || 0) > 0 }" aria-hidden="true"></span>
+                {{ t('admin.dashboard.liveNow') }}
+              </h2>
+              <p class="ov-panel-hint">{{ t('admin.dashboard.liveWindow') }}</p>
+            </div>
+            <button
+              type="button"
+              class="ov-icon-button"
+              :class="{ 'is-busy': chartsLoading }"
+              :disabled="chartsLoading"
+              :title="t('common.refresh')"
+              :aria-label="t('common.refresh')"
+              @click="loadDashboardStats"
+            >
+              <Icon name="refresh" size="sm" />
+            </button>
+          </header>
+
+          <div class="ov-live-grid">
+            <div class="ov-live-figure" data-testid="dashboard-rpm">
+              <span class="ov-live-label">RPM</span>
+              <strong class="ov-live-value" :title="formatNumber(stats.rpm)">{{ formatHeroNumber(stats.rpm) }}</strong>
+              <span class="ov-live-caption">{{ t('admin.dashboard.rpmCaption') }}</span>
+            </div>
+            <div class="ov-live-figure" data-testid="dashboard-tpm">
+              <span class="ov-live-label">TPM</span>
+              <strong class="ov-live-value" :title="formatNumber(stats.tpm)">{{ formatHeroNumber(stats.tpm) }}</strong>
+              <span class="ov-live-caption">{{ t('admin.dashboard.tpmCaption') }}</span>
+            </div>
+            <div class="ov-live-figure" data-testid="dashboard-today-tokens">
+              <span class="ov-live-label">{{ t('admin.dashboard.todayTokens') }}</span>
+              <strong class="ov-live-value" :title="formatNumber(stats.today_tokens)">{{ formatHeroNumber(stats.today_tokens) }}</strong>
+              <span class="ov-live-caption">{{ t('admin.dashboard.lifetime') }} {{ formatHeroNumber(stats.total_tokens) }}</span>
+            </div>
+            <div class="ov-live-figure" data-testid="dashboard-total-tokens">
+              <span class="ov-live-label">{{ t('admin.dashboard.cumulativeTokens') }}</span>
+              <strong class="ov-live-value" :title="formatNumber(stats.total_tokens)">{{ formatHeroNumber(stats.total_tokens) }}</strong>
+              <span class="ov-live-caption">{{ t('admin.dashboard.todayTokens') }} {{ formatHeroNumber(stats.today_tokens) }}</span>
+            </div>
           </div>
 
-          <div class="adm-today">
-            <header class="adm-today-head">
-              <h2 class="adm-section-title">{{ t('admin.dashboard.today') }}</h2>
+          <div class="ov-mix">
+            <div class="ov-mix-head">
+              <span>{{ t('admin.dashboard.tokenMix') }}</span>
+              <span v-if="tokenMix.total === 0" class="ov-mix-empty">{{ t('admin.dashboard.noTokensToday') }}</span>
+            </div>
+            <div class="ov-mix-bar" role="img" :aria-label="tokenMixLabel">
               <span
-                v-if="statsUpdatedTime"
-                class="adm-updated"
-                :class="{ 'is-stale': stats.stats_stale }"
-                data-testid="dashboard-stats-updated"
-              >
-                {{ stats.stats_stale
-                  ? t('admin.dashboard.statsStale', { time: statsUpdatedTime })
-                  : t('admin.dashboard.statsUpdatedAt', { time: statsUpdatedTime }) }}
-              </span>
-            </header>
-
-            <dl class="adm-token-figures">
-              <div class="adm-token-figure">
-                <dt>{{ t('admin.dashboard.todayTokens') }}</dt>
-                <dd class="adm-token-value" data-testid="dashboard-today-tokens" :title="formatNumber(stats.today_tokens)">{{ formatHeroNumber(stats.today_tokens) }}</dd>
-              </div>
-              <div class="adm-token-figure is-total">
-                <dt>{{ t('admin.dashboard.cumulativeTokens') }}</dt>
-                <dd class="adm-token-value" data-testid="dashboard-total-tokens" :title="formatNumber(stats.total_tokens)">{{ formatHeroNumber(stats.total_tokens) }}</dd>
-              </div>
-            </dl>
-
-            <!-- Token mix: same entity colours as the token trend chart below. -->
-            <div class="adm-mix">
-              <div class="adm-mix-head">
-                <span>{{ t('admin.dashboard.tokenMix') }}</span>
-                <span v-if="tokenMix.total === 0" class="font-normal">{{ t('admin.dashboard.noTokensToday') }}</span>
-              </div>
-              <div class="adm-mix-bar" role="img" :aria-label="tokenMixLabel">
-                <span
-                  v-for="part in visibleTokenParts"
-                  :key="part.key"
-                  class="adm-mix-segment"
-                  :style="{ width: part.percent + '%', background: part.color }"
-                  :title="part.label + ' ' + formatTokens(part.value)"
-                ></span>
-              </div>
-              <ul class="adm-mix-legend">
-                <li v-for="part in tokenMix.parts" :key="part.key" :class="{ 'is-zero': part.value === 0 }">
-                  <span class="adm-mix-swatch" :style="{ background: part.color }" aria-hidden="true"></span>
-                  <span>{{ part.label }}</span>
-                  <span class="adm-mix-value">{{ formatTokens(part.value) }}</span>
-                </li>
-              </ul>
+                v-for="part in visibleTokenParts"
+                :key="part.key"
+                class="ov-mix-segment"
+                :style="{ width: part.percent + '%', background: part.color }"
+                :title="part.label + ' ' + formatTokens(part.value)"
+              ></span>
             </div>
+            <ul class="ov-mix-legend">
+              <li v-for="part in tokenMix.parts" :key="part.key" :class="{ 'is-zero': part.value === 0 }">
+                <span class="ov-mix-swatch" :style="{ background: part.color }" aria-hidden="true"></span>
+                <span>{{ part.label }}</span>
+                <span class="ov-mix-value">{{ formatTokens(part.value) }}</span>
+              </li>
+            </ul>
           </div>
-
-          <dl class="adm-kpis">
-            <div class="adm-kpi">
-              <dt>{{ t('admin.dashboard.todayActualCost') }}</dt>
-              <dd class="adm-kpi-value" :title="t('admin.dashboard.actual')">${{ formatCost(stats.today_actual_cost) }}</dd>
-              <dd class="adm-kpi-sub">
-                <span
-                  v-if="(stats.today_cost || 0) > (stats.today_actual_cost || 0)"
-                  class="adm-list-price"
-                  :title="t('admin.dashboard.standard')"
-                >${{ formatCost(stats.today_cost) }}</span>
-                <span>{{ t('common.total') }} ${{ formatCost(stats.total_actual_cost) }}</span>
-              </dd>
-            </div>
-            <div class="adm-kpi">
-              <dt>{{ t('admin.dashboard.todayAccountCost') }}</dt>
-              <dd class="adm-kpi-value">${{ formatCost(stats.today_account_cost) }}</dd>
-              <dd class="adm-kpi-sub">{{ t('common.total') }} ${{ formatCost(stats.total_account_cost) }}</dd>
-            </div>
-            <div class="adm-kpi">
-              <dt>{{ t('admin.dashboard.avgResponse') }}</dt>
-              <dd class="adm-kpi-value">{{ formatDuration(stats.average_duration_ms) }}</dd>
-              <dd class="adm-kpi-sub">{{ stats.active_users }} {{ t('admin.dashboard.activeUsers') }}</dd>
-            </div>
-            <div class="adm-kpi is-minor">
-              <dt>{{ t('admin.dashboard.todayRequests') }}</dt>
-              <dd class="adm-kpi-value">{{ formatNumber(stats.today_requests) }}</dd>
-              <dd class="adm-kpi-sub">{{ t('common.total') }} {{ formatNumber(stats.total_requests) }}</dd>
-            </div>
-          </dl>
         </section>
+
+        <!-- Today's spend, upstream cost, latency and request volume. -->
+        <dl class="ov-kpi-grid">
+          <div class="ov-kpi">
+            <dt>{{ t('admin.dashboard.todayActualCost') }}</dt>
+            <dd class="ov-kpi-value" :title="t('admin.dashboard.actual')">${{ formatCost(stats.today_actual_cost) }}</dd>
+            <dd class="ov-kpi-sub">
+              <span v-if="(stats.today_cost || 0) > (stats.today_actual_cost || 0)" class="ov-list-price" :title="t('admin.dashboard.standard')">${{ formatCost(stats.today_cost) }}</span>
+              <span>{{ t('common.total') }} ${{ formatCost(stats.total_actual_cost) }}</span>
+            </dd>
+          </div>
+          <div class="ov-kpi">
+            <dt>{{ t('admin.dashboard.todayAccountCost') }}</dt>
+            <dd class="ov-kpi-value">${{ formatCost(stats.today_account_cost) }}</dd>
+            <dd class="ov-kpi-sub">{{ t('common.total') }} ${{ formatCost(stats.total_account_cost) }}</dd>
+          </div>
+          <div class="ov-kpi">
+            <dt>{{ t('admin.dashboard.avgResponse') }}</dt>
+            <dd class="ov-kpi-value">{{ formatDuration(stats.average_duration_ms) }}</dd>
+            <dd class="ov-kpi-sub">{{ formatNumber(stats.active_users) }} {{ t('admin.dashboard.activeUsers') }}</dd>
+          </div>
+          <div class="ov-kpi">
+            <dt>{{ t('admin.dashboard.todayRequests') }}</dt>
+            <dd class="ov-kpi-value">{{ formatNumber(stats.today_requests) }}</dd>
+            <dd class="ov-kpi-sub">{{ t('common.total') }} {{ formatNumber(stats.total_requests) }}</dd>
+          </div>
+        </dl>
 
         <!-- Who and what is behind the traffic. -->
-        <div class="adm-resources">
-          <button type="button" class="card adm-resource" @click="router.push('/admin/users')">
-            <span class="adm-resource-head">
-              <span class="adm-resource-icon is-users" aria-hidden="true"><Icon name="users" size="md" /></span>
-              <span class="adm-resource-label">{{ t('admin.dashboard.users') }}</span>
-              <Icon name="chevronRight" size="sm" class="adm-resource-chevron" />
+        <div class="ov-resource-grid">
+          <button type="button" class="ov-resource" @click="router.push('/admin/users')">
+            <span class="ov-resource-head">
+              <span class="ov-resource-icon is-users" aria-hidden="true"><Icon name="users" size="md" /></span>
+              <span class="ov-resource-label">{{ t('admin.dashboard.users') }}</span>
+              <Icon name="chevronRight" size="sm" class="ov-resource-chevron" />
             </span>
-            <span class="adm-resource-value">{{ formatNumber(stats.total_users) }}</span>
-            <span class="adm-resource-facts">
-              <span><strong class="text-accent-700">+{{ formatNumber(stats.today_new_users) }}</strong> {{ t('admin.dashboard.newToday') }}</span>
+            <span class="ov-resource-value">{{ formatNumber(stats.total_users) }}</span>
+            <span class="ov-resource-facts">
+              <span><strong>+{{ formatNumber(stats.today_new_users) }}</strong> {{ t('admin.dashboard.newToday') }}</span>
               <span><strong>{{ formatNumber(stats.active_users) }}</strong> {{ t('admin.dashboard.activeToday') }}</span>
               <span><strong>{{ formatNumber(stats.hourly_active_users) }}</strong> {{ t('admin.dashboard.activeThisHour') }}</span>
             </span>
           </button>
 
-          <button type="button" class="card adm-resource" @click="router.push('/admin/accounts')">
-            <span class="adm-resource-head">
-              <span class="adm-resource-icon is-accounts" aria-hidden="true"><Icon name="server" size="md" /></span>
-              <span class="adm-resource-label">{{ t('admin.dashboard.accounts') }}</span>
-              <Icon name="chevronRight" size="sm" class="adm-resource-chevron" />
+          <button type="button" class="ov-resource" @click="router.push('/admin/accounts')">
+            <span class="ov-resource-head">
+              <span class="ov-resource-icon is-accounts" aria-hidden="true"><Icon name="server" size="md" /></span>
+              <span class="ov-resource-label">{{ t('admin.dashboard.accounts') }}</span>
+              <Icon name="chevronRight" size="sm" class="ov-resource-chevron" />
             </span>
-            <span class="adm-resource-value">{{ formatNumber(stats.total_accounts) }}</span>
-            <span class="adm-meter" aria-hidden="true">
-              <span class="adm-meter-fill" :style="{ width: sharePercent(stats.normal_accounts, stats.total_accounts) + '%' }"></span>
+            <span class="ov-resource-value">{{ formatNumber(stats.total_accounts) }}</span>
+            <span class="ov-meter" aria-hidden="true">
+              <span class="ov-meter-fill" :style="{ width: sharePercent(stats.normal_accounts, stats.total_accounts) + '%' }"></span>
             </span>
-            <span class="adm-resource-facts">
+            <span class="ov-resource-facts">
               <span><strong>{{ formatNumber(stats.normal_accounts) }}</strong> {{ t('admin.dashboard.schedulableAccounts') }}</span>
-              <span v-for="flag in accountFlags" :key="flag.key" class="adm-flag" :class="'is-' + flag.tone">
+              <span v-for="flag in accountFlags" :key="flag.key" class="ov-flag" :class="'is-' + flag.tone">
                 <Icon :name="flag.icon" size="xs" />
                 {{ flag.label }} {{ flag.count }}
               </span>
-              <span v-if="accountFlags.length === 0" class="adm-flag is-good">
+              <span v-if="accountFlags.length === 0" class="ov-flag is-good">
                 <Icon name="checkCircle" size="xs" />
                 {{ t('admin.dashboard.accountsHealthy') }}
               </span>
             </span>
           </button>
 
-          <div class="card adm-resource">
-            <span class="adm-resource-head">
-              <span class="adm-resource-icon is-keys" aria-hidden="true"><Icon name="key" size="md" /></span>
-              <span class="adm-resource-label">{{ t('admin.dashboard.apiKeys') }}</span>
+          <div class="ov-resource">
+            <span class="ov-resource-head">
+              <span class="ov-resource-icon is-keys" aria-hidden="true"><Icon name="key" size="md" /></span>
+              <span class="ov-resource-label">{{ t('admin.dashboard.apiKeys') }}</span>
             </span>
-            <span class="adm-resource-value">{{ formatNumber(stats.total_api_keys) }}</span>
-            <span class="adm-meter" aria-hidden="true">
-              <span class="adm-meter-fill" :style="{ width: sharePercent(stats.active_api_keys, stats.total_api_keys) + '%' }"></span>
+            <span class="ov-resource-value">{{ formatNumber(stats.total_api_keys) }}</span>
+            <span class="ov-meter" aria-hidden="true">
+              <span class="ov-meter-fill is-keys" :style="{ width: sharePercent(stats.active_api_keys, stats.total_api_keys) + '%' }"></span>
             </span>
-            <span class="adm-resource-facts">
+            <span class="ov-resource-facts">
               <span><strong>{{ formatNumber(stats.active_api_keys) }}</strong> {{ t('admin.dashboard.activeKeys') }}</span>
             </span>
           </div>
 
-          <div class="card adm-shortcuts">
-            <p class="adm-shortcuts-title">{{ t('admin.dashboard.quickActions') }}</p>
-            <button
-              v-if="canUseBatchImage"
-              type="button"
-              class="adm-shortcut"
-              @click="router.push('/batch-image')"
-            >
-              <span class="adm-shortcut-icon is-image" aria-hidden="true"><Icon name="sparkles" size="sm" /></span>
-              <span class="min-w-0 flex-1">
-                <span class="adm-shortcut-label">{{ t('admin.dashboard.batchImage') }}</span>
-                <span class="adm-shortcut-desc">{{ t('admin.dashboard.batchImageDesc') }}</span>
-              </span>
-            </button>
-            <button type="button" class="adm-shortcut" @click="router.push('/admin/groups')">
-              <span class="adm-shortcut-icon" aria-hidden="true"><Icon name="grid" size="sm" /></span>
-              <span class="min-w-0 flex-1">
-                <span class="adm-shortcut-label">{{ t('admin.dashboard.groupPricing') }}</span>
-                <span class="adm-shortcut-desc">{{ t('admin.dashboard.groupPricingDesc') }}</span>
-              </span>
-            </button>
+          <div class="ov-resource">
+            <p class="ov-resource-label ov-resource-label-plain">{{ t('admin.dashboard.quickActions') }}</p>
+            <div class="ov-shortcuts">
+              <button v-if="canUseBatchImage" type="button" class="ov-shortcut" @click="router.push('/batch-image')">
+                <span class="ov-shortcut-icon is-image" aria-hidden="true"><Icon name="sparkles" size="sm" /></span>
+                <span class="ov-shortcut-copy">
+                  <span class="ov-shortcut-label">{{ t('admin.dashboard.batchImage') }}</span>
+                  <span class="ov-shortcut-desc">{{ t('admin.dashboard.batchImageDesc') }}</span>
+                </span>
+              </button>
+              <button type="button" class="ov-shortcut" @click="router.push('/admin/groups')">
+                <span class="ov-shortcut-icon" aria-hidden="true"><Icon name="grid" size="sm" /></span>
+                <span class="ov-shortcut-copy">
+                  <span class="ov-shortcut-label">{{ t('admin.dashboard.groupPricing') }}</span>
+                  <span class="ov-shortcut-desc">{{ t('admin.dashboard.groupPricingDesc') }}</span>
+                </span>
+              </button>
+              <button type="button" class="ov-shortcut" @click="router.push('/admin/announcements')">
+                <span class="ov-shortcut-icon is-notice" aria-hidden="true"><Icon name="megaphone" size="sm" /></span>
+                <span class="ov-shortcut-copy">
+                  <span class="ov-shortcut-label">{{ t('admin.announcements.title') }}</span>
+                  <span class="ov-shortcut-desc">{{ t('admin.announcements.description') }}</span>
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- Today vs lifetime token ledger: the mix bar above is proportional, this is exact. -->
-        <section class="card dash-ledger" data-testid="dashboard-token-ledger">
-          <header class="dash-ledger-head">
-            <div class="min-w-0">
-              <h2 class="dash-overview-title">{{ t('admin.dashboard.tokenLedger') }}</h2>
-              <p class="dash-overview-hint">{{ t('admin.dashboard.tokenLedgerHint') }}</p>
+        <!-- Exact token counts behind the proportional mix bar above. -->
+        <section class="ov-panel" data-testid="dashboard-token-ledger">
+          <header class="ov-panel-head">
+            <div class="ov-panel-copy">
+              <h2 class="ov-panel-title">{{ t('admin.dashboard.tokenLedger') }}</h2>
+              <p class="ov-panel-hint">{{ t('admin.dashboard.tokenLedgerHint') }}</p>
             </div>
           </header>
-          <div class="dash-ledger-table" role="table" :aria-label="t('admin.dashboard.tokenLedger')">
-            <div class="dash-ledger-row is-head" role="row">
+          <div class="ov-ledger" role="table" :aria-label="t('admin.dashboard.tokenLedger')">
+            <div class="ov-ledger-row is-head" role="row">
               <span role="columnheader">{{ t('admin.dashboard.tokenKind') }}</span>
               <span role="columnheader">{{ t('admin.dashboard.today') }}</span>
               <span role="columnheader">{{ t('admin.dashboard.lifetime') }}</span>
             </div>
-            <div
-              v-for="row in tokenLedgerRows"
-              :key="row.key"
-              class="dash-ledger-row"
-              role="row"
-            >
-              <span role="cell" class="dash-ledger-kind">
-                <span class="dash-ledger-swatch" :style="{ background: row.color }" aria-hidden="true"></span>
+            <div v-for="row in tokenLedgerRows" :key="row.key" class="ov-ledger-row" role="row">
+              <span role="cell" class="ov-ledger-kind">
+                <span class="ov-ledger-swatch" :style="{ background: row.color }" aria-hidden="true"></span>
                 {{ row.label }}
               </span>
-              <span role="cell" class="dash-ledger-number" :title="formatNumber(row.today)">
-                {{ formatHeroNumber(row.today) }}
-              </span>
-              <span role="cell" class="dash-ledger-number" :title="formatNumber(row.total)">
-                {{ formatHeroNumber(row.total) }}
-              </span>
+              <span role="cell" class="ov-ledger-number" :title="formatNumber(row.today)">{{ formatHeroNumber(row.today) }}</span>
+              <span role="cell" class="ov-ledger-number" :title="formatNumber(row.total)">{{ formatHeroNumber(row.total) }}</span>
             </div>
-            <div class="dash-ledger-row is-total" role="row">
-              <span role="cell" class="dash-ledger-kind">{{ t('admin.dashboard.totalTokens') }}</span>
-              <span role="cell" class="dash-ledger-number" :title="formatNumber(stats.today_tokens)">
-                {{ formatHeroNumber(stats.today_tokens) }}
-              </span>
-              <span role="cell" class="dash-ledger-number" :title="formatNumber(stats.total_tokens)">
-                {{ formatHeroNumber(stats.total_tokens) }}
-              </span>
+            <div class="ov-ledger-row is-total" role="row">
+              <span role="cell" class="ov-ledger-kind">{{ t('admin.dashboard.totalTokens') }}</span>
+              <span role="cell" class="ov-ledger-number" :title="formatNumber(stats.today_tokens)">{{ formatHeroNumber(stats.today_tokens) }}</span>
+              <span role="cell" class="ov-ledger-number" :title="formatNumber(stats.total_tokens)">{{ formatHeroNumber(stats.total_tokens) }}</span>
             </div>
           </div>
         </section>
 
-        <!-- One usage panel: controls in its header, charts below. -->
-        <section class="card adm-usage">
-          <header class="adm-usage-head">
-            <h2 class="adm-section-title">{{ t('admin.dashboard.usageTrends') }}</h2>
-            <div class="adm-usage-controls">
+        <!-- One usage panel: controls in the header, plots below. -->
+        <section class="ov-panel">
+          <header class="ov-panel-head">
+            <div class="ov-panel-copy">
+              <h2 class="ov-panel-title">{{ t('admin.dashboard.usageTrends') }}</h2>
+              <p class="ov-panel-hint">{{ t('admin.dashboard.timeRange') }}</p>
+            </div>
+            <div class="ov-panel-controls">
               <DateRangePicker
                 v-model:start-date="startDate"
                 v-model:end-date="endDate"
@@ -312,7 +296,7 @@
                   :key="option.value"
                   type="button"
                   role="radio"
-                  class="adm-segment"
+                  class="ov-segment"
                   :class="granularity === option.value ? 'segment-active' : 'segment-idle'"
                   :aria-checked="granularity === option.value"
                   @click="selectGranularity(option.value)"
@@ -322,18 +306,19 @@
               </div>
               <button
                 type="button"
-                class="btn btn-secondary adm-refresh"
+                class="ov-icon-button"
+                :class="{ 'is-busy': chartsLoading }"
                 :disabled="chartsLoading"
                 :title="t('common.refresh')"
                 :aria-label="t('common.refresh')"
                 @click="loadDashboardStats"
               >
-                <Icon name="refresh" size="sm" :class="chartsLoading ? 'animate-spin' : ''" />
+                <Icon name="refresh" size="sm" />
               </button>
             </div>
           </header>
 
-          <div class="adm-charts">
+          <div class="ov-charts">
             <ModelDistributionChart
               :model-stats="modelStats"
               :enable-ranking-view="true"
@@ -348,37 +333,30 @@
               :end-date="endDate"
               @ranking-click="goToUserUsage"
             />
-            <div class="adm-trend">
-              <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
-            </div>
+            <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
           </div>
 
-          <div class="adm-user-trend">
-            <h3 class="adm-chart-title">{{ t('admin.dashboard.userUsageTrend') }}</h3>
-            <div class="adm-user-trend-plot">
-              <div v-if="userTrendLoading" class="flex h-full items-center justify-center">
+          <div class="ov-user-trend">
+            <h3 class="ov-subtitle">{{ t('admin.dashboard.userUsageTrend') }}</h3>
+            <div class="ov-user-trend-plot">
+              <div v-if="userTrendLoading" class="ov-plot-empty">
                 <LoadingSpinner size="md" />
               </div>
               <Line v-else-if="userTrendChartData" :data="userTrendChartData" :options="lineOptions" />
-              <div
-                v-else
-                class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400"
-              >
-                {{ t('admin.dashboard.noDataAvailable') }}
-              </div>
+              <div v-else class="ov-plot-empty">{{ t('admin.dashboard.noDataAvailable') }}</div>
             </div>
             <!-- An HTML legend wraps on phones instead of eating the plot; tapping a user hides the line. -->
-            <ul v-if="!userTrendLoading && userTrendSeries.length > 0" class="adm-user-legend">
+            <ul v-if="!userTrendLoading && userTrendSeries.length > 0" class="ov-user-legend">
               <li v-for="series in userTrendSeries" :key="series.userId">
                 <button
                   type="button"
-                  class="adm-user-legend-item"
+                  class="ov-legend-item"
                   :class="{ 'is-hidden': hiddenTrendUsers.has(series.userId) }"
                   :aria-pressed="!hiddenTrendUsers.has(series.userId)"
                   :title="series.name"
                   @click="toggleTrendUser(series.userId)"
                 >
-                  <span class="adm-user-legend-key" :style="{ background: series.color }" aria-hidden="true"></span>
+                  <span class="ov-legend-key" :style="{ background: series.color }" aria-hidden="true"></span>
                   <span class="truncate">{{ series.name }}</span>
                 </button>
               </li>
@@ -991,732 +969,31 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* ---------- Today ---------- */
-.adm-hero {
-  display: grid;
-  gap: 1rem;
-  padding: 1rem;
-}
-
-/* Live throughput: the two numbers an operator watches first. */
-.adm-live {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 0.875rem;
-  padding: 0.875rem;
-  border-radius: 1.25rem;
-  background: linear-gradient(150deg, #fff3bd, #fff7d6 55%, #fffbe8);
-}
-
-.adm-live-head {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.8125rem;
-  color: #6b6045;
-}
-
-.adm-live-title {
-  font-weight: 700;
-  color: #3f3420;
-}
-
-.adm-live-window {
-  margin-left: auto;
-  padding: 0.125rem 0.5rem;
-  border-radius: 999px;
-  background: rgb(255 254 248 / 0.75);
-  font-size: 0.6875rem;
-  white-space: nowrap;
-}
-
-.adm-live-dot {
-  width: 0.5rem;
-  height: 0.5rem;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: #9b8c62;
-}
-
-.adm-live-dot.is-active {
-  background: #5c9865;
-  box-shadow: 0 0 0 3px rgb(92 152 101 / 0.22);
-  animation: adm-live-pulse 2s ease-in-out infinite;
-}
-
-.adm-live-figures {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
-}
-
-.adm-live-figure {
-  container-type: inline-size;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.125rem;
-  padding: 0.75rem 0.875rem;
-  border-radius: 1rem;
-  background: rgb(255 254 248 / 0.8);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.8);
-}
-
-.adm-live-unit {
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #7e5600;
-}
-
-/* The page's hero figures. Sized from their own tile (cqi) so a five-character
- * value such as "1.28M" still fits a narrow phone column without being cut off. */
-.adm-live-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 2rem;
-  font-size: clamp(1.5rem, 29cqi, 2.875rem);
-  font-weight: 750;
-  line-height: 1.08;
-  letter-spacing: -0.02em;
-  color: #3f3420;
-}
-
-.adm-live-caption {
-  font-size: 0.75rem;
-  color: #6b6045;
-}
-
-.adm-today {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.875rem;
-}
-
-.adm-today-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.adm-section-title {
-  font-size: 0.9375rem;
-  font-weight: 700;
-  color: var(--md-sys-color-on-surface);
-}
-
-.adm-updated {
-  padding: 0.1875rem 0.625rem;
-  border-radius: 999px;
-  background: #faf6e8;
-  font-size: 0.75rem;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.adm-updated.is-stale {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-/* Tokens: today's volume beside the all-time total. */
-.adm-token-figures {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.625rem;
-}
-
-.adm-token-figure {
-  container-type: inline-size;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.875rem 1rem;
-  border-radius: 1rem;
-  background: #fffbe8;
-}
-
-.adm-token-figure dt {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.adm-token-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 1.75rem;
-  font-size: clamp(1.375rem, 23cqi, 2.25rem);
-  font-weight: 750;
-  line-height: 1.12;
-  letter-spacing: -0.015em;
-  color: var(--md-sys-color-on-surface);
-}
-
-.adm-token-figure.is-total {
-  background: #f2f8ef;
-}
-
-.adm-token-figure.is-total .adm-token-value {
-  color: #2e5038;
-}
-
-.adm-kpis {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.625rem;
-}
-
-.adm-kpi {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 0.75rem 0.875rem;
-  border-radius: 1rem;
-  background: #fffbe8;
-}
-
-.adm-kpi dt {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.adm-kpi-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 1.25rem;
-  font-weight: 700;
-  line-height: 1.625rem;
-  color: var(--md-sys-color-on-surface);
-}
-
-/* Request volume is context, not the headline. */
-.adm-kpi.is-minor {
-  background: #faf6e8;
-}
-
-.adm-kpi.is-minor .adm-kpi-value {
-  font-size: 1.0625rem;
-  font-weight: 650;
-  color: #5b5238;
-}
-
-.adm-kpi-sub {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 0.5rem;
-  font-size: 0.75rem;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.adm-list-price {
-  text-decoration: line-through;
-  opacity: 0.75;
-}
-
-@keyframes adm-live-pulse {
-  50% {
-    box-shadow: 0 0 0 5px rgb(92 152 101 / 0.12);
-  }
-}
-
-.adm-mix {
+/* Every block on this page is the same object: a flat surface with a header
+ * and content. No decorative arcs, ribbons or side stripes. */
+.ov-page {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-}
-
-.adm-mix-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-/* Stacked bar: 2px surface gaps between segments instead of strokes. */
-.adm-mix-bar {
-  display: flex;
-  gap: 2px;
-  height: 0.625rem;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #eee5c9;
-}
-
-.adm-mix-segment {
-  min-width: 2px;
-  height: 100%;
-}
-
-.adm-mix-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem 1rem;
-  font-size: 0.75rem;
-}
-
-.adm-mix-legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.adm-mix-legend li.is-zero {
-  opacity: 0.55;
-}
-
-.adm-mix-swatch {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 0.125rem;
-}
-
-.adm-mix-value {
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  color: var(--md-sys-color-on-surface);
-}
-
-/* ---------- Resources ---------- */
-.adm-resources {
-  display: grid;
   gap: 1rem;
 }
 
-.adm-resource {
-  display: flex;
+.ov-panel,
+.ov-resource,
+.ov-kpi {
   min-width: 0;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.625rem;
-  padding: 1.125rem 1.25rem;
-  text-align: left;
-}
-
-button.adm-resource {
-  cursor: pointer;
-}
-
-button.adm-resource:hover {
-  box-shadow: var(--theme-highlight), var(--theme-elevation-2);
-}
-
-button.adm-resource:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
-  outline-offset: 2px;
-}
-
-.adm-resource-head {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-}
-
-.adm-resource-icon {
-  display: inline-flex;
-  width: 2.25rem;
-  height: 2.25rem;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.75rem;
-}
-
-.adm-resource-icon.is-users {
-  background: #e4f0df;
-  color: #386344;
-}
-
-.adm-resource-icon.is-accounts {
-  background: #fff3bd;
-  color: #7e5600;
-}
-
-.adm-resource-icon.is-keys {
-  background: #faf6e8;
-  color: #5b5238;
-}
-
-.adm-resource-label {
-  flex: 1;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.adm-resource-chevron {
-  color: var(--md-sys-color-on-surface-variant);
-  opacity: 0.5;
-  transition: opacity 160ms ease, transform 200ms var(--theme-ease-out);
-}
-
-button.adm-resource:hover .adm-resource-chevron {
-  opacity: 1;
-  transform: translateX(2px);
-}
-
-.adm-resource-value {
-  font-size: 1.75rem;
-  font-weight: 700;
-  line-height: 2.125rem;
-  color: var(--md-sys-color-on-surface);
-}
-
-.adm-resource-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem 0.875rem;
-  font-size: 0.75rem;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.adm-resource-facts strong {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--md-sys-color-on-surface);
-}
-
-.adm-resource-facts strong.text-accent-700 {
-  color: #386344;
-}
-
-/* Same-ramp track so the bar reads as a share of the whole. */
-.adm-meter {
-  display: block;
-  height: 0.375rem;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #e4f0df;
-}
-
-.adm-meter-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: #5c9865;
-  transition: width 300ms ease;
-}
-
-.adm-flag {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.0625rem 0.5rem;
-  border-radius: 999px;
-  font-weight: 600;
-}
-
-.adm-flag.is-warning {
-  background: #fef3c7;
-  color: #92400e;
-}
-
-.adm-flag.is-serious {
-  background: #ffedd5;
-  color: #9a3412;
-}
-
-.adm-flag.is-critical {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.adm-flag.is-good {
-  background: #e4f0df;
-  color: #2e5038;
-}
-
-.adm-shortcuts-title {
-  margin-bottom: 0.125rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-.adm-shortcuts {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 1.125rem 1.25rem;
-}
-
-.adm-shortcut {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.625rem 0.75rem;
-  border-radius: 0.875rem;
-  background: #fffbe8;
-  text-align: left;
-  transition: background-color 160ms ease;
-}
-
-.adm-shortcut:hover {
-  background: #fff3bd;
-}
-
-.adm-shortcut-icon {
-  display: inline-flex;
-  width: 2rem;
-  height: 2rem;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 0.625rem;
-  background: #fff3bd;
-  color: #7e5600;
-}
-
-.adm-shortcut-icon.is-image {
-  background: #e0f2fe;
-  color: #0369a1;
-}
-
-.adm-shortcut:hover .adm-shortcut-icon {
-  background: var(--md-sys-color-surface);
-}
-
-.adm-shortcut-label {
-  display: block;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface);
-}
-
-.adm-shortcut-desc {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.75rem;
-  color: var(--md-sys-color-on-surface-variant);
-}
-
-/* ---------- Usage ---------- */
-.adm-usage {
-  padding: 1.25rem;
-}
-
-.adm-usage-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 1.25rem;
-}
-
-.adm-usage-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.adm-segment {
-  padding: 0.375rem 0.875rem;
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
-}
-
-.adm-refresh {
-  padding: 0.5rem 0.625rem;
-  border-radius: 0.875rem;
-}
-
-/* minmax(0, 1fr): a wide model table scrolls inside its own box instead of
- * widening the column (and the page) past a phone's viewport. */
-.adm-charts {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.5rem;
-}
-
-.adm-charts > *,
-.adm-user-trend {
-  min-width: 0;
-}
-
-.adm-chart-title {
-  margin-bottom: 1rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--md-sys-color-on-surface);
-}
-
-.adm-user-trend {
-  margin-top: 1.5rem;
-  padding-top: 1.5rem;
-  box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.3);
-}
-
-.adm-user-trend-plot {
-  position: relative;
-  height: 15rem;
-}
-
-.adm-user-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-  margin-top: 0.875rem;
-}
-
-.adm-user-legend li {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.adm-user-legend-item {
-  display: inline-flex;
-  max-width: 100%;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.1875rem 0.625rem;
-  border-radius: 999px;
-  background: #fffbe8;
-  font-size: 0.75rem;
-  color: var(--md-sys-color-on-surface-variant);
-  transition: background-color 160ms ease, opacity 160ms ease;
-}
-
-.adm-user-legend-item:hover {
-  background: #fff3bd;
-  color: var(--md-sys-color-on-surface);
-}
-
-.adm-user-legend-item.is-hidden {
-  opacity: 0.5;
-  text-decoration: line-through;
-}
-
-/* A short line key mirrors the plotted line rather than a filled box. */
-.adm-user-legend-key {
-  width: 0.75rem;
-  height: 0.1875rem;
-  flex-shrink: 0;
-  border-radius: 999px;
-}
-
-/* The shared chart components bring their own card; inside this panel they sit flat. */
-.adm-charts :deep(.card) {
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-@media (min-width: 768px) {
-  .adm-hero {
-    padding: 1.5rem;
-  }
-
-  .adm-live {
-    gap: 1rem;
-    padding: 1.125rem 1.25rem 1.25rem;
-  }
-
-  .adm-live-figures {
-    gap: 0.75rem;
-  }
-
-  .adm-live-figure {
-    padding: 0.875rem 1rem;
-  }
-
-  .adm-kpis {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .adm-resources {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .adm-usage {
-    padding: 1.5rem;
-  }
-
-  .adm-user-trend-plot {
-    height: 17rem;
-  }
-}
-
-@media (min-width: 1280px) {
-  .adm-hero {
-    grid-template-columns: minmax(19rem, 0.9fr) minmax(0, 1.1fr);
-    gap: 1.25rem 1.5rem;
-  }
-
-  .adm-kpis {
-    grid-column: 1 / -1;
-  }
-
-  .adm-resources {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-/* Side by side only when the model table keeps its columns readable. */
-@media (min-width: 1536px) {
-  .adm-charts {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .adm-trend {
-    padding-left: 1.5rem;
-    box-shadow: inset 1px 0 0 rgb(215 193 106 / 0.3);
-  }
-}
-
-@media (max-width: 1535px) {
-  .adm-trend {
-    padding-top: 1.5rem;
-    box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.3);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .adm-live-dot.is-active {
-    animation: none;
-  }
-
-  .adm-resource-chevron {
-    transition: none;
-  }
-
-  button.adm-resource:hover .adm-resource-chevron {
-    transform: none;
-  }
-}
-/* ---------- Overview strip ---------- */
-.dash-overview {
-  padding: 1.25rem;
   border-radius: 1.5rem;
-  border: 1px solid var(--md-sys-color-outline);
-  background:
-    radial-gradient(120% 160% at 100% 0%, rgb(92 152 101 / 0.1), transparent 55%),
-    linear-gradient(150deg, #fffef8, #fff9e3 70%, #f7faef);
-  box-shadow: var(--theme-elevation-1);
+  background: var(--md-sys-color-surface);
+  box-shadow: var(--theme-highlight), var(--theme-elevation-1);
 }
 
-.dash-overview-head {
+.ov-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+
+.ov-panel-head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -1724,277 +1001,779 @@ button.adm-resource:hover .adm-resource-chevron {
   gap: 0.75rem;
 }
 
-.dash-overview-title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 720;
+.ov-panel-copy {
+  min-width: 0;
+}
+
+.ov-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  font-size: 0.9375rem;
+  font-weight: 750;
+  line-height: 1.4;
   color: var(--md-sys-color-on-surface);
 }
 
-.dash-overview-hint {
-  margin: 0.25rem 0 0;
+.ov-panel-hint {
+  margin-top: 0.1875rem;
   font-size: 0.75rem;
   line-height: 1.5;
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.dash-level-legend {
+.ov-panel-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.55rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ov-updated {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 999px;
+  background: #faf6e8;
   font-size: 0.6875rem;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.dash-level {
+.ov-updated.is-stale {
+  background: #fff3bd;
+  color: #7e5600;
+}
+
+.ov-icon-button {
   display: inline-flex;
+  width: 2.125rem;
+  height: 2.125rem;
   align-items: center;
-  gap: 0.3rem;
-  font-weight: 600;
+  justify-content: center;
+  border-radius: 0.75rem;
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
-.dash-level-dot,
-.dash-metric-dot {
-  width: 0.45rem;
-  height: 0.45rem;
-  flex-shrink: 0;
-  border-radius: 999px;
-  background: var(--tone-dot);
+.ov-icon-button:hover:not(:disabled) {
+  background: #fff3bd;
+  color: #7e5600;
 }
 
-/* Levels pair a tint with an ink that keeps WCAG AA contrast; the label and
- * dot both repeat the meaning so colour is never the only signal. */
-.dash-level.is-good,
-.dash-metric.is-good,
-.dash-tier.is-good {
-  --tone-bg: #e4f0df;
-  --tone-ink: #2e5038;
-  --tone-dot: #249c74;
+.ov-icon-button:disabled {
+  cursor: wait;
+  opacity: 0.55;
 }
 
-.dash-level.is-warn,
-.dash-metric.is-warn,
-.dash-tier.is-warn {
-  --tone-bg: #fff3bd;
-  --tone-ink: #7e5600;
-  --tone-dot: #c58400;
+.ov-icon-button.is-busy svg {
+  animation: ov-spin 900ms linear infinite;
 }
 
-.dash-level.is-critical,
-.dash-metric.is-critical,
-.dash-tier.is-critical {
-  --tone-bg: #fdeaea;
-  --tone-ink: #a52a20;
-  --tone-dot: #cf3328;
-}
-
-.dash-level.is-info,
-.dash-metric.is-info,
-.dash-tier.is-info,
-.dash-level.is-neutral,
-.dash-metric.is-neutral,
-.dash-tier.is-neutral {
-  --tone-bg: #faf6e8;
-  --tone-ink: #5b5238;
-  --tone-dot: #9b8c62;
-}
-
-.dash-level.is-good { color: #2e5038; }
-.dash-level.is-warn { color: #7e5600; }
-.dash-level.is-critical { color: #a52a20; }
-.dash-level.is-info { color: #5b5238; }
-
-.dash-metrics {
+/* ---------- Metrics ---------- */
+.ov-metric-grid {
   display: grid;
-  gap: 0.75rem;
-  grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
-  margin: 1rem 0 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
 }
 
-.dash-metric {
+.ov-metric {
+  display: flex;
   min-width: 0;
-  padding: 0.75rem 0.85rem;
+  flex-direction: column;
+  gap: 0.1875rem;
+  padding: 0.75rem 0.875rem;
   border-radius: 1rem;
-  border-left: 3px solid var(--tone-dot);
-  background: var(--tone-bg);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.72);
+  background: #fffbe8;
 }
 
-.dash-metric-label {
+.ov-metric-label {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--tone-ink);
-}
-
-.dash-metric-value {
-  margin-top: 0.2rem;
+  gap: 0.375rem;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 1.5rem;
-  font-weight: 760;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: var(--tone-ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.dash-metric-hint {
-  margin-top: 0.1rem;
-  overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 0.6875rem;
-  color: var(--tone-ink);
-  opacity: 0.78;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
 }
 
-/* ---------- Token ledger ---------- */
-.dash-ledger {
+.ov-metric-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: #9b8c62;
+}
+
+.ov-metric-dot.is-good { background: #249c74; }
+.ov-metric-dot.is-warn { background: #c58400; }
+.ov-metric-dot.is-critical { background: #cf3328; }
+.ov-metric-dot.is-info { background: #0284c7; }
+.ov-metric-dot.is-neutral { background: #9b8c62; }
+
+.ov-metric-value {
   overflow: hidden;
-}
-
-.dash-ledger-head {
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid rgb(215 193 106 / 0.35);
-}
-
-.dash-ledger-table {
-  padding: 0.35rem 1.25rem 0.9rem;
-}
-
-.dash-ledger-row {
-  display: grid;
-  grid-template-columns: minmax(7.5rem, 1.25fr) 1fr 1fr;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0;
-  border-bottom: 1px dashed rgb(215 193 106 / 0.4);
-  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.375rem;
+  font-weight: 750;
+  line-height: 1.75rem;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-on-surface);
 }
 
-.dash-ledger-row.is-head {
-  padding-top: 0.35rem;
+.ov-metric-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--md-sys-color-on-surface-variant);
 }
 
-.dash-ledger-row.is-head span:not(:first-child),
-.dash-ledger-number {
-  text-align: right;
+/* ---------- Live ---------- */
+.ov-live-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: #9b8c62;
+}
+
+.ov-live-dot.is-active {
+  background: #249c74;
+  box-shadow: 0 0 0 3px rgb(36 156 116 / 0.18);
+}
+
+.ov-live-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.ov-live-figure {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.125rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 1rem;
+  background: #fffbe8;
+}
+
+.ov-live-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.ov-live-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.375rem;
+  font-weight: 750;
+  line-height: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+.ov-live-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.ov-mix {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding-top: 0.75rem;
+  box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.3);
+}
+
+.ov-mix-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.6875rem;
+  font-weight: 650;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.ov-mix-empty {
+  font-weight: 400;
+}
+
+.ov-mix-bar {
+  display: flex;
+  gap: 2px;
+  height: 0.5rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #eee5c9;
+}
+
+.ov-mix-segment {
+  min-width: 2px;
+  height: 100%;
+}
+
+.ov-mix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.875rem;
+  font-size: 0.6875rem;
+}
+
+.ov-mix-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.ov-mix-legend li.is-zero {
+  opacity: 0.55;
+}
+
+.ov-mix-swatch {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 0.125rem;
+}
+
+.ov-mix-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+/* ---------- KPI strip ---------- */
+.ov-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.ov-kpi {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.1875rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 1rem;
+  box-shadow: none;
+  background: #fffbe8;
+  outline: 1px solid rgb(215 193 106 / 0.28);
+  outline-offset: -1px;
+}
+
+.ov-kpi dt {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.ov-kpi-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.25rem;
+  font-weight: 750;
+  line-height: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+.ov-kpi-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  font-size: 0.6875rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.ov-list-price {
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+
+/* ---------- Resources ---------- */
+.ov-resource-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.ov-resource {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 1rem 1.125rem;
+  border-radius: 1.25rem;
+  text-align: left;
+}
+
+button.ov-resource {
+  transition: transform 180ms var(--theme-ease-out), box-shadow 180ms ease;
+}
+
+button.ov-resource:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--theme-highlight), var(--theme-elevation-2);
+}
+
+.ov-resource-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ov-resource-icon {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.625rem;
+  background: #faf6e8;
+  color: #7e5600;
+}
+
+.ov-resource-icon.is-accounts {
+  background: #e4f0df;
+  color: #386344;
+}
+
+.ov-resource-icon.is-keys {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.ov-resource-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.ov-resource-label-plain {
+  flex: none;
+}
+
+.ov-resource-chevron {
+  flex-shrink: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: 0.45;
+  transition: opacity 160ms ease, transform 200ms var(--theme-ease-out);
+}
+
+button.ov-resource:hover .ov-resource-chevron {
+  opacity: 1;
+  transform: translateX(2px);
+}
+
+.ov-resource-value {
+  font-size: 1.5rem;
+  font-weight: 750;
+  line-height: 1.9rem;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface);
+}
+
+.ov-meter {
+  display: block;
+  width: 100%;
+  height: 0.3125rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #eee5c9;
+}
+
+.ov-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #5c9865;
+}
+
+.ov-meter-fill.is-keys {
+  background: #0284c7;
+}
+
+.ov-resource-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.ov-resource-facts strong {
+  font-weight: 700;
+  color: var(--md-sys-color-on-surface);
+}
+
+.ov-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1875rem;
+  padding: 0.0625rem 0.375rem;
+  border-radius: 999px;
+  background: #faf6e8;
+  font-weight: 600;
+}
+
+.ov-flag.is-warning { background: #fff3bd; color: #7e5600; }
+.ov-flag.is-serious { background: #ffedd5; color: #b34a0d; }
+.ov-flag.is-critical { background: #fde8e8; color: #b02a20; }
+.ov-flag.is-good { background: #e4f0df; color: #386344; }
+
+.ov-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+}
+
+.ov-shortcut {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.625rem;
+  border-radius: 0.875rem;
+  background: #fffbe8;
+  text-align: left;
+  transition: background-color 160ms ease;
+}
+
+.ov-shortcut:hover {
+  background: #fff3bd;
+}
+
+.ov-shortcut-icon {
+  display: inline-flex;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.5rem;
+  background: var(--md-sys-color-surface-container);
+  color: #7e5600;
+}
+
+.ov-shortcut-icon.is-image {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.ov-shortcut-icon.is-notice {
+  background: #fff3bd;
+  color: #8a5600;
+}
+
+.ov-shortcut-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.0625rem;
+}
+
+.ov-shortcut-label {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--md-sys-color-on-surface);
+}
+
+.ov-shortcut-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+/* ---------- Token ledger ---------- */
+.ov-ledger {
+  display: flex;
+  flex-direction: column;
+  border-radius: 1rem;
+  background: #fffbe8;
+  padding: 0.25rem 0.75rem;
+}
+
+.ov-ledger-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
-.dash-ledger-row.is-total {
-  border-bottom: none;
+.ov-ledger-row + .ov-ledger-row {
+  box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.22);
+}
+
+.ov-ledger-row.is-head {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.ov-ledger-row.is-head span:not(:first-child),
+.ov-ledger-number {
+  text-align: right;
+}
+
+.ov-ledger-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--md-sys-color-on-surface);
+}
+
+.ov-ledger-swatch {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 0.125rem;
+}
+
+.ov-ledger-number {
+  font-weight: 650;
+  color: var(--md-sys-color-on-surface);
+}
+
+.ov-ledger-row.is-total {
   font-weight: 700;
 }
 
-.dash-ledger-kind {
-  display: flex;
+.ov-ledger-row.is-total .ov-ledger-number {
+  color: #7e5600;
+}
+
+/* ---------- Usage charts ---------- */
+.ov-segment {
+  padding: 0.375rem 0.875rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.ov-charts {
+  display: grid;
+  gap: 1rem;
+}
+
+.ov-charts > * {
   min-width: 0;
+}
+
+.ov-subtitle {
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: var(--md-sys-color-on-surface);
+}
+
+.ov-user-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding-top: 1rem;
+  box-shadow: inset 0 1px 0 rgb(215 193 106 / 0.28);
+}
+
+.ov-user-trend-plot {
+  height: 15rem;
+  min-width: 0;
+}
+
+.ov-plot-empty {
+  display: flex;
+  height: 100%;
   align-items: center;
-  gap: 0.45rem;
+  justify-content: center;
+  font-size: 0.8125rem;
+  color: var(--md-sys-color-on-surface-variant);
 }
 
-.dash-ledger-swatch {
-  width: 0.55rem;
-  height: 0.55rem;
+.ov-user-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.ov-legend-item {
+  display: inline-flex;
+  max-width: 12rem;
+  align-items: center;
+  gap: 0.3125rem;
+  padding: 0.1875rem 0.5rem;
+  border-radius: 999px;
+  background: #faf6e8;
+  font-size: 0.6875rem;
+  color: var(--md-sys-color-on-surface-variant);
+  transition: opacity 160ms ease;
+}
+
+.ov-legend-item.is-hidden {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.ov-legend-key {
+  width: 0.5rem;
+  height: 0.5rem;
   flex-shrink: 0;
-  border-radius: 0.2rem;
+  border-radius: 999px;
 }
 
-/* ---------- Loading skeletons ---------- */
-.dash-error {
+/* ---------- Error, skeleton ---------- */
+.ov-alert {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  padding: 1.25rem;
-  color: #a52a20;
-}
-
-.dash-error p {
-  margin: 0;
-  flex: 1;
+  padding: 0.875rem 1rem;
+  border-radius: 1.25rem;
+  background: #fef2f2;
   font-size: 0.875rem;
+  color: #b02a20;
+  box-shadow: inset 0 0 0 1px rgb(199 53 69 / 0.14);
 }
 
-.dash-skeleton {
+.ov-alert p {
+  flex: 1;
+  min-width: 10rem;
+}
+
+.ov-skeleton {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 1rem;
 }
 
-.dash-skeleton-line,
-.dash-skeleton-block,
-.dash-skeleton-card {
+.ov-skel-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0.75rem 0.875rem;
+  border-radius: 1rem;
+  background: #fffbe8;
+}
+
+.ov-skel-line,
+.ov-skel-block {
   display: block;
-  border-radius: 0.65rem;
-  background: linear-gradient(
-    90deg,
-    #faf6e8 0%,
-    #fff3bd 45%,
-    #faf6e8 90%
-  );
-  background-size: 220% 100%;
-  animation: dash-shimmer 1.4s ease-in-out infinite;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container);
+  animation: ov-pulse 1.4s ease-in-out infinite;
 }
 
-.dash-skeleton-line.is-title { width: 14rem; height: 1.1rem; }
-.dash-skeleton-line.is-meta { width: 8rem; height: 0.7rem; }
-.dash-skeleton-line.is-label { width: 55%; height: 0.65rem; }
-.dash-skeleton-line.is-value { width: 70%; height: 1.5rem; margin-top: 0.45rem; }
-.dash-skeleton-line.is-hint { width: 45%; height: 0.55rem; margin-top: 0.4rem; }
-.dash-skeleton-block { height: 2.4rem; }
-.dash-skeleton-block.is-short { height: 1.2rem; width: 60%; }
-.dash-skeleton-block.is-chart { height: 15rem; margin-top: 0.9rem; }
-.dash-skeleton-card { min-height: 9rem; border-radius: 1.1rem; }
-
-.adm-hero.is-skeleton {
-  min-height: 18rem;
+.ov-skel-line {
+  width: 70%;
+  height: 0.625rem;
 }
 
-.dash-chart-skeleton {
-  padding: 1.1rem 1.25rem 1.25rem;
+.ov-skel-line.is-title { width: 32%; height: 0.875rem; }
+.ov-skel-line.is-label { width: 40%; }
+.ov-skel-line.is-value { width: 58%; height: 1rem; }
+.ov-skel-block { width: 100%; height: 8rem; border-radius: 1rem; }
+.ov-skel-block.is-tall { height: 6rem; }
+.ov-skel-block.is-chart { height: 14rem; }
+
+@keyframes ov-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
 }
 
-@keyframes dash-shimmer {
-  0% { background-position: 120% 0; }
-  100% { background-position: -120% 0; }
+@keyframes ov-spin {
+  to { transform: rotate(360deg); }
 }
 
-@media (max-width: 640px) {
-  .dash-overview {
-    padding: 1rem;
+@media (min-width: 640px) {
+  .ov-live-grid,
+  .ov-metric-grid,
+  .ov-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  .dash-metrics {
+  .ov-resource-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  .dash-metric-value {
-    font-size: 1.2rem;
+@media (min-width: 768px) {
+  .ov-panel {
+    padding: 1.5rem;
   }
 
-  .dash-ledger-row {
-    grid-template-columns: minmax(6rem, 1.2fr) 1fr 1fr;
-    font-size: 0.75rem;
+  .ov-user-trend-plot {
+    height: 17rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .ov-resource-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .ov-charts {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+}
+
+@media (max-width: 639px) {
+  .ov-panel-controls {
+    width: 100%;
+  }
+
+  .ov-panel-controls :deep(.date-picker-trigger) {
+    flex: 1;
+    min-width: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dash-skeleton-line,
-  .dash-skeleton-block,
-  .dash-skeleton-card {
+  .ov-icon-button,
+  .ov-resource-chevron,
+  .ov-shortcut,
+  .ov-legend-item {
+    transition: none;
+  }
+
+  .ov-icon-button.is-busy svg {
     animation: none;
+  }
+
+  .ov-skel-line,
+  .ov-skel-block {
+    animation: none;
+  }
+
+  button.ov-resource,
+  button.ov-resource:hover {
+    transform: none;
+    transition: none;
   }
 }
 </style>
+
