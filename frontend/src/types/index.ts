@@ -207,6 +207,8 @@ export interface RechargeChannel {
   name: string
   url: string
   description?: string
+  /** Optional custom icon: an absolute http(s) URL or an inline data:image payload. */
+  icon?: string
 }
 
 export interface LoginAgreementDocument {

@@ -52,57 +52,63 @@
           <button type="button" class="recharge-retry" @click="load">{{ t('recharge.retry') }}</button>
         </p>
 
-        <div v-if="booting" class="recharge-grid" aria-hidden="true">
-          <article v-for="index in 4" :key="index" class="recharge-channel is-skeleton">
-            <span class="recharge-skeleton is-icon"></span>
-            <div class="w-full space-y-2">
-              <span class="recharge-skeleton is-line"></span>
-              <span class="recharge-skeleton is-line is-short"></span>
-              <span class="recharge-skeleton is-line is-shorter"></span>
+        <div v-if="booting" class="recharge-list" aria-hidden="true">
+          <div v-for="index in 4" :key="index" class="recharge-row is-skeleton">
+            <div class="recharge-row-link">
+              <span class="recharge-skeleton is-icon"></span>
+              <div class="recharge-row-body">
+                <span class="recharge-skeleton is-line"></span>
+                <span class="recharge-skeleton is-line is-short"></span>
+                <span class="recharge-skeleton is-line is-shorter"></span>
+              </div>
             </div>
-          </article>
+          </div>
         </div>
 
-        <div v-else-if="channels.length" class="recharge-grid">
-          <article
+        <ul v-else-if="channels.length" class="recharge-list" data-testid="recharge-list">
+          <li
             v-for="(channel, index) in channels"
             :key="`${channel.url}-${index}`"
-            class="recharge-channel"
+            class="recharge-row"
             data-testid="recharge-channel"
           >
-            <div class="recharge-channel-head">
+            <component
+              :is="channelHref(channel) ? 'a' : 'div'"
+              class="recharge-row-link"
+              :href="channelHref(channel) || undefined"
+              :target="channelHref(channel) ? '_blank' : undefined"
+              :rel="channelHref(channel) ? 'noopener noreferrer' : undefined"
+              :class="{ 'is-static': !channelHref(channel) }"
+            >
               <span class="recharge-channel-icon" aria-hidden="true">
                 <img
-                  v-if="channelFavicon(channel) && !failedIcons.has(index)"
-                  :src="channelFavicon(channel)"
+                  v-if="iconSource(channel, index)"
+                  :src="iconSource(channel, index)!.src"
                   alt=""
                   loading="lazy"
                   referrerpolicy="no-referrer"
-                  @error="markIconFailed(index)"
+                  @error="markIconFailed(index, iconSource(channel, index)!.stage)"
                 />
                 <span v-else class="recharge-channel-monogram">{{ channelMonogram(channel) }}</span>
               </span>
-              <div class="min-w-0 flex-1">
-                <h3 class="recharge-channel-name" :title="channelLabel(channel)">{{ channelLabel(channel) }}</h3>
-                <p class="recharge-channel-host">{{ channelHost(channel) }}</p>
-              </div>
-            </div>
 
-            <p v-if="channelDescription(channel)" class="recharge-channel-desc">{{ channelDescription(channel) }}</p>
+              <span class="recharge-row-body">
+                <span class="recharge-row-heading">
+                  <span class="recharge-channel-name" :title="channelLabel(channel)">{{ channelLabel(channel) }}</span>
+                  <span v-if="channelHost(channel)" class="recharge-channel-host" :title="channelHost(channel)">
+                    {{ channelHost(channel) }}
+                  </span>
+                </span>
+                <span v-if="channelDescription(channel)" class="recharge-channel-desc">{{ channelDescription(channel) }}</span>
+              </span>
 
-            <a
-              v-if="channelHref(channel)"
-              :href="channelHref(channel)"
-              class="recharge-channel-action"
-              target="_blank"
-              rel="noopener noreferrer"
-              :aria-label="t('recharge.openChannel') + ': ' + channelLabel(channel)"
-            >
-              <span>{{ t('recharge.openChannel') }}</span>
-              <Icon name="arrowRight" size="sm" />
-            </a>
-          </article>
-        </div>
+              <span v-if="channelHref(channel)" class="recharge-channel-action">
+                <span class="recharge-channel-action-label">{{ t('recharge.openChannel') }}</span>
+                <Icon name="arrowRight" size="sm" class="recharge-channel-action-icon" />
+              </span>
+            </component>
+          </li>
+        </ul>
 
         <div v-else class="recharge-empty" data-testid="recharge-empty">
           <span class="recharge-empty-icon" aria-hidden="true"><Icon name="creditCard" size="lg" /></span>
@@ -130,7 +136,8 @@ const authStore = useAuthStore()
 
 const booting = ref(true)
 const loadError = ref(false)
-const failedIcons = ref(new Set<number>())
+const failedCustomIcons = ref(new Set<number>())
+const failedFavicons = ref(new Set<number>())
 
 const publicSettings = computed(() => appStore.cachedPublicSettings)
 const channels = computed<RechargeChannel[]>(() => {
@@ -170,14 +177,47 @@ function channelFavicon(channel: RechargeChannel): string {
   return parsed ? parsed.origin + '/favicon.ico' : ''
 }
 
+// Only absolute http(s) URLs and inline image payloads may reach an <img src>.
+function channelCustomIcon(channel: RechargeChannel): string {
+  const raw = channel.icon?.trim() || ''
+  if (!raw) return ''
+  if (/^data:/i.test(raw)) {
+    return /^data:image\/(?:png|jpe?g|gif|webp|avif|svg\+xml);base64,/i.test(raw) ? raw : ''
+  }
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : ''
+  } catch {
+    return ''
+  }
+}
+
+// Icon priority: administrator icon, then the destination favicon, then the
+// first character of the name.
+function iconSource(channel: RechargeChannel, index: number): { src: string; stage: 'custom' | 'favicon' } | null {
+  const custom = channelCustomIcon(channel)
+  if (custom && !failedCustomIcons.value.has(index)) {
+    return { src: custom, stage: 'custom' }
+  }
+  const favicon = channelFavicon(channel)
+  if (favicon && !failedFavicons.value.has(index)) {
+    return { src: favicon, stage: 'favicon' }
+  }
+  return null
+}
+
 function channelMonogram(channel: RechargeChannel): string {
   return Array.from(channelLabel(channel).trim())[0]?.toUpperCase() || '?'
 }
 
-function markIconFailed(index: number) {
-  const next = new Set(failedIcons.value)
+function markIconFailed(index: number, stage: 'custom' | 'favicon') {
+  const next = new Set(stage === 'custom' ? failedCustomIcons.value : failedFavicons.value)
   next.add(index)
-  failedIcons.value = next
+  if (stage === 'custom') {
+    failedCustomIcons.value = next
+  } else {
+    failedFavicons.value = next
+  }
 }
 
 async function load() {
@@ -356,68 +396,92 @@ onMounted(() => {
   font-weight: 700;
 }
 
-.recharge-grid {
-  display: grid;
-  gap: 0.9rem;
-  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
-}
-
-.recharge-channel {
+.recharge-list {
   display: flex;
-  min-height: 11.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   flex-direction: column;
-  gap: 0.8rem;
-  padding: 1.1rem;
-  border-radius: 1.15rem;
+  overflow: hidden;
+  border-radius: 1.25rem;
   border: 1px solid var(--md-sys-color-outline);
   background: var(--md-sys-color-surface);
   box-shadow: var(--theme-elevation-1);
-  transition: box-shadow 180ms var(--theme-ease-out), transform 180ms var(--theme-ease-out), border-color 180ms ease;
 }
 
-.recharge-channel:not(.is-skeleton):hover {
-  transform: translateY(-2px);
-  border-color: var(--md-sys-color-primary);
-  box-shadow: var(--theme-elevation-2);
+.recharge-row {
+  position: relative;
 }
 
-.recharge-channel.is-skeleton {
+.recharge-row + .recharge-row {
+  border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 62%, transparent);
+}
+
+.recharge-row-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.15rem;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 160ms ease;
+}
+
+a.recharge-row-link:hover {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 9%, var(--md-sys-color-surface));
+}
+
+a.recharge-row-link:focus-visible {
+  outline: 2px solid #7e5600;
+  outline-offset: -2px;
+}
+
+.recharge-row.is-skeleton .recharge-row-link {
   pointer-events: none;
 }
 
-.recharge-channel-head {
+.recharge-row-body {
   display: flex;
-  align-items: center;
-  gap: 0.8rem;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.recharge-row-heading {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.55rem;
 }
 
 .recharge-channel-icon {
   display: flex;
-  height: 3rem;
-  width: 3rem;
+  height: 2.75rem;
+  width: 2.75rem;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-radius: 0.95rem;
-  border: 1px solid rgb(215 193 106 / 0.65);
+  border-radius: 0.85rem;
+  border: 1px solid rgb(215 193 106 / 0.6);
   background: var(--md-sys-color-surface-container);
 }
 
 .recharge-channel-icon img {
-  height: 2rem;
-  width: 2rem;
+  height: 1.75rem;
+  width: 1.75rem;
   object-fit: contain;
 }
 
 .recharge-channel-monogram {
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   font-weight: 780;
   color: #7e5600;
 }
 
 .recharge-channel-name {
-  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -427,7 +491,6 @@ onMounted(() => {
 }
 
 .recharge-channel-host {
-  margin: 0.15rem 0 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -436,36 +499,43 @@ onMounted(() => {
 }
 
 .recharge-channel-desc {
-  margin: 0;
-  flex: 1;
   font-size: 0.8125rem;
-  line-height: 1.65;
+  line-height: 1.6;
   color: var(--md-sys-color-on-surface-variant);
   overflow-wrap: anywhere;
 }
 
 .recharge-channel-action {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-top: auto;
-  padding: 0.55rem 0.85rem;
-  border-radius: 0.8rem;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 999px;
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
   font-size: 0.8125rem;
   font-weight: 700;
-  text-decoration: none;
-  transition: background 150ms ease, transform 150ms ease;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgb(151 104 0 / 0.16), 0 6px 14px -8px rgb(151 104 0 / 0.5);
+  transition: background-color 150ms ease, transform 150ms ease;
 }
 
-.recharge-channel-action:hover {
+.recharge-channel-action-label {
+  display: inline-block;
+}
+
+.recharge-channel-action-icon {
+  flex-shrink: 0;
+}
+
+a.recharge-row-link:hover .recharge-channel-action {
   background: #f0c43d;
-  transform: translateY(-1px);
+  transform: translateX(2px);
 }
 
-.recharge-channel-action:focus-visible {
+a.recharge-row-link:focus-visible .recharge-channel-action {
   outline: 2px solid #7e5600;
   outline-offset: 2px;
 }
@@ -577,8 +647,25 @@ onMounted(() => {
     min-width: 0;
   }
 
-  .recharge-grid {
-    grid-template-columns: 1fr;
+  /* Phones stack the call to action under the copy so the label never has to
+   * squeeze against the name, the host and the icon. */
+  .recharge-row-link {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.75rem 0.85rem;
+    padding: 0.9rem 1rem;
+  }
+
+  .recharge-channel-action {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 2.75rem;
+    white-space: nowrap;
+  }
+
+  .recharge-row-heading {
+    flex-direction: column;
+    gap: 0.1rem;
   }
 }
 
@@ -587,8 +674,7 @@ onMounted(() => {
     animation: none;
   }
 
-  .recharge-channel:not(.is-skeleton):hover,
-  .recharge-channel-action:hover {
+  a.recharge-row-link:hover .recharge-channel-action {
     transform: none;
   }
 }

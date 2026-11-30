@@ -26,11 +26,12 @@ type CustomEndpoint struct {
 }
 
 // RechargeChannel is one third-party recharge channel shown on the user-side
-// recharge entry page. Description is optional.
+// recharge entry page. Description and Icon are optional.
 type RechargeChannel struct {
 	Name        string `json:"name"`
 	URL         string `json:"url"`
 	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
 }
 
 func RechargeChannelsFromService(channels []service.RechargeChannel) []RechargeChannel {
@@ -43,6 +44,7 @@ func RechargeChannelsFromService(channels []service.RechargeChannel) []RechargeC
 			Name:        channel.Name,
 			URL:         channel.URL,
 			Description: channel.Description,
+			Icon:        channel.Icon,
 		})
 	}
 	return out

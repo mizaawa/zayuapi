@@ -6,7 +6,7 @@ export default {
     totalRecharged: '累计充值',
     totalRechargedHint: '历史累计到账金额',
     channelsTitle: '充值渠道',
-    channelsDescription: '点击下方按钮会在新标签页打开对应渠道，请核对网址后再付款。',
+    channelsDescription: '点击任意渠道即可在新标签页打开，付款前请核对网址。',
     channelsEmpty: '管理员还没有配置可用的充值渠道，请稍后再来看看。',
     openChannel: '前往充值',
     newTabHint: '将在新标签页打开',

@@ -661,6 +661,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 				Name:        channel.Name,
 				URL:         channel.URL,
 				Description: channel.Description,
+				Icon:        channel.Icon,
 			})
 		}
 		normalized, normalizeErr := service.NormalizeRechargeChannels(requested)

@@ -21,14 +21,33 @@ const (
 	rechargeEntryNameMaxRunes        = 80
 	rechargeEntryDescriptionMaxRunes = 500
 	rechargeEntryURLMaxRunes         = 2048
+	// rechargeEntryIconMaxRunes bounds the optional channel icon, which is either
+	// a short http(s) URL or an inline data URL produced by the admin image
+	// picker. The cap keeps the public settings payload small on phones.
+	rechargeEntryIconMaxRunes = 96 * 1024
 )
 
+// rechargeEntryIconMIMETypes lists the inline image formats the admin picker may
+// hand back. Anything else is rejected so an icon can never smuggle a
+// non-image payload into the page.
+var rechargeEntryIconMIMETypes = map[string]struct{}{
+	"png":     {},
+	"jpeg":    {},
+	"jpg":     {},
+	"gif":     {},
+	"webp":    {},
+	"avif":    {},
+	"svg+xml": {},
+}
+
 // RechargeChannel is one third-party recharge channel published on the
-// user-facing recharge entry page. Description is optional.
+// user-facing recharge entry page. Description and Icon are optional; Icon
+// wins over the site favicon and the name monogram when present.
 type RechargeChannel struct {
 	Name        string `json:"name"`
 	URL         string `json:"url"`
 	Description string `json:"description,omitempty"`
+	Icon        string `json:"icon,omitempty"`
 }
 
 // NormalizeRechargeChannels trims and validates administrator-provided channel
@@ -41,7 +60,8 @@ func NormalizeRechargeChannels(channels []RechargeChannel) ([]RechargeChannel, e
 		channel.Name = strings.TrimSpace(channel.Name)
 		channel.URL = strings.TrimSpace(channel.URL)
 		channel.Description = strings.TrimSpace(channel.Description)
-		if channel.Name == "" && channel.URL == "" && channel.Description == "" {
+		channel.Icon = strings.TrimSpace(channel.Icon)
+		if channel.Name == "" && channel.URL == "" && channel.Description == "" && channel.Icon == "" {
 			continue
 		}
 		if channel.Name == "" {
@@ -79,6 +99,20 @@ func NormalizeRechargeChannels(channels []RechargeChannel) ([]RechargeChannel, e
 				"INVALID_RECHARGE_CHANNEL",
 				fmt.Sprintf("recharge channel %d: description is too long (max %d characters)", index+1, rechargeEntryDescriptionMaxRunes),
 			)
+		}
+		if channel.Icon != "" {
+			if utf8.RuneCountInString(channel.Icon) > rechargeEntryIconMaxRunes {
+				return nil, infraerrors.BadRequest(
+					"INVALID_RECHARGE_CHANNEL",
+					fmt.Sprintf("recharge channel %d: icon is too large (max %d characters)", index+1, rechargeEntryIconMaxRunes),
+				)
+			}
+			if !isValidRechargeIcon(channel.Icon) {
+				return nil, infraerrors.BadRequest(
+					"INVALID_RECHARGE_CHANNEL",
+					fmt.Sprintf("recharge channel %d: icon must be an absolute http(s) URL or an uploaded image", index+1),
+				)
+			}
 		}
 		normalized = append(normalized, channel)
 	}
@@ -133,4 +167,24 @@ func isValidRechargeURL(raw string) bool {
 		return false
 	}
 	return parsed.Host != ""
+}
+
+// isValidRechargeIcon accepts either an absolute http(s) URL or an inline
+// data:image/<type>;base64 payload. Only image media types the admin picker can
+// produce are allowed, so the value stays harmless when rendered in an <img>.
+func isValidRechargeIcon(raw string) bool {
+	if strings.ContainsAny(raw, "\r\n\t") {
+		return false
+	}
+	if !strings.HasPrefix(raw, "data:") {
+		return isValidRechargeURL(raw)
+	}
+	media, payload, ok := strings.Cut(strings.TrimPrefix(raw, "data:image/"), ";base64,")
+	if !ok || payload == "" {
+		return false
+	}
+	if _, allowed := rechargeEntryIconMIMETypes[media]; !allowed {
+		return false
+	}
+	return true
 }

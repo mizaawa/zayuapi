@@ -14,6 +14,7 @@ func TestNormalizeRechargeChannelsTrimsAndDropsFullyEmptyRows(t *testing.T) {
 		{Name: "  Channel A  ", URL: "  https://pay.example.com/a  ", Description: "  fast  "},
 		{},
 		{Name: "   ", URL: " ", Description: ""},
+		{Icon: "  "},
 	})
 	require.NoError(t, err)
 	require.Equal(t, []RechargeChannel{{
@@ -21,6 +22,54 @@ func TestNormalizeRechargeChannelsTrimsAndDropsFullyEmptyRows(t *testing.T) {
 		URL:         "https://pay.example.com/a",
 		Description: "fast",
 	}}, channels)
+}
+
+func TestNormalizeRechargeChannelsKeepsOptionalIcon(t *testing.T) {
+	const dataURL = "data:image/png;base64,iVBORw0KGgo="
+	channels, err := NormalizeRechargeChannels([]RechargeChannel{
+		{Name: "Uploaded", URL: "https://pay.example.com/a", Icon: "  " + dataURL + "  "},
+		{Name: "Hosted", URL: "https://pay.example.com/b", Icon: "  https://cdn.example.com/icon.png  "},
+		{Name: "None", URL: "https://pay.example.com/c"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []RechargeChannel{
+		{Name: "Uploaded", URL: "https://pay.example.com/a", Icon: dataURL},
+		{Name: "Hosted", URL: "https://pay.example.com/b", Icon: "https://cdn.example.com/icon.png"},
+		{Name: "None", URL: "https://pay.example.com/c"},
+	}, channels)
+
+	raw, err := MarshalRechargeChannels(channels)
+	require.NoError(t, err)
+	require.JSONEq(t, `[
+		{"name":"Uploaded","url":"https://pay.example.com/a","icon":"`+dataURL+`"},
+		{"name":"Hosted","url":"https://pay.example.com/b","icon":"https://cdn.example.com/icon.png"},
+		{"name":"None","url":"https://pay.example.com/c"}
+	]`, raw)
+	require.Equal(t, channels, ParseRechargeChannels(raw))
+}
+
+func TestNormalizeRechargeChannelsRejectsUnsafeIcon(t *testing.T) {
+	cases := []struct {
+		name string
+		icon string
+	}{
+		{name: "javascript scheme", icon: "javascript:alert(1)"},
+		{name: "relative path", icon: "/static/icon.png"},
+		{name: "non-image data url", icon: "data:text/html;base64,PGgxPmhpPC9oMT4="},
+		{name: "data url without base64", icon: "data:image/png,AAAA"},
+		{name: "data url with newline", icon: "data:image/png;base64,AAA\nBBB"},
+		{name: "oversized inline image", icon: "data:image/png;base64," + strings.Repeat("A", rechargeEntryIconMaxRunes)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NormalizeRechargeChannels([]RechargeChannel{{
+				Name: "A", URL: "https://pay.example.com", Icon: tc.icon,
+			}})
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "icon")
+			require.Contains(t, err.Error(), "INVALID_RECHARGE_CHANNEL")
+		})
+	}
 }
 
 func TestNormalizeRechargeChannelsRejectsInvalidRows(t *testing.T) {

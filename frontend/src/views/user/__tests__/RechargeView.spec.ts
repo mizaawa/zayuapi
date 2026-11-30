@@ -83,7 +83,7 @@ describe('RechargeView', () => {
     wrapper.unmount()
   })
 
-  it('renders the Markdown notice, channel favicon and a new-tab recharge button', async () => {
+  it('renders the Markdown notice and one row per channel with favicon and a new-tab link', async () => {
     publicSettings.recharge_entry_channels = [
       { name: 'Channel A', url: 'https://pay.example.com/path', description: 'Fast top-up' },
       { name: 'Channel B', url: 'https://pay.example.org' },
@@ -93,22 +93,66 @@ describe('RechargeView', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="recharge-notice"]').text()).toContain('**Pay safely**')
-    const cards = wrapper.findAll('[data-testid="recharge-channel"]')
-    expect(cards).toHaveLength(2)
-    expect(cards[0].text()).toContain('Channel A')
-    expect(cards[0].text()).toContain('pay.example.com')
-    expect(cards[0].text()).toContain('Fast top-up')
+    const list = wrapper.get('[data-testid="recharge-list"]')
+    const rows = list.findAll('[data-testid="recharge-channel"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('Channel A')
+    expect(rows[0].text()).toContain('pay.example.com')
+    expect(rows[0].text()).toContain('Fast top-up')
+    expect(rows[1].text()).toContain('Channel B')
 
-    const favicon = cards[0].get('img')
+    const favicon = rows[0].get('img')
     expect(favicon.attributes('src')).toBe('https://pay.example.com/favicon.ico')
     expect(favicon.attributes('loading')).toBe('lazy')
     expect(favicon.attributes('referrerpolicy')).toBe('no-referrer')
 
-    const action = cards[0].get('a.recharge-channel-action')
+    const action = rows[0].get('a.recharge-row-link')
     expect(action.attributes('href')).toBe('https://pay.example.com/path')
     expect(action.attributes('target')).toBe('_blank')
     expect(action.attributes('rel')).toBe('noopener noreferrer')
-    expect(action.text()).toContain('recharge.openChannel')
+    expect(action.get('.recharge-channel-action').text()).toContain('recharge.openChannel')
+    wrapper.unmount()
+  })
+
+  it('prefers the administrator icon, then the favicon, then the name initial', async () => {
+    publicSettings.recharge_entry_channels = [
+      { name: 'Custom', url: 'https://pay.example.com/a', icon: 'https://cdn.example.com/ld.png' },
+      { name: 'Favicon', url: 'https://pay.example.org/b' },
+      { name: 'Broken', url: 'https://pay.example.net/c' },
+    ]
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="recharge-channel"]')
+    expect(rows[0].get('img').attributes('src')).toBe('https://cdn.example.com/ld.png')
+    expect(rows[1].get('img').attributes('src')).toBe('https://pay.example.org/favicon.ico')
+
+    await rows[0].get('img').trigger('error')
+    expect(rows[0].get('img').attributes('src')).toBe('https://pay.example.com/favicon.ico')
+
+    await rows[0].get('img').trigger('error')
+    expect(rows[0].find('img').exists()).toBe(false)
+    expect(rows[0].get('.recharge-channel-monogram').text()).toBe('C')
+
+    await rows[2].get('img').trigger('error')
+    expect(rows[2].get('.recharge-channel-monogram').text()).toBe('B')
+    wrapper.unmount()
+  })
+
+  it('drops an unsafe inline icon value and keeps the favicon', async () => {
+    publicSettings.recharge_entry_channels = [
+      { name: 'Unsafe', url: 'https://pay.example.com/a', icon: 'data:text/html;base64,PHNjcmlwdD4=' },
+      { name: 'Scheme', url: 'https://pay.example.org/b', icon: 'javascript:alert(1)' },
+    ]
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-testid="recharge-channel"]')
+    expect(rows[0].get('img').attributes('src')).toBe('https://pay.example.com/favicon.ico')
+    expect(rows[1].get('img').attributes('src')).toBe('https://pay.example.org/favicon.ico')
+    expect(wrapper.html()).not.toContain('javascript:alert')
     wrapper.unmount()
   })
 
@@ -131,8 +175,10 @@ describe('RechargeView', () => {
     const wrapper = mountView()
     await flushPromises()
 
-    const card = wrapper.get('[data-testid="recharge-channel"]')
-    expect(card.find('a.recharge-channel-action').exists()).toBe(false)
+    const row = wrapper.get('[data-testid="recharge-channel"]')
+    expect(row.find('a.recharge-row-link').exists()).toBe(false)
+    expect(row.find('.recharge-channel-action').exists()).toBe(false)
+    expect(row.get('.recharge-channel-monogram').text()).toBe('B')
     expect(wrapper.html()).not.toContain('javascript:alert')
     wrapper.unmount()
   })

@@ -1586,6 +1586,12 @@ describe("admin SettingsView payment visible method controls", () => {
     await wrapper.get("#recharge-channel-name-1").setValue("  Channel B  ");
     await wrapper.get("#recharge-channel-url-1").setValue("  https://pay.example.org/b  ");
     await wrapper.get("#recharge-channel-description-1").setValue("  backup  ");
+    const iconUploads = wrapper.findAllComponents(ImageUploadStub);
+    const channelIcon = (index: number) => iconUploads.find(
+      (upload) => upload.attributes("data-testid") === `recharge-channel-icon-${index}`,
+    );
+    expect(channelIcon(1)).toBeTruthy();
+    channelIcon(1)?.vm.$emit("update:modelValue", "https://cdn.example.com/b.png");
     await wrapper.get("#recharge-entry-announcement").setValue("  **Updated notice**  ");
 
     await wrapper.find("form").trigger("submit.prevent");
@@ -1595,8 +1601,49 @@ describe("admin SettingsView payment visible method controls", () => {
         recharge_entry_enabled: true,
         recharge_entry_announcement: "**Updated notice**",
         recharge_entry_channels: [
-          { name: "Channel A", url: "https://pay.example.com/a", description: "fast" },
-          { name: "Channel B", url: "https://pay.example.org/b", description: "backup" },
+          { name: "Channel A", url: "https://pay.example.com/a", description: "fast", icon: "" },
+          {
+            name: "Channel B",
+            url: "https://pay.example.org/b",
+            description: "backup",
+            icon: "https://cdn.example.com/b.png",
+          },
+        ],
+      }),
+    );
+  });
+
+  it("keeps an existing recharge channel icon and rejects a non-image icon", async () => {
+    getSettings.mockResolvedValue({
+      ...baseSettingsResponse,
+      recharge_entry_enabled: true,
+      recharge_entry_channels: [
+        { name: "Channel A", url: "https://pay.example.com/a", icon: "https://cdn.example.com/a.png" },
+      ],
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openFeaturesTab(wrapper);
+
+    const iconUpload = wrapper.get('[data-testid="recharge-channel-icon-0"]');
+    expect(iconUpload.attributes("data-model-value")).toBe("https://cdn.example.com/a.png");
+
+    const channelIcon = () => wrapper.findAllComponents(ImageUploadStub).find(
+      (upload) => upload.attributes("data-testid") === "recharge-channel-icon-0",
+    );
+    channelIcon()?.vm.$emit("update:modelValue", "javascript:alert(1)");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(showError).toHaveBeenCalled();
+
+    channelIcon()?.vm.$emit("update:modelValue", "");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recharge_entry_channels: [
+          { name: "Channel A", url: "https://pay.example.com/a", description: "", icon: "" },
         ],
       }),
     );

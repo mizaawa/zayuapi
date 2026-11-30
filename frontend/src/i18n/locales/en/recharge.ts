@@ -6,7 +6,7 @@ export default {
     totalRecharged: 'Total recharged',
     totalRechargedHint: 'Historical amount credited to this account',
     channelsTitle: 'Recharge channels',
-    channelsDescription: 'Each button opens the channel in a new tab. Check the address before paying.',
+    channelsDescription: 'Click a channel to open it in a new tab. Check the address before paying.',
     channelsEmpty: 'No recharge channel has been configured yet. Please check back later.',
     openChannel: 'Recharge now',
     newTabHint: 'Opens in a new tab',

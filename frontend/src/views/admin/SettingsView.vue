@@ -6895,6 +6895,22 @@
                           class="input"
                           :placeholder="t('admin.settings.features.rechargeEntry.namePlaceholder')"
                         />
+                        <div class="mt-3">
+                          <p class="mb-1 text-xs font-medium text-gray-600 dark:text-gray-400">
+                            {{ t('admin.settings.features.rechargeEntry.channelIcon') }}
+                          </p>
+                          <ImageUpload
+                            :model-value="channel.icon || ''"
+                            mode="image"
+                            size="sm"
+                            :max-size="64 * 1024"
+                            :upload-label="t('admin.settings.features.rechargeEntry.channelIconUpload')"
+                            :remove-label="t('admin.settings.features.rechargeEntry.channelIconRemove')"
+                            :hint="t('admin.settings.features.rechargeEntry.channelIconHint')"
+                            :data-testid="`recharge-channel-icon-${index}`"
+                            @update:model-value="channel.icon = $event"
+                          />
+                        </div>
                       </div>
                       <div>
                         <label :for="`recharge-channel-url-${index}`" class="input-label">
@@ -9449,9 +9465,23 @@ const form = reactive<SettingsForm>({
 const maxChannelMonitorAnnouncementRunes = 4000;
 const maxRechargeEntryAnnouncementRunes = 12000;
 const maxRechargeEntryChannels = 50;
+const maxRechargeEntryIconLength = 96 * 1024;
+
+function isValidRechargeIcon(value: string): boolean {
+  if (/^data:image\/(?:png|jpe?g|gif|webp|avif|svg\+xml);base64,/i.test(value)) {
+    return true;
+  }
+  if (/^data:/i.test(value)) return false;
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.host);
+  } catch {
+    return false;
+  }
+}
 
 function addRechargeChannel(): void {
-  form.recharge_entry_channels.push({ name: "", url: "", description: "" });
+  form.recharge_entry_channels.push({ name: "", url: "", description: "", icon: "" });
 }
 
 function removeRechargeChannel(index: number): void {
@@ -9464,7 +9494,8 @@ function normalizeRechargeChannelsForSave(): RechargeChannel[] | null {
     const name = channel.name.trim();
     const url = channel.url.trim();
     const description = (channel.description || "").trim();
-    if (!name && !url && !description) continue;
+    const icon = (channel.icon || "").trim();
+    if (!name && !url && !description && !icon) continue;
     const position = index + 1;
     if (!name) {
       appStore.showError(localText(`充值渠道 ${position}：请填写名称。`, `Recharge channel ${position}: name is required.`));
@@ -9497,7 +9528,17 @@ function normalizeRechargeChannelsForSave(): RechargeChannel[] | null {
       appStore.showError(localText(`充值渠道 ${position}：渠道介绍最多 500 个字符。`, `Recharge channel ${position}: description must be 500 characters or fewer.`));
       return null;
     }
-    normalized.push({ name, url, description });
+    if (icon) {
+      if (Array.from(icon).length > maxRechargeEntryIconLength) {
+        appStore.showError(localText(`充值渠道 ${position}：图标文件过大。`, `Recharge channel ${position}: icon file is too large.`));
+        return null;
+      }
+      if (!isValidRechargeIcon(icon)) {
+        appStore.showError(localText(`充值渠道 ${position}：请上传图片或填写 http(s) 图标地址。`, `Recharge channel ${position}: upload an image or enter an http(s) icon URL.`));
+        return null;
+      }
+    }
+    normalized.push({ name, url, description, icon });
   }
   if (normalized.length > maxRechargeEntryChannels) {
     appStore.showError(localText(`最多只能添加 ${maxRechargeEntryChannels} 个充值渠道。`, `At most ${maxRechargeEntryChannels} recharge channels are allowed.`));
@@ -10434,6 +10475,7 @@ async function loadSettings() {
           name: channel.name || "",
           url: channel.url || "",
           description: channel.description || "",
+          icon: channel.icon || "",
         }))
       : [];
     syncCaptchaProviderSelection();
