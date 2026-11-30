@@ -828,10 +828,13 @@ const flagImageWorkbench = makeSidebarFlag(FeatureFlags.imageWorkbench)
 const flagVideoWorkbench = makeSidebarFlag(FeatureFlags.videoWorkbench)
 const paymentAccess = usePaymentAccessStore()
 const flagPayment = () => paymentAccess.allowed
-// Hide the subscription-plan shop entry when the administrator configured no
-// plans. `undefined` (older backend / not yet refreshed) stays visible.
+// The purchase page carries both the top-up tab and the subscription tab, so
+// either offering keeps the entry visible. `undefined` (older backend / not yet
+// refreshed) stays visible.
 const flagPurchaseSubscription = () =>
-  paymentAccess.allowed && paymentAccess.access?.subscription_plans_available !== false
+  paymentAccess.allowed &&
+  (paymentAccess.access?.subscription_plans_available !== false ||
+    paymentAccess.access?.balance_recharge_available !== false)
 const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
 const flagLeaderboard = makeSidebarFlag(FeatureFlags.leaderboard)
 const flagRechargeEntry = makeSidebarFlag(FeatureFlags.rechargeEntry)

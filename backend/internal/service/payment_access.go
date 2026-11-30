@@ -28,10 +28,16 @@ type PaymentAccess struct {
 	Allowed          bool `json:"allowed"`
 	ExclusiveEnabled bool `json:"exclusive_enabled"`
 	// SubscriptionPlansAvailable tells the sidebar whether the administrator has
-	// configured any subscription plan. When no plan exists the user-side
-	// subscription-plan entry is hidden; transient read failures fail open so a
-	// database hiccup never hides a working page.
+	// configured any subscription plan. When no plan exists the subscription-plan
+	// tab has nothing to sell; transient read failures fail open so a database
+	// hiccup never hides a working page.
 	SubscriptionPlansAvailable bool `json:"subscription_plans_available"`
+	// BalanceRechargeAvailable tells the sidebar whether the administrator still
+	// sells balance top-ups. The purchase page carries both the top-up tab and the
+	// subscription tab, so either offering keeps the entry reachable. Hiding the
+	// whole entry when no plan exists locked exclusive-recharge users out of the
+	// top-up page.
+	BalanceRechargeAvailable bool `json:"balance_recharge_available"`
 }
 
 // ErrPaymentAccessDenied deliberately has no feature-specific public details.
@@ -44,7 +50,11 @@ func (s *PaymentService) GetPaymentAccess(ctx context.Context, userID int64) (*P
 	if s.configService == nil || s.configService.settingRepo == nil {
 		return nil, fmt.Errorf("payment configuration is unavailable")
 	}
-	values, err := s.configService.settingRepo.GetMultiple(ctx, []string{SettingPaymentEnabled, SettingPaymentExclusiveEnabled})
+	values, err := s.configService.settingRepo.GetMultiple(ctx, []string{
+		SettingPaymentEnabled,
+		SettingPaymentExclusiveEnabled,
+		SettingBalancePayDisabled,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("get payment access settings: %w", err)
 	}
@@ -52,6 +62,7 @@ func (s *PaymentService) GetPaymentAccess(ctx context.Context, userID int64) (*P
 		Enabled:                    values[SettingPaymentEnabled] == "true",
 		ExclusiveEnabled:           values[SettingPaymentExclusiveEnabled] == "true",
 		SubscriptionPlansAvailable: s.subscriptionPlansAvailable(ctx),
+		BalanceRechargeAvailable:   values[SettingBalancePayDisabled] != "true",
 	}
 	access.Allowed = !access.ExclusiveEnabled
 	if !access.ExclusiveEnabled {
@@ -72,6 +83,8 @@ func (s *PaymentService) GetPaymentAccess(ctx context.Context, userID int64) (*P
 	}
 	access.Allowed = user.Status == StatusActive && user.ExclusiveRechargeEnabled
 	if !access.Allowed {
+		// A refused probe keeps the same shape as an unknown resource; the
+		// offering flags are only useful once the caller is allowed in.
 		return &PaymentAccess{SubscriptionPlansAvailable: access.SubscriptionPlansAvailable}, nil
 	}
 	return access, nil

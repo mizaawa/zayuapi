@@ -22,7 +22,7 @@ func PaymentAccessChanged() {
 }
 
 func (a *PaymentAccess) Fingerprint() string {
-	return fmt.Sprintf("%t:%t:%t:%t", a.Enabled, a.Allowed, a.ExclusiveEnabled, a.SubscriptionPlansAvailable)
+	return fmt.Sprintf("%t:%t:%t:%t:%t", a.Enabled, a.Allowed, a.ExclusiveEnabled, a.SubscriptionPlansAvailable, a.BalanceRechargeAvailable)
 }
 
 func (s *PaymentService) WaitForPaymentAccess(ctx context.Context, userID int64, previous string, timeout time.Duration) (*PaymentAccess, error) {

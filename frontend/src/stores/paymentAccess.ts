@@ -9,6 +9,8 @@ export interface PaymentAccess {
   exclusive_enabled: boolean
   /** Whether the administrator configured any subscription plan; absent = unknown (keep visible). */
   subscription_plans_available?: boolean
+  /** Whether balance top-ups are still sold; absent = unknown (keep visible). */
+  balance_recharge_available?: boolean
 }
 
 /**
@@ -32,7 +34,9 @@ function isPaymentAccess(value: unknown): value is PaymentAccess {
   if (typeof candidate.enabled !== 'boolean' || typeof candidate.allowed !== 'boolean' ||
     typeof candidate.exclusive_enabled !== 'boolean') return false
   const plansAvailable = candidate.subscription_plans_available
-  return plansAvailable === undefined || typeof plansAvailable === 'boolean'
+  if (plansAvailable !== undefined && typeof plansAvailable !== 'boolean') return false
+  const balanceAvailable = candidate.balance_recharge_available
+  return balanceAvailable === undefined || typeof balanceAvailable === 'boolean'
 }
 
 /**
@@ -55,6 +59,7 @@ function readRememberedAccess(userId: number): PaymentAccess | null {
       allowed: stored.allowed,
       exclusive_enabled: stored.exclusive_enabled,
       subscription_plans_available: stored.subscription_plans_available !== false,
+      balance_recharge_available: stored.balance_recharge_available !== false,
     }
   } catch {
     return null
@@ -82,7 +87,7 @@ function rememberAccess(userId: number, value: PaymentAccess) {
 }
 
 const fingerprint = (value: PaymentAccess) =>
-  `${value.enabled}:${value.allowed}:${value.exclusive_enabled}:${value.subscription_plans_available !== false}`
+  `${value.enabled}:${value.allowed}:${value.exclusive_enabled}:${value.subscription_plans_available !== false}:${value.balance_recharge_available !== false}`
 
 export const usePaymentAccessStore = defineStore('paymentAccess', () => {
   const auth = useAuthStore()

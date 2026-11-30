@@ -168,6 +168,26 @@ describe('AppSidebar exclusive payment indicator', () => {
     expect(wrapper.find('.sidebar-exclusive-badge').exists()).toBe(false)
   })
 
+  it('keeps the purchase entry reachable for exclusive top-ups when no plan exists', async () => {
+    stores.payment.access = {
+      enabled: true, allowed: true, exclusive_enabled: true,
+      subscription_plans_available: false, balance_recharge_available: true,
+    }
+    await renderSidebar()
+    expect(purchaseLink().get('.sidebar-exclusive-badge').text()).toBe('专属')
+    expect(findMenuLink('我的订单')).toBeDefined()
+  })
+
+  it('hides the purchase entry only when top-ups and plans are both unavailable', async () => {
+    stores.payment.access = {
+      enabled: true, allowed: true, exclusive_enabled: false,
+      subscription_plans_available: false, balance_recharge_available: false,
+    }
+    await renderSidebar()
+    expect(findMenuLink('充值/订阅')).toBeUndefined()
+    expect(findMenuLink('我的订单')).toBeDefined()
+  })
+
   it('uses the active locale for the indicator', async () => {
     await renderSidebar()
     setLocale('en')

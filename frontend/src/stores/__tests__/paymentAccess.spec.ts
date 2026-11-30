@@ -7,7 +7,13 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), auth: {} as any }))
 vi.mock('@/api/client', () => ({ apiClient: { get: mocks.get } }))
 vi.mock('../auth', () => ({ useAuthStore: () => mocks.auth }))
 
-const granted = { enabled: true, allowed: true, exclusive_enabled: true, subscription_plans_available: true }
+const granted = {
+  enabled: true,
+  allowed: true,
+  exclusive_enabled: true,
+  subscription_plans_available: true,
+  balance_recharge_available: true,
+}
 const transientFailures = [
   ['a timed out watch', { status: 0, code: 'ECONNABORTED', message: 'timeout of 45000ms exceeded' }],
   ['a dropped connection', { status: 0, message: 'Network error. Please check your connection.' }],
@@ -75,7 +81,7 @@ describe('payment access', () => {
     await store.waitForChange()
     await store.waitForChange()
     const [first, second] = mocks.get.mock.calls.slice(1).map(call => call[1])
-    expect(first.params.watch).toBe('true:true:true:true')
+    expect(first.params.watch).toBe('true:true:true:true:true')
     expect(first.params.nonce).toEqual(expect.any(String))
     expect(second.params.nonce).not.toBe(first.params.nonce)
     expect(first.timeout).toBe(PAYMENT_ACCESS_WATCH_TIMEOUT_MS)
@@ -203,7 +209,7 @@ describe('payment access', () => {
     let resolve!: (response: unknown) => void
     mocks.get.mockReturnValueOnce(new Promise(done => { resolve = done }))
     const watching = store.waitForChange()
-    expect(mocks.get.mock.lastCall?.[1].params.watch).toBe('true:true:true:true')
+    expect(mocks.get.mock.lastCall?.[1].params.watch).toBe('true:true:true:true:true')
     mocks.get.mockResolvedValueOnce({ data: { enabled: true, allowed: true, exclusive_enabled: true } })
     await store.refresh()
     expect(mocks.get).toHaveBeenCalledTimes(3)

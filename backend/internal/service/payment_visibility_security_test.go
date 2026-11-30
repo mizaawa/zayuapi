@@ -90,7 +90,7 @@ func TestPaymentAccessProbeDoesNotDiscloseExclusivePolicyToUnapprovedUsers(t *te
 	require.NoError(t, client.User.UpdateOneID(user.ID).SetExclusiveRechargeEnabled(true).Exec(ctx))
 	access, err := svc.GetPaymentAccess(ctx, user.ID)
 	require.NoError(t, err)
-	require.Equal(t, &PaymentAccess{Enabled: true, Allowed: true, ExclusiveEnabled: true}, access)
+	require.Equal(t, &PaymentAccess{Enabled: true, Allowed: true, ExclusiveEnabled: true, BalanceRechargeAvailable: true}, access)
 	require.NoError(t, client.User.UpdateOneID(user.ID).SetStatus("disabled").Exec(ctx))
 	access, err = svc.GetPaymentAccess(ctx, user.ID)
 	require.NoError(t, err)

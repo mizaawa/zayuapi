@@ -23,7 +23,7 @@ func TestPaymentAccessChangesApplyToExistingUsersImmediately(t *testing.T) {
 	svc := &PaymentService{entClient: client, configService: config}
 	access, err := svc.GetPaymentAccess(ctx, user.ID)
 	require.NoError(t, err)
-	require.Equal(t, &PaymentAccess{Enabled: true, Allowed: true}, access)
+	require.Equal(t, &PaymentAccess{Enabled: true, Allowed: true, BalanceRechargeAvailable: true}, access)
 
 	enabled := true
 	require.NoError(t, config.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{PaymentExclusiveEnabled: &enabled}))
@@ -159,4 +159,39 @@ func TestPaymentAccessReportsWhetherSubscriptionPlansExist(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, access.SubscriptionPlansAvailable)
 	require.Contains(t, access.Fingerprint(), ":true")
+}
+
+func TestPaymentAccessReportsWhetherBalanceRechargeIsAvailable(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentService{
+		entClient: client,
+		configService: &PaymentConfigService{settingRepo: &paymentConfigSettingRepoStub{values: map[string]string{
+			SettingPaymentEnabled: "true",
+		}}},
+	}
+
+	// No plan exists, but the administrator still sells balance top-ups; the
+	// purchase page must stay reachable for that path.
+	access, err := svc.GetPaymentAccess(ctx, 0)
+	require.NoError(t, err)
+	require.False(t, access.SubscriptionPlansAvailable)
+	require.True(t, access.BalanceRechargeAvailable)
+	require.Contains(t, access.Fingerprint(), ":true")
+
+	disabled := true
+	require.NoError(t, svc.configService.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{BalanceDisabled: &disabled}))
+	access, err = svc.GetPaymentAccess(ctx, 0)
+	require.NoError(t, err)
+	require.False(t, access.BalanceRechargeAvailable)
+	require.Contains(t, access.Fingerprint(), ":false")
+
+	// A refused probe keeps the same empty shape as an unknown resource, so the
+	// offering flags never leak to users outside the grant.
+	exclusive := true
+	require.NoError(t, svc.configService.UpdatePaymentConfig(ctx, UpdatePaymentConfigRequest{PaymentExclusiveEnabled: &exclusive}))
+	access, err = svc.GetPaymentAccess(ctx, 0)
+	require.NoError(t, err)
+	require.False(t, access.Allowed)
+	require.False(t, access.BalanceRechargeAvailable)
 }
