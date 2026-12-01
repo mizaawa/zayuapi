@@ -44,6 +44,7 @@ import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
+import { useAnnouncementStore } from '@/stores/announcements'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
 import PageLoader from '@/components/common/PageLoader.vue'
@@ -63,7 +64,13 @@ const isAdmin = computed(() => authStore.user?.role === 'admin')
 
 const { replayTour } = useOnboardingTour({
   storageKey: isAdmin.value ? 'admin_guide' : 'user_guide',
-  autoStart: true
+  autoStart: true,
+  async canAutoStart() {
+    // A first-login tour must not cover the announcement receipt buttons.
+    const announcements = useAnnouncementStore()
+    await announcements.fetchAnnouncements()
+    return !announcements.currentPopup && !announcements.queuedPopupCount
+  }
 })
 
 const onboardingStore = useOnboardingStore()

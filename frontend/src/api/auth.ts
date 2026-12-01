@@ -3,6 +3,7 @@
  * Handles user login, registration, and logout operations
  */
 
+import { clearPaymentRecoverySnapshot } from '@/components/payment/paymentFlow'
 import { apiClient } from './client'
 import { refreshAuthTokens, type RefreshTokenResponse } from './tokenRefresh'
 export type { RefreshTokenResponse } from './tokenRefresh'
@@ -120,6 +121,7 @@ export function getTokenExpiresAt(): number | null {
 export function clearAuthToken(): void {
   localStorage.removeItem('auth_token')
   localStorage.removeItem('refresh_token')
+  clearPaymentRecoverySnapshot(localStorage)
   localStorage.removeItem('auth_user')
   localStorage.removeItem('token_expires_at')
 }

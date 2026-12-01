@@ -1,17 +1,28 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-4xl space-y-6">
+    <div class="purchase-page mx-auto max-w-4xl space-y-4">
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
       <template v-else>
-        <!-- Tab Switcher (hide during payment and subscription confirm) -->
-        <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="flex space-x-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
-          <button v-for="tab in tabs" :key="tab.key"
-            class="flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all"
-            :class="activeTab === tab.key ? 'bg-white text-gray-900 shadow dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
-            @click="activeTab = tab.key">{{ tab.label }}</button>
-        </div>
+        <header v-if="paymentPhase === 'select'" class="purchase-hero">
+          <div class="purchase-identity">
+            <span class="purchase-emblem" aria-hidden="true"><Icon name="wallet" size="lg" /></span>
+            <div class="min-w-0">
+              <h1>{{ tabs.length === 1 ? tabs[0].label : t('payment.title') }}</h1>
+              <p>{{ user?.username || user?.email }}</p>
+            </div>
+          </div>
+          <div class="purchase-balance">
+            <span>{{ t('payment.currentBalance') }}</span>
+            <strong>${{ user?.balance?.toFixed(2) || '0.00' }}</strong>
+          </div>
+        </header>
+        <nav v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="purchase-tabs" :aria-label="t('payment.title')">
+          <button v-for="tab in tabs" :key="tab.key" type="button" :aria-pressed="activeTab === tab.key" @click="activeTab = tab.key">
+            <Icon :name="tab.key === 'recharge' ? 'wallet' : 'gift'" size="sm" />{{ tab.label }}
+          </button>
+        </nav>
         <!-- Payment in progress (shared by recharge and subscription) -->
         <template v-if="paymentPhase === 'paying'">
           <PaymentStatusPanel
@@ -35,13 +46,11 @@
         <!-- Tab content (select phase) -->
         <template v-else>
           <!-- Top-up Tab -->
-          <template v-if="activeTab === 'recharge'">
-            <!-- Recharge Account Card -->
-            <div class="card p-5">
-              <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
-              <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
-              <p class="mt-0.5 text-sm font-medium text-green-600 dark:text-green-400">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</p>
-            </div>
+          <div v-if="!tabs.length" class="purchase-empty card" role="status">
+            <Icon name="creditCard" size="lg" />
+            <p>{{ t('payment.noOfferings') }}</p>
+          </div>
+          <template v-else-if="activeTab === 'recharge'">
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
             </div>
@@ -184,11 +193,7 @@
             </template>
             <!-- Plan list -->
             <template v-else>
-              <div v-if="checkout.plans.length === 0" class="card py-16 text-center">
-                <Icon name="gift" size="xl" class="mx-auto mb-3 text-gray-300 dark:text-dark-600" />
-                <p class="text-gray-500 dark:text-gray-400">{{ t('payment.noPlans') }}</p>
-              </div>
-              <div v-else :class="planGridClass">
+              <div :class="planGridClass">
                 <SubscriptionPlanCard v-for="plan in checkout.plans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlan" />
               </div>
               <!-- Active subscriptions (compact, below plan list) -->
@@ -517,7 +522,7 @@ const quickAmounts = computed(() =>
 const tabs = computed(() => {
   const result: { key: 'recharge' | 'subscription'; label: string }[] = []
   if (!checkout.value.balance_disabled) result.push({ key: 'recharge', label: t('payment.tabTopUp') })
-  result.push({ key: 'subscription', label: t('payment.tabSubscribe') })
+  if (checkout.value.plans.length) result.push({ key: 'subscription', label: t('payment.tabSubscribe') })
   return result
 })
 
@@ -774,6 +779,7 @@ async function confirmSubscribe() {
 }
 
 async function createOrder(orderAmount: number, orderType: OrderType, planId?: number, options: CreateOrderOptions = {}) {
+  const stillOwnsCheckout = checkoutSessionGuard()
   submitting.value = true
   errorMessage.value = ''
   errorHintMessage.value = ''
@@ -798,6 +804,7 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
     }
 
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
+    if (!stillOwnsCheckout()) return
     const openWindow = (url: string) => {
       const win = window.open(url, 'paymentPopup', getPaymentPopupFeatures())
       if (!win || win.closed) {
@@ -924,6 +931,7 @@ async function createOrder(orderAmount: number, orderType: OrderType, planId?: n
       openWindow(decision.paymentState.payUrl)
     }
   } catch (err: unknown) {
+    if (!stillOwnsCheckout()) return
     const apiErr = err as Record<string, unknown>
     if (apiErr.reason === 'TOO_MANY_PENDING') {
       const metadata = apiErr.metadata as Record<string, unknown> | undefined
@@ -1000,7 +1008,18 @@ function shouldFallbackToDesktopQr(err: unknown, paymentMethod: string, attempte
   return false
 }
 
+// Do not let an in-flight response recreate a previous login's payment snapshot.
+function checkoutSessionGuard(): () => boolean {
+  const owner = user.value?.id
+  const storedOwner = () => {
+    try { return JSON.parse(localStorage.getItem('auth_user') || 'null')?.id } catch { return null }
+  }
+  const initial = storedOwner()
+  return () => user.value?.id === owner && storedOwner() === initial
+}
+
 async function attemptMobileQrFallback(err: unknown, context: MobileQrFallbackContext): Promise<boolean> {
+  const stillOwnsCheckout = checkoutSessionGuard()
   if (!shouldFallbackToDesktopQr(err, context.paymentType, context.attempted)) {
     return false
   }
@@ -1017,6 +1036,7 @@ async function attemptMobileQrFallback(err: unknown, context: MobileQrFallbackCo
       isWechatBrowser: false,
     })
     const result = await paymentStore.createOrder(payload) as CreateOrderResult & { resume_token?: string }
+    if (!stillOwnsCheckout()) return true
     const stripeMethod = visibleMethod === 'wxpay' ? 'wechat_pay' : 'alipay'
     const stripeRouteUrl = result.client_secret
       ? router.resolve({
@@ -1144,11 +1164,9 @@ onMounted(async () => {
       }
     }
     await resumeWechatPaymentFromQuery()
-    if (checkout.value.balance_disabled) {
-      activeTab.value = 'subscription'
-    }
+    activeTab.value = tabs.value[0]?.key ?? 'recharge'
     // Handle renewal navigation: ?tab=subscription&group=123
-    if (route.query.tab === 'subscription') {
+    if (route.query.tab === 'subscription' && checkout.value.plans.length > 0) {
       activeTab.value = 'subscription'
       if (route.query.group) {
         const groupId = Number(route.query.group)
@@ -1167,3 +1185,25 @@ onMounted(async () => {
   subscriptionStore.fetchActiveSubscriptions().catch(() => {})
 })
 </script>
+
+<style scoped>
+.purchase-page { color: var(--md-sys-color-on-surface); }
+.purchase-hero {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;
+  padding: clamp(1rem, 3vw, 1.75rem); border-radius: 1.4rem;
+  background: linear-gradient(110deg, var(--md-sys-color-surface-container), var(--md-sys-color-surface) 75%);
+  box-shadow: var(--theme-highlight), var(--theme-elevation-1);
+}
+.purchase-identity { display: flex; align-items: center; min-width: 0; gap: 0.875rem; }
+.purchase-emblem { display: grid; place-items: center; flex: none; width: 3rem; height: 3rem; border-radius: 1rem; background: var(--md-sys-color-surface-container-high); }
+.purchase-hero h1 { font-size: clamp(1.25rem, 3vw, 1.65rem); font-weight: 750; }
+.purchase-identity p, .purchase-balance span { font-size: 0.8125rem; color: var(--md-sys-color-on-surface-variant); overflow-wrap: anywhere; }
+.purchase-balance { display: grid; padding-inline-start: 1rem; border-inline-start: 2px solid var(--md-sys-color-outline); }
+.purchase-balance strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.purchase-tabs { display: flex; gap: 0.25rem; padding: 0.25rem; border-radius: 1rem; background: var(--md-sys-color-surface-container); }
+.purchase-tabs button { display: inline-flex; flex: 1; align-items: center; justify-content: center; min-height: 2.75rem; gap: 0.5rem; border-radius: 0.8rem; font-weight: 650; }
+.purchase-tabs button[aria-pressed="true"] { background: var(--md-sys-color-surface); box-shadow: var(--theme-elevation-1); }
+.purchase-tabs button:focus-visible { outline: 2px solid var(--md-sys-color-secondary); outline-offset: -2px; }
+.purchase-page > .card { padding: clamp(1rem, 3vw, 1.5rem); border-radius: 1.25rem; background: var(--md-sys-color-surface); }
+.purchase-empty { display: grid; justify-items: center; gap: 0.625rem; color: var(--md-sys-color-on-surface-variant); }
+</style>

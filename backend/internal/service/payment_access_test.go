@@ -147,11 +147,26 @@ func TestPaymentAccessReportsWhetherSubscriptionPlansExist(t *testing.T) {
 	require.False(t, access.SubscriptionPlansAvailable)
 	require.Contains(t, access.Fingerprint(), ":false")
 
-	_, err = client.SubscriptionPlan.Create().
-		SetGroupID(1).
-		SetName("Monthly").
-		SetPrice(10).
-		Save(ctx)
+	g, err := client.Group.Create().SetName("Sale group").SetStatus(StatusActive).SetSubscriptionType(SubscriptionTypeSubscription).Save(ctx)
+	require.NoError(t, err)
+	plan, err := client.SubscriptionPlan.Create().SetGroupID(g.ID).SetName("Monthly").SetPrice(10).SetForSale(false).Save(ctx)
+	require.NoError(t, err)
+	_, err = client.SubscriptionPlan.Create().SetGroupID(g.ID + 1).SetName("Orphan").SetPrice(20).Save(ctx)
+	require.NoError(t, err)
+	InvalidateSubscriptionPlansAvailability()
+	access, err = svc.GetPaymentAccess(ctx, 0)
+	require.NoError(t, err)
+	require.False(t, access.SubscriptionPlansAvailable)
+	catalog := &PaymentConfigService{entClient: client}
+	items, err := catalog.ListPlansForSale(ctx)
+	require.NoError(t, err)
+	require.Empty(t, items)
+	_, err = client.SubscriptionPlan.UpdateOneID(plan.ID).SetForSale(true).Save(ctx)
+	require.NoError(t, err)
+	items, err = catalog.ListPlansForSale(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.Equal(t, plan.ID, items[0].ID)
 	require.NoError(t, err)
 	InvalidateSubscriptionPlansAvailability()
 

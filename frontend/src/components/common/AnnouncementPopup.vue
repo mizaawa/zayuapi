@@ -52,16 +52,31 @@
             <p v-if="queuedCount > 0" class="announcement-queue" data-testid="announcement-queue">
               {{ t('announcements.moreQueued', { count: queuedCount }, queuedCount) }}
             </p>
-            <button
-              ref="dismissButton"
-              type="button"
-              data-testid="announcement-popup-dismiss"
-              class="btn btn-primary announcement-dismiss"
-              @click="handleDismiss"
-            >
-              <Icon :name="preview ? 'x' : 'check'" size="sm" />
-              {{ preview ? t('common.close') : t('announcements.markRead') }}
-            </button>
+            <p v-if="bulkError" role="alert" class="announcement-read-error">{{ t('announcements.readFailed') }}</p>
+            <div class="announcement-actions" :aria-busy="markingAll">
+              <button
+                ref="dismissButton"
+                type="button"
+                data-testid="announcement-popup-dismiss"
+                class="btn btn-primary announcement-dismiss"
+                :disabled="markingAll"
+                @click="handleDismiss"
+              >
+                <Icon :name="preview ? 'x' : 'check'" size="sm" />
+                {{ preview ? t('common.close') : t('announcements.confirmRead') }}
+              </button>
+              <button
+                v-if="!preview"
+                type="button"
+                data-testid="announcement-popup-mark-all"
+                class="btn announcement-bulk"
+                :disabled="markingAll"
+                @click="handleMarkAll"
+              >
+                <Icon name="checkCircle" size="sm" />
+                {{ t('announcements.markAllRead') }}
+              </button>
+            </div>
           </footer>
         </div>
       </div>
@@ -107,6 +122,22 @@ const queuedCount = computed(() => (props.preview ? 0 : announcementStore.queued
 
 const category = computed(() => displayedAnnouncement.value?.category ?? 'system')
 
+const markingAll = ref(false)
+const bulkError = ref(false)
+
+async function handleMarkAll() {
+  if (props.preview || markingAll.value) return
+  markingAll.value = true
+  bulkError.value = false
+  try {
+    await announcementStore.markAllAsRead()
+  } catch {
+    bulkError.value = true
+  } finally {
+    markingAll.value = false
+  }
+}
+
 function handleDismiss() {
   if (props.preview) {
     emit('close')
@@ -126,10 +157,11 @@ function restoreBodyOverflow() {
 watch(
   displayedAnnouncement,
   (popup) => {
+    bulkError.value = false
     if (popup) {
       previousBodyOverflow ??= document.body.style.overflow
       document.body.style.overflow = 'hidden'
-      // Keyboard users land on the one action the dialog offers.
+      // Keep keyboard focus on the single-announcement action, not the bulk action.
       void nextTick(() => dismissButton.value?.focus({ preventScroll: true }))
     } else {
       restoreBodyOverflow()
@@ -306,6 +338,24 @@ onBeforeUnmount(restoreBodyOverflow)
   color: #6b6045;
 }
 
+.announcement-actions {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: 0.625rem;
+}
+
+.announcement-read-error {
+  flex-basis: 100%;
+  color: #a33220;
+  font-size: 0.8125rem;
+}
+
+.announcement-bulk {
+  background: color-mix(in srgb, var(--md-sys-color-secondary) 15%, var(--md-sys-color-surface));
+  color: #365f40;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent);
+}
+
 .announcement-dismiss {
   min-width: 8.5rem;
 }
@@ -393,6 +443,12 @@ onBeforeUnmount(restoreBodyOverflow)
     text-align: center;
   }
 
+  .announcement-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .announcement-bulk,
   .announcement-dismiss {
     width: 100%;
     min-height: 3rem;

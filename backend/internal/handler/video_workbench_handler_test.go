@@ -96,6 +96,7 @@ func TestVideoWorkbenchAutoResolutionForAllModels(t *testing.T) {
 		`{"model":"sd-2.0","prompt":"waves","duration":4}`,
 		`{"model":"sd-2.0","prompt":"waves","duration":16}`,
 		`{"model":"sd-2.0","prompt":"waves","duration":5,"resolution":"1080p"}`,
+		`{"model":"sd-2.0","prompt":"waves","duration":5,"resolution":"768p"}`,
 	} {
 		_, err := parseVideoWorkbenchPayload([]byte(body), policy)
 		require.NoError(t, err, "model-specific restrictions must remain the provider's responsibility")

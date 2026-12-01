@@ -79,9 +79,9 @@ func parseVideoWorkbenchPayload(body []byte, policy service.VideoWorkbenchRuntim
 	switch p.Resolution {
 	case "", "auto":
 		p.Resolution = "720p"
-	case "480p", "720p", "1080p", "2k", "4k":
+	case "480p", "720p", "768p", "1080p", "2k", "4k":
 	default:
-		return nil, errors.New("resolution must be auto, 480p, 720p, 1080p, 2k or 4k")
+		return nil, errors.New("resolution must be auto, 480p, 720p, 768p, 1080p, 2k or 4k")
 	}
 	if !utf8.ValidString(p.Prompt) || utf8.RuneCountInString(p.Prompt) < 1 || utf8.RuneCountInString(p.Prompt) > 32000 || len(p.Model) == 0 || len(p.Model) > 256 || strings.ContainsAny(p.Model, "\r\n\x00") {
 		return nil, errors.New("prompt and model are required; prompt must not exceed 32000 characters")

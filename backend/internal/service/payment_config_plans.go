@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"entgo.io/ent/dialect/sql"
+
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/group"
 	"github.com/Wei-Shaw/sub2api/ent/subscriptionplan"
@@ -128,8 +130,19 @@ func (s *PaymentConfigService) ListPlans(ctx context.Context) ([]*dbent.Subscrip
 	return s.entClient.SubscriptionPlan.Query().Order(subscriptionplan.BySortOrder()).All(ctx)
 }
 
+// The purchase menu and the checkout catalog use the same eligibility rules as validateSubOrder.
+func purchasablePlans(client *dbent.Client) *dbent.SubscriptionPlanQuery {
+	return client.SubscriptionPlan.Query().Where(subscriptionplan.ForSaleEQ(true), func(s *sql.Selector) {
+		g := sql.Table(group.Table)
+		s.Join(g).On(s.C(subscriptionplan.FieldGroupID), g.C(group.FieldID)).Where(sql.And(
+			sql.IsNull(g.C(group.FieldDeletedAt)), sql.EQ(g.C(group.FieldStatus), StatusActive),
+			sql.EQ(g.C(group.FieldSubscriptionType), SubscriptionTypeSubscription),
+		))
+	})
+}
+
 func (s *PaymentConfigService) ListPlansForSale(ctx context.Context) ([]*dbent.SubscriptionPlan, error) {
-	return s.entClient.SubscriptionPlan.Query().Where(subscriptionplan.ForSaleEQ(true)).Order(subscriptionplan.BySortOrder()).All(ctx)
+	return purchasablePlans(s.entClient).Order(subscriptionplan.BySortOrder()).All(ctx)
 }
 
 func (s *PaymentConfigService) CreatePlan(ctx context.Context, req CreatePlanRequest) (*dbent.SubscriptionPlan, error) {

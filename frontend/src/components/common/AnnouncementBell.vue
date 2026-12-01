@@ -79,7 +79,7 @@
                   </button>
                 </nav>
 
-                <div class="ann-list" data-testid="announcement-list">
+                <div ref="listElement" class="ann-list" data-testid="announcement-list">
                   <div v-if="loading && announcements.length === 0" class="ann-skeleton" aria-busy="true">
                     <span v-for="index in 5" :key="index" class="ann-skeleton-row"></span>
                     <p class="ann-skeleton-hint">{{ t('announcements.loading') }}</p>
@@ -194,7 +194,8 @@
                 <Icon name="check" size="sm" />
                 {{ t('announcements.markAllRead') }}
               </button>
-              <span class="ann-foot-count">{{ t('announcements.totalCount', { count: tabCount }) }}</span>
+              <span v-if="readError" class="ann-foot-count" role="alert">{{ t('announcements.readFailed') }}</span>
+              <span v-else class="ann-foot-count">{{ t('announcements.totalCount', { count: tabCount }) }}</span>
               <button type="button" class="ann-foot-close" data-testid="announcement-close-bottom" @click="closeModal">
                 {{ t('announcements.closeAnnouncement') }}
               </button>
@@ -227,10 +228,12 @@ const { announcements, loading, categoryUnreadCounts } = storeToRefs(announcemen
 const unreadCount = computed(() => announcementStore.unreadCount)
 
 const isOpen = ref(false)
+const listElement = ref<HTMLElement | null>(null)
 const selected = ref<UserAnnouncement | null>(null)
 const activeCategory = ref<CategoryFilter>('all')
 const isWide = ref(false)
 const markingAll = ref(false)
+const readError = ref(false)
 let mediaQuery: MediaQueryList | null = null
 const pendingReadIds = new Set<number>()
 
@@ -392,11 +395,14 @@ async function refresh() {
 async function markAllAsRead() {
   if (markingAll.value) return
   markingAll.value = true
+  readError.value = false
   try {
     await announcementStore.markAllAsRead(activeCategory.value === 'all' ? undefined : activeCategory.value)
     selected.value = selected.value
       ? announcements.value.find((item) => item.id === selected.value?.id) ?? null
       : null
+  } catch {
+    readError.value = true
   } finally {
     markingAll.value = false
   }
@@ -417,6 +423,10 @@ function handleMediaChange(event: MediaQueryListEvent | MediaQueryList) {
 }
 
 watch([announcements, activeCategory, isWide], syncSelection, { deep: false })
+watch(activeCategory, () => {
+  readError.value = false
+  if (listElement.value) listElement.value.scrollTop = 0
+}, { flush: 'post' })
 
 onMounted(() => {
   mediaQuery = window.matchMedia('(min-width: 900px)')

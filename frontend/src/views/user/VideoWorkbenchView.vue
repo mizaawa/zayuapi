@@ -78,7 +78,6 @@
           <fieldset class="parameter-field">
             <legend>{{ t('videoWorkbench.resolution') }}</legend>
             <Select id="video-resolution" v-model="form.resolution" :options="resolutionOptions" :aria-label="t('videoWorkbench.resolution')" />
-            <p class="parameter-hint">{{ t('videoWorkbench.resolutionHint') }}</p>
           </fieldset>
           <fieldset class="parameter-field">
             <legend>{{ t('videoWorkbench.duration') }}</legend>
@@ -152,7 +151,7 @@ const mediaKinds = [
   { id: 'videos', addLabel: 'addVideos', accept: 'video/mp4,video/webm,video/quicktime' },
   { id: 'audios', addLabel: 'addAudios', accept: 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,audio/x-m4a,audio/webm,audio/flac,audio/x-flac' }
 ] as const
-const resolutionOptions = computed(() => ['auto', '480p', '720p', '1080p', '2k', '4k'].map(value => ({ value, label: value === 'auto' ? t('videoWorkbench.auto') : value })))
+const resolutionOptions = computed(() => ['auto', '480p', '720p', '768p', '1080p', '2k', '4k'].map(value => ({ value, label: value === 'auto' ? t('videoWorkbench.auto') : value })))
 const initialForm = { prompt: '', model: '', ratio: '1:1', width: 1, height: 1, resolution: 'auto', duration: 5 as number | 'custom', customDuration: '' as number | '' }
 const form = reactive({ ...initialForm })
 const modelLimits = computed(() => miniMaxVideoModelLimits(form.model))

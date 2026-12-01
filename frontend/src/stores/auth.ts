@@ -4,6 +4,7 @@
  */
 
 import { defineStore } from 'pinia'
+import { clearPaymentRecoverySnapshot } from '@/components/payment/paymentFlow'
 import { ref, computed, readonly } from 'vue'
 import { authAPI, isTotp2FARequired, passkeyAPI, type LoginResponse } from '@/api'
 import type {
@@ -299,6 +300,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Internal helper function
    */
   function setAuthFromResponse(response: AuthResponse): void {
+    clearPaymentRecoverySnapshot(localStorage)
     authSessionGeneration += 1
     // Store token and user
     token.value = response.access_token
@@ -358,6 +360,7 @@ export const useAuthStore = defineStore('auth', () => {
    * @param newToken - 后端签发的 JWT access token
    */
   async function setToken(newToken: string): Promise<User> {
+    clearPaymentRecoverySnapshot(localStorage)
     // Clear any previous state first (avoid mixing sessions)
     // Note: Don't clear localStorage here as OAuth callback may have set refresh_token
     stopAutoRefresh()
@@ -534,6 +537,7 @@ export const useAuthStore = defineStore('auth', () => {
    * Internal helper function
    */
   function clearAuth(options?: { preservePendingAuthSession?: boolean }): void {
+    clearPaymentRecoverySnapshot(localStorage)
     authSessionGeneration += 1
     // Stop auto-refresh
     stopAutoRefresh()

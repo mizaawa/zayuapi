@@ -125,6 +125,21 @@ describe('AnnouncementPopup', () => {
     wrapper.unmount()
   })
 
+  it('labels the single receipt separately and never exposes the bulk action in preview', async () => {
+    const store = useAnnouncementStore()
+    store.currentPopup = announcement
+    const bulk = vi.spyOn(store, 'markAllAsRead').mockResolvedValue()
+    const wrapper = mount(AnnouncementPopup)
+    expect(document.body.querySelector('[data-testid="announcement-popup-dismiss"]')?.textContent).toContain('announcements.confirmRead')
+    document.body.querySelector<HTMLButtonElement>('[data-testid="announcement-popup-mark-all"]')!.click()
+    await wrapper.vm.$nextTick()
+    expect(bulk).toHaveBeenCalledOnce()
+    await wrapper.setProps({ preview: true, announcement })
+    expect(document.body.querySelector('[data-testid="announcement-popup-mark-all"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="announcement-popup-dismiss"]')?.textContent).toContain('common.close')
+    wrapper.unmount()
+  })
+
   it('keeps the existing user popup dismissal behavior', async () => {
     const store = useAnnouncementStore()
     store.currentPopup = announcement

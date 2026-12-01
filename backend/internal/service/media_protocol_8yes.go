@@ -42,7 +42,7 @@ func normalizeEightYesVideoRequestInfo(info GrokMediaRequestInfo) GrokMediaReque
 	info.DurationSeconds = NormalizeCustomVideoDurationSeconds(info.RawDurationSeconds)
 	// 8yes encodes the billable resolution in the exact model identifier.
 	info.Resolution = ""
-	for _, resolution := range []string{"480p", "720p", "1080p", "2k", "4k"} {
+	for _, resolution := range []string{"480p", "720p", "768p", "1080p", "2k", "4k"} {
 		if strings.HasSuffix(videoBillingModelBasename(info.Model), "-"+resolution) {
 			info.Resolution = resolution
 			break

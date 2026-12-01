@@ -112,12 +112,22 @@ func (s *PaymentService) CreateOrder(ctx context.Context, req CreateOrderRequest
 	}
 	resp, err := s.invokeProvider(ctx, order, req, cfg, limitAmount, payAmountStr, payAmount, plan, sel)
 	if err != nil {
-		_, _ = s.entClient.PaymentOrder.UpdateOneID(order.ID).
-			SetStatus(OrderStatusFailed).
-			Save(ctx)
+		if updateErr := s.markOrderCreationFailed(ctx, order.ID); updateErr != nil {
+			slog.Error("failed to record order creation error", "orderID", order.ID, "error", updateErr)
+		}
 		return nil, err
 	}
 	return resp, nil
+}
+
+// Gateway creation and the signed payment notification may finish in either order.
+// A late create response must never replace a settlement or its transaction ID.
+func (s *PaymentService) pendingOrderCreation(id int64) *dbent.PaymentOrderUpdate {
+	return s.entClient.PaymentOrder.Update().Where(paymentorder.IDEQ(id), paymentorder.StatusEQ(OrderStatusPending), paymentorder.PaidAtIsNil())
+}
+
+func (s *PaymentService) markOrderCreationFailed(ctx context.Context, id int64) error {
+	return s.pendingOrderCreation(id).SetStatus(OrderStatusFailed).Exec(ctx)
 }
 
 func validatePaymentOrderType(orderType string) error {
@@ -477,7 +487,7 @@ func (s *PaymentService) invokeProvider(ctx context.Context, order *dbent.Paymen
 		return nil, classifyCreatePaymentError(req, sel.ProviderKey, err)
 	}
 	sanitizeCreatePaymentResponseDetails(pr)
-	_, err = s.entClient.PaymentOrder.UpdateOneID(order.ID).
+	_, err = s.pendingOrderCreation(order.ID).
 		SetNillablePaymentTradeNo(psNilIfEmpty(pr.TradeNo)).
 		SetNillablePayURL(psNilIfEmpty(pr.PayURL)).
 		SetNillableQrCode(psNilIfEmpty(pr.QRCode)).

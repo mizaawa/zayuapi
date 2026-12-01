@@ -97,7 +97,7 @@
 
       <!-- Cards: one column on phones, up to four on wide screens -->
       <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        <article v-for="item in liveItems" :key="liveKey(item)" class="card flex flex-col overflow-hidden">
+        <article v-for="item in (activeTab === 'live' ? liveItems : [])" :key="liveKey(item)" class="card flex flex-col overflow-hidden">
           <button
             type="button"
             class="relative block w-full overflow-hidden bg-gray-100 dark:bg-dark-800"
@@ -196,7 +196,8 @@
               </button>
             </div>
           </div>
-        </article>        <article v-for="item in savedItems" :key="item.id" class="card flex flex-col overflow-hidden">
+        </article>
+        <article v-for="item in (activeTab === 'saved' ? savedItems : [])" :key="item.id" class="card flex flex-col overflow-hidden">
           <button
             type="button"
             class="relative block w-full overflow-hidden bg-gray-100 dark:bg-dark-800"
@@ -317,8 +318,9 @@
             :src="preview.url"
             class="max-h-[calc(60vh-1rem)] w-full"
             controls
-            autoplay
+            preload="metadata"
             playsinline
+            @error="revokePreview"
           ></video>
         </div>
         <p v-else class="rounded-xl bg-gray-50 p-6 text-center text-sm text-gray-500 dark:bg-dark-900 dark:text-gray-400">
@@ -529,7 +531,11 @@ function releaseThumbs() {
   for (const key of Object.keys(thumbs)) delete thumbs[key]
 }
 
+let previewRequest: AbortController | null = null
+
 function revokePreview() {
+  previewRequest?.abort()
+  previewRequest = null
   if (preview.url) URL.revokeObjectURL(preview.url)
   preview.url = ''
 }
@@ -649,7 +655,7 @@ function switchTab(tab: TabKey) {
   page.value = 1
   filters.model = ''
   filters.group = ''
-  revokePreview()
+  closePreview()
   void load().then(() => {
     if (tab === 'saved') {
       void loadSavedCount()
@@ -803,49 +809,31 @@ function savedPreviewFields(item: SavedResource): { label: string; value: string
   ]
 }
 
-async function openPreview(item: ResourceItem) {
-  revokePreview()
-  Object.assign(preview, {
-    open: true,
-    loading: true,
-    kind: item.kind,
-    name: item.name,
-    prompt: item.prompt,
-    fields: livePreviewFields(item),
-    url: ''
-  })
-  try {
-    const blob = await adminAPI.resourceLibrary.fetchItemContent(item.kind, item.task_id, item.index)
-    const url = URL.createObjectURL(blob)
-    objectUrls.add(url)
-    preview.url = url
-  } catch {
-    preview.url = ''
-  } finally {
-    preview.loading = false
-  }
+function openPreview(item: ResourceItem) {
+  return loadPreview(item, livePreviewFields(item), signal =>
+    adminAPI.resourceLibrary.fetchItemContent(item.kind, item.task_id, item.index, signal))
 }
 
-async function openSavedPreview(item: SavedResource) {
+function openSavedPreview(item: SavedResource) {
+  return loadPreview(item, savedPreviewFields(item), signal =>
+    adminAPI.resourceLibrary.fetchSavedContent(item.id, signal))
+}
+
+async function loadPreview(item: ResourceItem | SavedResource, fields: typeof preview.fields, fetchContent: (signal: AbortSignal) => Promise<Blob>) {
   revokePreview()
-  Object.assign(preview, {
-    open: true,
-    loading: true,
-    kind: item.kind,
-    name: item.name,
-    prompt: item.prompt,
-    fields: savedPreviewFields(item),
-    url: ''
-  })
+  const request = new AbortController()
+  previewRequest = request
+  Object.assign(preview, { open: true, loading: true, kind: item.kind, name: item.name, prompt: item.prompt, fields })
   try {
-    const blob = await adminAPI.resourceLibrary.fetchSavedContent(item.id)
-    const url = URL.createObjectURL(blob)
-    objectUrls.add(url)
-    preview.url = url
+    const blob = await fetchContent(request.signal)
+    if (!request.signal.aborted) preview.url = URL.createObjectURL(blob)
   } catch {
-    preview.url = ''
+    // The dialog shows its unavailable state; closing/switching is not an error.
   } finally {
-    preview.loading = false
+    if (previewRequest === request) {
+      preview.loading = false
+      previewRequest = null
+    }
   }
 }
 

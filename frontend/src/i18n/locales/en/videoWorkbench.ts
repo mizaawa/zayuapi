@@ -10,7 +10,6 @@ export default {
     addImages: 'Add reference images', addVideos: 'Upload reference videos', addAudios: 'Upload reference audio', removeReference: 'Remove reference',
     referenceURL: 'Reference URL', addReferenceURL: 'Add reference URL', invalidReferenceURL: 'Enter a valid HTTP or HTTPS URL without credentials',
     aspectRatio: 'Aspect ratio', resolution: 'Resolution', auto: 'Auto', custom: 'Custom', width: 'Width', height: 'Height',
-    resolutionHint: 'Resolution depends on the model and channel. For 8yes, select the full model name for the required resolution.',
     parameterHint: 'Supported duration, aspect ratios and reference limits vary by model. Use parameters supported by the selected model.', viewTask: 'View task',
     duration: 'Video duration', customDuration: 'Custom duration (seconds)', customDurationPlaceholder: 'Enter the video duration in seconds',
     seconds: '{count} sec', create: 'Create video task', submitting: 'Creating...',

@@ -95,7 +95,7 @@ func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAI
 	}
 	if input.Result.VideoCount > 0 && reservation.MediaProtocol != "8yes" {
 		reservation.VideoPrices = map[string]MediaBillingQuote{}
-		for _, resolution := range []string{"", "480p", "720p", "1080p", "2k", "4k"} {
+		for _, resolution := range []string{"", "480p", "720p", "768p", "1080p", "2k", "4k"} {
 			if isCustomVideoBillingRequest(input.APIKey, input.Account) && s.ValidateCustomVideoPricing(ctx, input.APIKey, input.Result.Model, resolution) != nil {
 				continue
 			}

@@ -10,7 +10,6 @@ export default {
     addImages: '添加参考图', addVideos: '上传参考视频', addAudios: '上传参考音频', removeReference: '移除参考文件',
     referenceURL: '参考素材 URL', addReferenceURL: '添加参考素材 URL', invalidReferenceURL: '请输入不含账号密码的有效 HTTP 或 HTTPS URL',
     aspectRatio: '宽高比', resolution: '分辨率', auto: '自动', custom: '自定义', width: '宽', height: '高',
-    resolutionHint: '分辨率以模型和渠道支持为准；8yes 请直接选择对应分辨率的完整模型名称。',
     parameterHint: '不同模型支持的时长、宽高比和参考素材数量可能不同，请按模型要求设置。', viewTask: '查看任务',
     duration: '生成时长', customDuration: '自定义时长（秒）', customDurationPlaceholder: '请输入自定义的视频生成时长',
     seconds: '{count} 秒', create: '创建视频任务', submitting: '正在创建...',

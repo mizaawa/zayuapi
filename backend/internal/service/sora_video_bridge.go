@@ -106,7 +106,7 @@ func normalizeSoraBridgeVideoRequest(account *Account, body []byte, contentType 
 	}
 	if account.MediaProtocol() == "8yes" {
 		modelResolution := ""
-		for _, tier := range []string{"480p", "720p", "1080p", "2k", "4k"} {
+		for _, tier := range []string{"480p", "720p", "768p", "1080p", "2k", "4k"} {
 			if strings.HasSuffix(videoBillingModelBasename(input.Model), "-"+tier) {
 				modelResolution = tier
 				break

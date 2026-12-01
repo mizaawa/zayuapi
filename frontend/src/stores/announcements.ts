@@ -203,7 +203,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     }
   }
 
-  async function markAsRead(id: number) {
+  async function markAsRead(id: number, revision?: string) {
     const generation = sessionGeneration
     const userId = activeUserId
     if (!isCurrentSession(generation, userId)) return false
@@ -211,7 +211,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
       await announcementsAPI.markRead(id)
       if (!isCurrentSession(generation, userId)) return false
       const ann = announcements.value.find((a) => a.id === id)
-      if (ann) ann.read_at = new Date().toISOString()
+      if (ann && (!revision || ann.updated_at === revision)) ann.read_at = new Date().toISOString()
       return true
     } catch (err: unknown) {
       console.error('Failed to mark announcement as read:', err)
@@ -223,22 +223,33 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     const generation = sessionGeneration
     const userId = activeUserId
     if (!isCurrentSession(generation, userId)) return
-    const unread = announcements.value.filter((a) => !a.read_at && (!category || (a.category ?? 'system') === category))
-    if (unread.length === 0) return
-
-    try {
-      loading.value = true
-      await Promise.all(unread.map((a) => announcementsAPI.markRead(a.id)))
+    const targets = announcements.value.filter(a => !category || (a.category ?? 'system') === category)
+    const acknowledged = new Map<number, string>()
+    // Bound the number of authenticated writes on first login. A retry only
+    // needs to persist receipts that did not already succeed.
+    for (let start = 0; start < targets.length; start += 4) {
       if (!isCurrentSession(generation, userId)) return
-      const readIds = new Set(unread.map((a) => a.id))
-      announcements.value.forEach((a) => {
-        if (readIds.has(a.id)) a.read_at = new Date().toISOString()
-      })
-    } catch (err: unknown) {
-      console.error('Failed to mark all as read:', err)
-      throw err
-    } finally {
-      if (isCurrentSession(generation, userId)) loading.value = false
+      await Promise.all(targets.slice(start, start + 4).map(async a => {
+        if (a.read_at || await markAsRead(a.id, a.updated_at)) acknowledged.set(a.id, a.updated_at)
+      }))
+    }
+    if (!isCurrentSession(generation, userId) || !popupCache) return
+
+    const handled = (a: UserAnnouncement) => acknowledged.get(a.id) === a.updated_at
+    popupQueue.value = popupQueue.value.filter(a => !handled(a))
+    for (const [id, revision] of acknowledged) {
+      if (popupCache.pending[id] === revision) {
+        popupCache.handled[id] = revision
+        delete popupCache.pending[id]
+      }
+    }
+    persistPopupCache()
+    if (acknowledged.size !== targets.length) throw new Error('Incomplete announcement receipts')
+    if (currentPopup.value && handled(currentPopup.value)) currentPopup.value = null
+    if (!currentPopup.value) {
+      if (nextPopupTimer !== null) clearTimeout(nextPopupTimer)
+      nextPopupTimer = null
+      showNextPopup()
     }
   }
 

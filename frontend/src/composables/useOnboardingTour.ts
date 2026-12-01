@@ -9,6 +9,7 @@ import { getAdminSteps, getUserSteps } from '@/components/Guide/steps'
 export interface OnboardingOptions {
   storageKey?: string
   autoStart?: boolean
+  canAutoStart?: () => Promise<boolean>
 }
 
 export function useOnboardingTour(options: OnboardingOptions) {
@@ -55,6 +56,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
     originalTabIndex?: string | null
     eventTypes?: string[] // Track which event types were added
   } | null = null
+  let unmounted = false
   let autoStartTimer: ReturnType<typeof setTimeout> | null = null
   let staleDriverTimer: ReturnType<typeof setTimeout> | null = null
   let globalKeyboardHandler: ((e: KeyboardEvent) => void) | null = null
@@ -576,12 +578,14 @@ export function useOnboardingTour(options: OnboardingOptions) {
     }
 
     if (!options.autoStart || hasSeen()) return
-    autoStartTimer = setTimeout(() => {
-      void startTour()
+    autoStartTimer = setTimeout(async () => {
+      if (options.canAutoStart && !(await options.canAutoStart())) return
+      if (!unmounted) void startTour()
     }, TIMING.AUTO_START_DELAY_MS)
   })
 
   onUnmounted(() => {
+    unmounted = true
     if (autoStartTimer) {
       clearTimeout(autoStartTimer)
       autoStartTimer = null

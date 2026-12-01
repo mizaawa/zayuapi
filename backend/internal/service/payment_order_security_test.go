@@ -61,3 +61,26 @@ func TestPaymentFulfillmentCannotApplyTheOtherOrderTypesEntitlement(t *testing.T
 	err = svc.ExecuteSubscriptionFulfillment(ctx, order.ID)
 	require.Equal(t, "INVALID_ORDER_TYPE", infraerrors.Reason(err))
 }
+
+func TestOrderCreationNeverOverwritesASettlement(t *testing.T) {
+	ctx := context.Background()
+	client := newPaymentConfigServiceTestClient(t)
+	svc := &PaymentService{entClient: client}
+	order := createPaymentFulfillmentSubscriptionOrder(t, ctx, client, OrderStatusPaid, time.Now())
+	for _, status := range []string{OrderStatusPaid, OrderStatusRecharging, OrderStatusCompleted, OrderStatusRefunded} {
+		require.NoError(t, client.PaymentOrder.UpdateOneID(order.ID).SetStatus(status).Exec(ctx))
+		require.NoError(t, svc.markOrderCreationFailed(ctx, order.ID))
+		n, err := svc.pendingOrderCreation(order.ID).SetPaymentTradeNo("stale-create-reference").Save(ctx)
+		require.NoError(t, err)
+		require.Zero(t, n)
+		stored, err := client.PaymentOrder.Get(ctx, order.ID)
+		require.NoError(t, err)
+		require.Equal(t, status, stored.Status)
+		require.Equal(t, order.PaymentTradeNo, stored.PaymentTradeNo)
+	}
+	require.NoError(t, client.PaymentOrder.UpdateOneID(order.ID).SetStatus(OrderStatusPending).ClearPaidAt().Exec(ctx))
+	require.NoError(t, svc.markOrderCreationFailed(ctx, order.ID))
+	stored, err := client.PaymentOrder.Get(ctx, order.ID)
+	require.NoError(t, err)
+	require.Equal(t, OrderStatusFailed, stored.Status)
+}

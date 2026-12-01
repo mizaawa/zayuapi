@@ -371,6 +371,13 @@ func TestEnhanceCSPPolicy(t *testing.T) {
 		assert.Contains(t, enhanced, "frame-ancestors 'none'", "framing the app itself stays forbidden")
 	})
 
+	t.Run("local video previews allow blobs only in media context", func(t *testing.T) {
+		policy := enhanceCSPPolicy(config.DefaultCSPPolicy)
+		assert.Equal(t, 1, countDirectiveValue(policy, "media-src", "blob:"))
+		assert.Equal(t, 0, countDirectiveValue(policy, "script-src", "blob:"))
+		assert.Equal(t, 0, countDirectiveValue(policy, "default-src", "blob:"))
+	})
+
 	t.Run("default_policy_already_carries_tencent_captcha_domains", func(t *testing.T) {
 		// 默认策略与中间件强制注入表必须同形，否则 config.example.yaml 会误导自建用户
 		for _, required := range requiredCSPDirectiveValues {

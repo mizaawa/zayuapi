@@ -145,8 +145,10 @@ describe('useAuthStore', () => {
       await store.login({ email: 'test@example.com', password: '123456' })
       expect(store.isAuthenticated).toBe(true)
 
-      // 注销
+      // An order recovery record contains provider client secrets; it belongs to this session.
+      localStorage.setItem('payment.recovery.current', 'private-order')
       await store.logout()
+      expect(localStorage.getItem('payment.recovery.current')).toBeNull()
 
       expect(store.token).toBeNull()
       expect(store.user).toBeNull()

@@ -90,6 +90,17 @@ beforeEach(() => {
 })
 
 describe('AnnouncementsView global pin action', () => {
+  it('renders the full formatted body in the card above its metadata', async () => {
+    const content = 'Paragraph. '.repeat(80) + '\n\n**last paragraph**'
+    listAnnouncements.mockResolvedValue(page([{ ...announcement(1), content }]))
+    const wrapper = mountView()
+    await flushPromises()
+    const body = wrapper.get('.adm-ann-card-body')
+    expect(body.get('strong').text()).toBe('last paragraph')
+    expect(body.element.nextElementSibling?.classList.contains('adm-ann-card-facts')).toBe(true)
+    wrapper.unmount()
+  })
+
   it('replaces the previous pin, updates both controls, and reports the replacement', async () => {
     togglePin.mockResolvedValue({ announcement: announcement(2, true), replaced_announcement_id: 1 })
     listAnnouncements

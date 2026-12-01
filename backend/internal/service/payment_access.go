@@ -28,7 +28,7 @@ type PaymentAccess struct {
 	Allowed          bool `json:"allowed"`
 	ExclusiveEnabled bool `json:"exclusive_enabled"`
 	// SubscriptionPlansAvailable tells the sidebar whether the administrator has
-	// configured any subscription plan. When no plan exists the subscription-plan
+	// configured any purchasable subscription plan. When no plan exists the subscription-plan
 	// tab has nothing to sell; transient read failures fail open so a database
 	// hiccup never hides a working page.
 	SubscriptionPlansAvailable bool `json:"subscription_plans_available"`
@@ -90,7 +90,7 @@ func (s *PaymentService) GetPaymentAccess(ctx context.Context, userID int64) (*P
 	return access, nil
 }
 
-// subscriptionPlansAvailable counts the plans an administrator configured.
+// subscriptionPlansAvailable checks for at least one purchasable plan.
 // The lookup is intentionally fail-open: hiding the user's subscription entry
 // because of a transient database error would look like a product regression.
 //
@@ -111,11 +111,10 @@ func (s *PaymentService) subscriptionPlansAvailable(ctx context.Context) bool {
 	}
 	s.plansAvailabilityMu.Unlock()
 
-	count, err := s.entClient.SubscriptionPlan.Query().Count(ctx)
+	available, err := purchasablePlans(s.entClient).Exist(ctx)
 	if err != nil {
 		return true
 	}
-	available := count > 0
 	s.plansAvailabilityMu.Lock()
 	s.plansAvailabilityValue = available
 	s.plansAvailabilityGeneration = generation

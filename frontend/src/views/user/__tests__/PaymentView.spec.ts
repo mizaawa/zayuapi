@@ -238,7 +238,7 @@ async function mountSubscriptionConfirm(options: Parameters<typeof checkoutInfoW
   return wrapper
 }
 
-async function mountSubscriptionPlanList(planCount: number) {
+async function mountSubscriptionPlanList(planCount: number, balanceDisabled = false) {
   vi.useRealTimers()
   routeState.path = '/purchase'
   routeState.query = { tab: 'subscription' }
@@ -257,7 +257,7 @@ async function mountSubscriptionPlanList(planCount: number) {
     id: index + 1,
     name: `Plan ${index + 1}`,
   }))
-  getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ plans }))
+  getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({ plans, balance_disabled: balanceDisabled }))
   bridgeInvoke.mockReset()
   window.localStorage.clear()
   ;(window as Window & { WeixinJSBridge?: { invoke: typeof bridgeInvoke } }).WeixinJSBridge = undefined
@@ -299,6 +299,15 @@ describe('PaymentView quick recharge amounts', () => {
 })
 
 describe('PaymentView subscription plan grid', () => {
+  it.each([false, true])('never opens a subscription deep link with an empty catalog (balance disabled: %s)', async (disabled) => {
+    const wrapper = await mountSubscriptionPlanList(0, disabled)
+    expect(wrapper.find('.purchase-tabs').exists()).toBe(false)
+    expect(wrapper.findComponent(SubscriptionPlanCard).exists()).toBe(false)
+    expect(wrapper.findComponent(AmountInput).exists()).toBe(!disabled)
+    expect(wrapper.find('.purchase-empty').exists()).toBe(disabled)
+    wrapper.unmount()
+  })
+
   it.each([3, 4, 6])('keeps %i plans on the existing mobile/tablet/desktop grid', async (planCount) => {
     const wrapper = await mountSubscriptionPlanList(planCount)
     const cards = wrapper.findAllComponents(SubscriptionPlanCard)

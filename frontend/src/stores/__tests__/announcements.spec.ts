@@ -175,6 +175,35 @@ describe('announcement popup delivery', () => {
     expect(store.announcements).toHaveLength(2)
   })
 
+  it('persists bulk receipts, drains the queue and does not replay it after refresh', async () => {
+    await store.fetchAnnouncements()
+    api.list.mockResolvedValue([1, 2, 3].map(id => announcement(id, { updated_at: NEW_REVISION })))
+    await store.fetchAnnouncements(true)
+    await store.markAllAsRead()
+    expect(api.markRead.mock.calls).toEqual([[1], [2], [3]])
+    expect(store.unreadCount).toBe(0)
+    expect(store.currentPopup).toBeNull()
+    expect(store.queuedPopupCount).toBe(0)
+    refreshBrowser()
+    await store.fetchAnnouncements()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(store.currentPopup).toBeNull()
+  })
+
+  it('retains unacknowledged receipts and retries only the failed items', async () => {
+    await store.fetchAnnouncements()
+    api.list.mockResolvedValue([1, 2].map(id => announcement(id, { updated_at: NEW_REVISION })))
+    await store.fetchAnnouncements(true)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.markRead.mockRejectedValueOnce(new Error('offline'))
+    await expect(store.markAllAsRead()).rejects.toThrow()
+    expect(store.currentPopup?.id).toBe(1)
+    expect(store.unreadCount).toBe(1)
+    await store.markAllAsRead()
+    expect(api.markRead.mock.calls).toEqual([[1], [2], [1]])
+    expect(store.currentPopup).toBeNull()
+  })
+
   it('counts the popups still waiting behind the one on screen', async () => {
     await store.fetchAnnouncements()
     api.list.mockResolvedValue([

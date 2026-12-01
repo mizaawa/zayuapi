@@ -170,7 +170,7 @@ func TestRetiredOpenAIMediaProtocolReadsAsDefault(t *testing.T) {
 }
 
 func TestMediaProtocolPixelSizeBilling(t *testing.T) {
-	for _, resolution := range []string{"480p", "720p", "1080p", "2k", "4k"} {
+	for _, resolution := range []string{"480p", "720p", "768p", "1080p", "2k", "4k"} {
 		for _, ratio := range []string{"1:1", "16:9", "9:16"} {
 			size, err := videoProtocolPixelSize(ratio, resolution)
 			require.NoError(t, err)

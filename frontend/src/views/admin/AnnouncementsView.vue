@@ -130,7 +130,9 @@
               </div>
 
               <h2 class="adm-ann-card-title">{{ row.title }}</h2>
-              <p class="adm-ann-card-excerpt">{{ excerpt(row.content) }}</p>
+              <div class="adm-ann-card-body" tabindex="0" role="region" :aria-label="row.title">
+                <MarkdownContent :content="row.content" />
+              </div>
 
               <div class="adm-ann-card-facts">
                 <span class="adm-ann-fact">
@@ -261,6 +263,7 @@ import Icon from '@/components/icons/Icon.vue'
 import AnnouncementEditor from '@/components/admin/announcements/AnnouncementEditor.vue'
 import AnnouncementReadStatusDialog from '@/components/admin/announcements/AnnouncementReadStatusDialog.vue'
 import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
+import MarkdownContent from '@/components/common/MarkdownContent.vue'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -314,18 +317,6 @@ const statusLabel = (status: string) => {
   if (status === 'active') return t('admin.announcements.statusLabels.active')
   if (status === 'archived') return t('admin.announcements.statusLabels.archived')
   return status
-}
-
-function excerpt(content: string): string {
-  return content
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\[[^\]]*]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
-    .replace(/[#>*_~|-]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 160)
 }
 
 function targetingSummary(targeting: AnnouncementTargeting) {
@@ -844,15 +835,17 @@ onUnmounted(() => {
   color: var(--md-sys-color-on-surface);
 }
 
-.adm-ann-card-excerpt {
-  display: -webkit-box;
-  margin-top: 0.25rem;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font-size: 0.8125rem;
-  line-height: 1.55;
-  color: var(--md-sys-color-on-surface-variant);
+.adm-ann-card-body {
+  min-width: 0;
+  max-height: 7rem;
+  margin-top: 0.5rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+
+.adm-ann-card-body :deep(.markdown-body) {
+  font-size: 0.875rem;
 }
 
 .adm-ann-card-facts {
@@ -1044,8 +1037,24 @@ onUnmounted(() => {
 @media (min-width: 1024px) {
   .adm-ann-card {
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
+    align-items: stretch;
     padding: 1.125rem 1.125rem 1.125rem 1.5rem;
+  }
+
+  .adm-ann-card-main {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .adm-ann-card-body {
+    flex: 1 1 auto;
+    max-height: 22rem;
+    padding-right: 0.5rem;
+  }
+
+  .adm-ann-card-facts {
+    padding-top: 0.625rem;
+    border-top: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 24%, transparent);
   }
 
   .adm-ann-card-actions {

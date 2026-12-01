@@ -344,7 +344,7 @@ func videoProtocolPixelSize(ratio, resolution string) (string, error) {
 	if e1 != nil || e2 != nil || w < 1 || h < 1 || w > 10000 || h > 10000 {
 		return "", fmt.Errorf("invalid aspect ratio")
 	}
-	short := map[string]int{"480p": 480, "720p": 720, "1080p": 1080, "2k": 1440, "4k": 2160}[resolution]
+	short := map[string]int{"480p": 480, "720p": 720, "768p": 768, "1080p": 1080, "2k": 1440, "4k": 2160}[resolution]
 	if short == 0 {
 		return "", fmt.Errorf("invalid resolution")
 	}

@@ -244,6 +244,25 @@ describe('ResourceLibraryView', () => {
     expect(listItems.mock.calls.length).toBeGreaterThan(1)
   })
 
+  it('keeps a saved video playable across thumbnail refresh and releases the URL on close', async () => {
+    listSaved.mockResolvedValue({ items: [savedItem()], total: 1 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(b => b.text().includes('admin.resourceLibrary.tabs.saved'))!.trigger('click')
+    await flushPromises()
+    await wrapper.get('article').findAll('button').find(b => b.text().includes('admin.resourceLibrary.actions.preview'))!.trigger('click')
+    await flushPromises()
+    const video = wrapper.get('video')
+    expect(video.attributes('src')).toBe('blob:preview')
+    expect(video.attributes('controls')).toBeDefined()
+    vi.mocked(URL.revokeObjectURL).mockClear()
+    await wrapper.findAll('button').find(b => b.text().includes('common.refresh'))!.trigger('click')
+    await flushPromises()
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:preview')
+    wrapper.unmount()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:preview')
+  })
+
   it('lists archived copies on the saved tab', async () => {
     listSaved.mockResolvedValue({
       items: [savedItem()],

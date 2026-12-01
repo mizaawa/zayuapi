@@ -40,8 +40,8 @@ describe('VideoWorkbenchView', () => {
     const wrapper = create(); await flushPromises()
     expect(wrapper.get('.ratio-options .selected').text()).toBe('1:1')
     const options = wrapper.get('#video-resolution').findAll('option')
-    expect(options.map(option => option.attributes('value'))).toEqual(['auto', '480p', '720p', '1080p', '2k', '4k'])
-    for (const resolution of ['480p', '720p', '1080p', '2k', '4k']) {
+    expect(options.map(option => option.attributes('value'))).toEqual(['auto', '480p', '720p', '768p', '1080p', '2k', '4k'])
+    for (const resolution of ['480p', '720p', '768p', '1080p', '2k', '4k']) {
       await wrapper.get('#video-resolution').setValue(resolution)
       await wrapper.get('#video-prompt').setValue('Resolution test')
       await wrapper.get('form').trigger('submit'); await flushPromises()
@@ -235,8 +235,8 @@ describe('VideoWorkbenchView', () => {
   it('keeps all resolution options for sd-2.0 and displays parameter guidance', async () => {
     mocks.models.mockResolvedValue([{ id: 'sd-2.0' }])
     const wrapper = create(); await flushPromises(); await wrapper.get('#video-prompt').setValue('waves')
-    expect(wrapper.get('#video-resolution').findAll('option').map(option => option.attributes('value'))).toEqual(['auto', '480p', '720p', '1080p', '2k', '4k'])
-    expect(wrapper.findAll('.parameter-hint').map(hint => hint.text())).toEqual(['videoWorkbench.resolutionHint', 'videoWorkbench.parameterHint'])
+    expect(wrapper.get('#video-resolution').findAll('option').map(option => option.attributes('value'))).toEqual(['auto', '480p', '720p', '768p', '1080p', '2k', '4k'])
+    expect(wrapper.findAll('.parameter-hint').map(hint => hint.text())).toEqual(['videoWorkbench.parameterHint'])
     expect(wrapper.find('[data-reference-kind="videos"] .reference-add').exists()).toBe(true)
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(mocks.submit).toHaveBeenCalledWith('sk-video', 'owner@example.test', expect.objectContaining({ model: 'sd-2.0', duration: 5, resolution: 'auto' }))

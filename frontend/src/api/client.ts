@@ -3,6 +3,7 @@
  * Base client with interceptors for authentication, token refresh, and error handling
  */
 
+import { clearPaymentRecoverySnapshot } from '@/components/payment/paymentFlow'
 import axios, { AxiosHeaders, AxiosInstance, AxiosError, InternalAxiosRequestConfig, AxiosResponse } from 'axios'
 import type { ApiResponse } from '@/types'
 import { getLocale } from '@/i18n'
@@ -232,6 +233,7 @@ apiClient.interceptors.response.use(
             // Clear tokens and redirect to login
             localStorage.removeItem('auth_token')
             localStorage.removeItem('refresh_token')
+            clearPaymentRecoverySnapshot(localStorage)
             localStorage.removeItem('auth_user')
             localStorage.removeItem('token_expires_at')
             sessionStorage.setItem('auth_expired', '1')
@@ -261,6 +263,7 @@ apiClient.interceptors.response.use(
 
         localStorage.removeItem('auth_token')
         localStorage.removeItem('refresh_token')
+        clearPaymentRecoverySnapshot(localStorage)
         localStorage.removeItem('auth_user')
         localStorage.removeItem('token_expires_at')
         if ((hasToken || sentAuth) && !isAuthEndpoint) {

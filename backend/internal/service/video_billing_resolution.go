@@ -5,6 +5,7 @@ import "strings"
 const (
 	VideoBillingResolution480P  = "480p"
 	VideoBillingResolution720P  = "720p"
+	VideoBillingResolution768P  = "768p"
 	VideoBillingResolution1080P = "1080p"
 	VideoBillingResolution2K    = "2k"
 	VideoBillingResolution4K    = "4k"
@@ -72,6 +73,7 @@ func NormalizeVideoBillingResolutionForModelOrDefault(model, resolution, size st
 		resolution string
 	}{
 		{suffix: "-1080p", resolution: VideoBillingResolution1080P},
+		{suffix: "-768p", resolution: VideoBillingResolution768P},
 		{suffix: "-720p", resolution: VideoBillingResolution720P},
 		{suffix: "-480p", resolution: VideoBillingResolution480P},
 		{suffix: "-4k", resolution: VideoBillingResolution4K},
@@ -93,6 +95,8 @@ func normalizeVideoBillingResolution(resolution string) (string, bool) {
 		return VideoBillingResolution480P, true
 	case "720", "720p", "hd", "1280x720", "720x1280", "720x720":
 		return VideoBillingResolution720P, true
+	case "768", "768p", "1366x768", "768x1366", "1024x768", "768x1024", "768x768":
+		return VideoBillingResolution768P, true
 	case "1080", "1080p", "full_hd", "full-hd", "fhd", "1920x1080", "1080x1920", "1080x1080", "1024x1792", "1792x1024":
 		return VideoBillingResolution1080P, true
 	case "2k", "1440p", "2560x1440", "1440x2560", "1440x1440", "2048x2048":
