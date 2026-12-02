@@ -230,7 +230,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('input[type="password"]').setValue('fixture-key')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
-    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ concurrency: 0 }))
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ concurrency: 0 }), expect.stringMatching(/^account-create-[a-f0-9]{32}$/))
     wrapper.unmount()
   })
 
@@ -242,7 +242,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('[data-testid="account-concurrency-input"]').setValue('8')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
-    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ concurrency: 8 }))
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ concurrency: 8 }), expect.stringMatching(/^account-create-[a-f0-9]{32}$/))
     wrapper.unmount()
   })
 
@@ -285,7 +285,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
         api_key: 'sk-custom',
         media_protocol: protocol,
       }),
-    }))
+    }), expect.stringMatching(/^account-create-[a-f0-9]{32}$/))
   })
 
   it.each([
@@ -311,7 +311,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({
       platform, type: 'apikey', credentials: expect.objectContaining({ api_key: 'fixture-key' }),
       upstream_billing_probe_enabled: true,
-    }))
+    }), expect.stringMatching(/^account-create-[a-f0-9]{32}$/))
     expect(wrapper.emitted('created')).toHaveLength(1)
     wrapper.unmount()
   })
@@ -359,7 +359,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       proxy_id: 7, group_ids: [11, 12],
       credentials: expect.objectContaining({ model_mapping: { 'model-test': 'model-test' } }),
       extra: expect.objectContaining({ quota_limit: 500, quota_daily_limit: 20, quota_weekly_limit: 100, quota_daily_reset_mode: 'fixed', quota_daily_reset_hour: 5, quota_reset_timezone: 'Asia/Shanghai' }),
-    }))
+    }), expect.stringMatching(/^account-create-[a-f0-9]{32}$/))
     wrapper.unmount()
   })
 
@@ -407,7 +407,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('input[placeholder="admin.accounts.actualModel"]').setValue('upstream-model')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
-    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ credentials: expect.objectContaining({ model_mapping: { 'client-model': 'upstream-model' } }) }))
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ credentials: expect.objectContaining({ model_mapping: { 'client-model': 'upstream-model' } }) }), expect.stringMatching(/^account-create-[a-f0-9]{32}$/))
     wrapper.unmount()
   })
 

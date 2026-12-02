@@ -29,6 +29,8 @@ FRONTEND_CRITICAL_VITEST := \
 	src/components/account/__tests__/ModelWhitelistSelector.spec.ts \
 	src/components/account/__tests__/EditAccountModal.upstreamModels.spec.ts \
 	src/components/account/__tests__/CreateAccountModal.spec.ts \
+	src/components/account/__tests__/CreateAccountModal.providerImport.spec.ts \
+	src/api/__tests__/admin.accounts.create.spec.ts \
 	src/components/account/__tests__/EditAccountModal.spec.ts \
 	src/components/account/__tests__/UpstreamBillingRateCell.spec.ts \
 	src/components/account/__tests__/AccountSourceBadge.spec.ts \
