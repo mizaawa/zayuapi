@@ -215,6 +215,12 @@ func relayModelProtocols(account *Account) (*url.URL, []string) {
 	if err != nil || strings.EqualFold(u.Hostname(), "api.openai.com") || strings.EqualFold(u.Hostname(), "api.x.ai") {
 		return nil, nil
 	}
+	// New API serves the selected token's group/model restrictions through
+	// its bearer catalog regardless of the generation protocol. Asking the
+	// dashboard for a user's models instead would advertise other groups.
+	if binding, _ := account.Extra["provider_binding"].(map[string]any); binding["site_type"] == "newapi" {
+		return u, []string{modelsResponses, modelsChat, modelsAnthropic, modelsGemini}
+	}
 	switch account.Platform {
 	case PlatformGemini:
 		return u, []string{modelsGemini, modelsResponses, modelsChat, modelsAnthropic}

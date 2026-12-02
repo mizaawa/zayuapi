@@ -51,7 +51,7 @@ func newProviderKeyTestHandler(t *testing.T, record providerRecord, secret strin
 	return h
 }
 
-func providerKeyTestRequest(t *testing.T, handler gin.HandlerFunc, method, route, path, body string) *httptest.ResponseRecorder {
+func providerKeyTestRequest(t *testing.T, handler gin.HandlerFunc, method, route, path, body string, operationKey ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -62,6 +62,9 @@ func providerKeyTestRequest(t *testing.T, handler gin.HandlerFunc, method, route
 	}
 	request := httptest.NewRequest(method, path, reader)
 	request.Header.Set("Content-Type", "application/json")
+	if len(operationKey) > 0 {
+		request.Header.Set("Idempotency-Key", operationKey[0])
+	}
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
 	return recorder
@@ -449,9 +452,15 @@ func TestProviderModelPreviewUsesSelectedKeyAndProxy(t *testing.T) {
 			require.Equal(t, []string{"test"}, decodeProviderData[struct {
 				Models []string `json:"models"`
 			}](t, w).Models)
-			require.Equal(t, server.URL+"/v1beta/models", u.req.URL.String())
-			require.Equal(t, "sk-relay-secret", u.req.Header.Get("x-goog-api-key"))
-			require.Empty(t, u.req.Header.Get("Authorization"))
+			if site == "sub2api" {
+				require.Equal(t, server.URL+"/v1beta/models", u.req.URL.String())
+				require.Equal(t, "sk-relay-secret", u.req.Header.Get("x-goog-api-key"))
+				require.Empty(t, u.req.Header.Get("Authorization"))
+			} else {
+				require.Equal(t, server.URL+"/v1/models", u.req.URL.String())
+				require.Equal(t, "Bearer sk-relay-secret", u.req.Header.Get("Authorization"))
+				require.Empty(t, u.req.Header.Get("x-goog-api-key"))
+			}
 			require.Equal(t, proxy.URL(), u.proxyURL)
 			require.NotContains(t, w.Body.String(), "secret")
 			want := map[string][]string{"newapi": {"/api/token/7", "/api/token/7/key", "/api/token/7/key"}, "sub2api": {"/api/v1/keys/7"}, "legacy-newapi": {"/api/token/7", "/api/token/"}}
@@ -558,5 +567,104 @@ func TestCompleteProviderSecretRejectsMaskedKeys(t *testing.T) {
 	require.True(t, completeProviderSecret("sk-AbC123_-xyz"))
 	for _, secret := range []string{"", "sk-abc****xyz", "sk-abc...xyz", "sk-abc xyz", "sk-abc•xyz", strings.Repeat("a", 4097)} {
 		require.False(t, completeProviderSecret(secret), secret)
+	}
+}
+
+func useStrictProviderCreate(t *testing.T) {
+	t.Helper()
+	previous := service.DefaultIdempotencyCoordinator()
+	t.Cleanup(func() { service.SetDefaultIdempotencyCoordinator(previous) })
+	cfg := service.DefaultIdempotencyConfig()
+	cfg.ObserveOnly = false
+	service.SetDefaultIdempotencyCoordinator(service.NewIdempotencyCoordinator(newMemoryIdempotencyRepoStub(), cfg))
+}
+
+func TestNewAPIProviderCreateSurvivesGatewayFailureAndReplays(t *testing.T) {
+	useStrictProviderCreate(t)
+	var calls, reveals, batch atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		assert.Equal(t, "Bearer "+testNewAPIPersonalToken, r.Header.Get("Authorization"))
+		switch r.URL.Path {
+		case "/api/token/7":
+			writeProviderJSON(w, 200, `{"success":true,"data":{"id":7,"status":1,"name":"selected","key":"masked***","group":"vip"}}`)
+		case "/api/token/7/key":
+			reveals.Add(1)
+			w.WriteHeader(520)
+		case "/api/token/batch/keys":
+			batch.Add(1)
+			assert.Equal(t, http.MethodPost, r.Method)
+			var body struct {
+				IDs []int64 `json:"ids"`
+			}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			assert.Equal(t, []int64{7}, body.IDs)
+			writeProviderJSON(w, 200, `{"success":true,"data":{"keys":{"7":"selected-secret"}}}`)
+		case "/api/user/self/groups":
+			w.WriteHeader(http.StatusServiceUnavailable) // metadata is optional
+		default:
+			t.Errorf("unexpected provider operation: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(520)
+		}
+	}))
+	defer server.Close()
+	useProviderTestServer(t, server)
+	h := newProviderKeyTestHandler(t, providerRecord{ID: "panel", BaseURL: server.URL, SiteType: "newapi", AuthMode: "token"}, newAPITokenSecret(t, testNewAPIPersonalToken))
+	repo := newOnboardingRepo()
+	h.adminService = newOnboardingAdminService(repo)
+	const route = "/api/v1/admin/accounts"
+	const body = `{"platform":"anthropic","type":"apikey","name":"import","credentials":{},"provider_id":"panel","provider_key_id":"7"}`
+	missingKey := providerKeyTestRequest(t, h.Create, http.MethodPost, route, route, body)
+	require.NotEqual(t, http.StatusOK, missingKey.Code)
+	require.Zero(t, calls.Load())
+	create := func() *httptest.ResponseRecorder {
+		return providerKeyTestRequest(t, h.Create, http.MethodPost, route, route, body, "one-create")
+	}
+	first := create()
+	require.Equal(t, 200, first.Code, first.Body.String())
+	require.NotContains(t, first.Body.String(), "selected-secret")
+	require.Equal(t, "sk-selected-secret", repo.accounts[1].GetCredential("api_key"))
+	binding, ok := repo.accounts[1].Extra[providerKeyBindingExtraKey].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "vip", binding["group_name"])
+	require.EqualValues(t, 2, reveals.Load())
+	require.EqualValues(t, 1, batch.Load())
+	n := calls.Load()
+	replay := create()
+	require.Equal(t, 200, replay.Code)
+	require.Equal(t, "true", replay.Header().Get("X-Idempotency-Replayed"))
+	require.Equal(t, n, calls.Load(), "replay must not call the provider")
+	require.Equal(t, 1, repo.writes)
+}
+
+func TestNewAPIRevealDoesNotSubstituteKeysOrRetryDenials(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		batch  int
+		data   string
+	}{
+		{"wrong ID", 520, 1, `{"keys":{"8":"not-selected"}}`},
+		{"still masked", 503, 1, `{"keys":{"7":"masked*****"}}`},
+		{"denied", 403, 0, ""}, {"rate limited", 429, 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var batch atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/token/7/key" {
+					w.WriteHeader(tc.status)
+					return
+				}
+				assert.Equal(t, "/api/token/batch/keys", r.URL.Path)
+				batch.Add(1)
+				writeProviderJSON(w, 200, `{"success":true,"data":`+tc.data+"}")
+			}))
+			defer server.Close()
+			s := providerSession{remote: providerRemote{client: server.Client(), base: server.URL}}
+			secret, err := s.newAPIKeySecret(context.Background(), "7")
+			require.Error(t, err)
+			require.Empty(t, secret)
+			require.EqualValues(t, tc.batch, batch.Load())
+		})
 	}
 }

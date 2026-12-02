@@ -204,6 +204,31 @@ describe('CreateAccountModal provider import', () => {
     expect(payload.credentials).toEqual(expect.objectContaining({ api_key: 'sk-manual', base_url: 'https://api.anthropic.com' }))
   })
 
+  it('reuses a creation key after an ambiguous reply, but not for an edited form', async () => {
+    mocks.createAccount.mockRejectedValue({ status: 0, message: 'Connection lost' })
+    const wrapper = mountModal()
+    await useProviderImport(wrapper)
+    await chooseFirstKey(wrapper)
+    await submit(wrapper)
+    expect(mocks.showError).toHaveBeenLastCalledWith('Connection lost')
+    await submit(wrapper)
+    const key = mocks.createAccount.mock.calls[0][1]
+    expect(key).toMatch(/^account-create-[a-f0-9]{32}$/)
+    expect(mocks.createAccount.mock.calls[1][1]).toBe(key)
+    await wrapper.get('[data-tour="account-form-name"]').setValue('Another import')
+    await submit(wrapper)
+    expect(mocks.createAccount.mock.calls[2][1]).not.toBe(key)
+  })
+
+  it('fits a suggested multibyte name in the database without splitting a character', async () => {
+    mocks.listProviderOptions.mockResolvedValue([{ ...provider, name: '中'.repeat(33) + '🐟' }])
+    const wrapper = mountModal()
+    await useProviderImport(wrapper)
+    await chooseFirstKey(wrapper)
+    await submit(wrapper)
+    expect(mocks.createAccount.mock.calls[0][0].name).toBe('中'.repeat(33))
+  })
+
   it('explains provider import failures reported by the server', async () => {
     mocks.createAccount.mockRejectedValue({ status: 400, reason: 'PROVIDER_KEY_UNAVAILABLE', message: 'The selected API key is disabled' })
     const wrapper = mountModal()

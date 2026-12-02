@@ -97,7 +97,7 @@ func (onboardingGroupRepo) ListActiveByPlatform(context.Context, string) ([]serv
 	return nil, nil
 }
 
-func newOnboardingAdminService(repo *onboardingAccountRepo) service.AdminService {
+func newOnboardingAdminService(repo service.AdminAccountRepository) service.AdminService {
 	return service.NewAdminService(nil, onboardingGroupRepo{}, repo, onboardingProxyRepo{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 }
 

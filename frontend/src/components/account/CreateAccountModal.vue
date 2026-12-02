@@ -1448,6 +1448,7 @@ import {
   isValidWildcardPattern
 } from '@/composables/useModelWhitelist'
 import { useAuthStore } from '@/stores/auth'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'
 import { useQuotaNotifyState } from '@/composables/useQuotaNotifyState'
 import type {
@@ -2232,15 +2233,29 @@ const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<v
     })
     return false
   } catch (error: any) {
-    appStore.showError(error.response?.data?.message || error.response?.data?.detail || t('admin.accounts.failedToCreate'))
+    appStore.showError(extractApiErrorMessage(error, t('admin.accounts.failedToCreate')))
     return false
   }
+}
+
+// Keep the same operation for an unchanged form after an ambiguous response.
+// Never persist the payload (which can contain credentials) in browser storage.
+let creationAttempt: { payload: string; key: string } | null = null
+function creationKey(request: CreateAccountRequest) {
+  const payload = JSON.stringify(request)
+  if (creationAttempt?.payload !== payload) {
+    const random = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('')
+    creationAttempt = { payload, key: 'account-create-' + random }
+  }
+  return creationAttempt.key
 }
 
 const submitCreateAccount = async (payload: CreateAccountRequest) => {
   submitting.value = true
   try {
-    const account = await adminAPI.accounts.create(withAntigravityConfirmFlag(payload))
+    const request = withAntigravityConfirmFlag(payload)
+    const account = await adminAPI.accounts.create(request, creationKey(request))
+    creationAttempt = null
     if (
       payload.type === 'apikey' &&
       payload.upstream_billing_probe_enabled === true
@@ -2255,9 +2270,9 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
     emit('created')
     handleClose()
   } catch (error: any) {
-    if (error.response?.status === 409 && error.response?.data?.error === 'mixed_channel_warning' && needsMixedChannelCheck(form.platform)) {
+    if ((error.status ?? error.response?.status) === 409 && (error.error ?? error.response?.data?.error) === 'mixed_channel_warning' && needsMixedChannelCheck(form.platform)) {
       openMixedChannelDialog({
-        message: error.response?.data?.message,
+        message: extractApiErrorMessage(error, t('admin.accounts.failedToCreate')),
         onConfirm: async () => {
           antigravityMixedChannelConfirmed.value = true
           await submitCreateAccount(payload)
@@ -2265,7 +2280,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       })
       return
     }
-    appStore.showError(error.response?.data?.message || error.response?.data?.detail || providerImportErrorMessage(error, t) || t('admin.accounts.failedToCreate'))
+    appStore.showError(providerImportErrorMessage(error, t) || extractApiErrorMessage(error, t('admin.accounts.failedToCreate')))
   } finally {
     submitting.value = false
   }
@@ -2273,6 +2288,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
 
 // Methods
 const resetForm = () => {
+  creationAttempt = null
   form.name = ''
   form.notes = ''
   form.platform = 'anthropic'
@@ -2341,6 +2357,7 @@ const resetForm = () => {
 }
 
 const handleClose = () => {
+  creationAttempt = null
   antigravityMixedChannelConfirmed.value = false
   clearMixedChannelDialog()
   emit('close')

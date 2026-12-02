@@ -409,6 +409,9 @@ func providerKeyError(err error) error {
 		return infraerrors.New(http.StatusBadGateway, "PROVIDER_TOKEN_RETIRED", providerPublicError(err))
 	case errors.Is(err, errProviderAuthentication):
 		return infraerrors.New(http.StatusBadGateway, "PROVIDER_LOGIN_FAILED", providerPublicError(err))
+	case providerGatewayFailure(providerKeyHTTPStatus(err)):
+		status := providerKeyHTTPStatus(err)
+		return infraerrors.New(http.StatusBadGateway, "PROVIDER_GATEWAY_UNAVAILABLE", fmt.Sprintf("The provider gateway returned HTTP %d; retry when the provider is available", status)).WithMetadata(map[string]string{"status": fmt.Sprint(status)})
 	default:
 		return infraerrors.New(http.StatusBadGateway, "PROVIDER_REMOTE_FAILED", providerFailureMessage(err))
 	}

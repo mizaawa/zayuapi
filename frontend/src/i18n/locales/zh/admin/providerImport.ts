@@ -78,6 +78,7 @@ export default {
       PROVIDER_LOGIN_FAILED: '服务商登录失败：保存的凭据无效或已过期，请在上游管理中重新登录该站点。',
       PROVIDER_TOKEN_EXPIRED: '服务商访问令牌已过期，请在服务商站点重新创建，并在上游管理中更新。',
       PROVIDER_TOKEN_RETIRED: '服务商已停用旧版系统访问令牌，请在其「安全设置 → 访问令牌」中创建 nap_ 个人访问令牌，并在上游管理中更新。',
+      PROVIDER_GATEWAY_UNAVAILABLE: '渠道商网关返回 HTTP {status}，未能读取所选密钥。请稍后重试；若持续出现，请检查渠道商源站。',
       PROVIDER_SCOPE_DENIED: '服务商访问令牌缺少 {scope} 权限，请在服务商站点为该令牌授予后重试。'
     }
   }

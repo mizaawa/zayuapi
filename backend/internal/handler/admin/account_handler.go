@@ -828,15 +828,6 @@ func (h *AccountHandler) Create(c *gin.Context) {
 		response.BadRequest(c, "Invalid request: "+err.Error())
 		return
 	}
-	// A provider import names a provider key; its secret is resolved here.
-	if err := h.applyProviderKeyBinding(c.Request.Context(), &req); err != nil {
-		response.ErrorFrom(c, err)
-		return
-	}
-	if err := service.ValidateNewAccountCredentials(req.Platform, req.Type, req.Credentials); err != nil {
-		response.ErrorFrom(c, err)
-		return
-	}
 
 	if err := service.ValidateOpenAILongContextBillingExtra(req.Platform, req.Extra); err != nil {
 		response.ErrorFrom(c, err)
@@ -861,6 +852,14 @@ func (h *AccountHandler) Create(c *gin.Context) {
 	var createdAccount *service.Account
 
 	result, err := executeAdminIdempotent(c, "admin.accounts.create", req, service.DefaultWriteIdempotencyTTL(), func(ctx context.Context) (any, error) {
+		// Fingerprint the submitted selection, not a rotating credential or display
+		// metadata. A successful replay must not need the provider again.
+		if err := h.applyProviderKeyBinding(ctx, &req); err != nil {
+			return nil, err
+		}
+		if err := service.ValidateNewAccountCredentials(req.Platform, req.Type, req.Credentials); err != nil {
+			return nil, err
+		}
 		account, execErr := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
 			Name:                  req.Name,
 			Notes:                 req.Notes,
@@ -2521,17 +2520,19 @@ func (h *AccountHandler) SyncUpstreamModelsPreview(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), time.Minute)
 	defer cancel()
 	// A provider import previews models with the provider key resolved here.
+	var binding map[string]any
 	if req.ProviderID != "" || req.ProviderKeyID != "" {
 		if req.Type != service.AccountTypeAPIKey {
 			response.BadRequest(c, "Provider model preview requires an API key account")
 			return
 		}
-		resolved, err := h.resolveProviderSelection(ctx, req.ProviderID, req.ProviderKeyID, req.Platform, (*providerSession).resolveModelPreviewKey)
+		resolved, err := h.resolveProviderSelection(ctx, req.ProviderID, req.ProviderKeyID, req.Platform, (*providerSession).resolveSelectedKey)
 		if err != nil {
 			response.ErrorFrom(c, err)
 			return
 		}
 		req.BaseURL, req.APIKey = resolved.baseURL, resolved.key.secret
+		binding = resolved.binding()
 	}
 	if strings.TrimSpace(req.APIKey) == "" {
 		response.BadRequest(c, "Invalid request: api_key is required")
@@ -2547,6 +2548,9 @@ func (h *AccountHandler) SyncUpstreamModelsPreview(c *gin.Context) {
 		},
 	}
 
+	if binding != nil {
+		tempAccount.Extra = map[string]any{providerKeyBindingExtraKey: binding}
+	}
 	if h.accountTestService == nil {
 		response.InternalError(c, "Account test service is not configured")
 		return

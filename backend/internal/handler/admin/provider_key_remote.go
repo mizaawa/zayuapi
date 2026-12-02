@@ -58,6 +58,15 @@ func (s *providerSession) createKey(ctx context.Context, group providerGroupView
 
 // resolveKey returns an active key together with its complete secret.
 func (s *providerSession) resolveKey(ctx context.Context, keyID string) (providerKeyView, error) {
+	if s.record.SiteType == "newapi" {
+		key, err := s.resolveSelectedKey(ctx, keyID)
+		if err != nil {
+			return providerKeyView{}, err
+		}
+		keys := []providerKeyView{key}
+		s.enrichNewAPIKeys(ctx, keys)
+		return keys[0], nil
+	}
 	keys, err := s.listKeys(ctx)
 	if err != nil {
 		return providerKeyView{}, err
@@ -71,9 +80,9 @@ func (s *providerSession) resolveKey(ctx context.Context, keyID string) (provide
 	return providerKeyView{}, errProviderKeyMissing
 }
 
-// Model previews need only the selected active key, not every dashboard page,
-// group and rate. Keep the enriched listing for account creation/provenance.
-func (s *providerSession) resolveModelPreviewKey(ctx context.Context, keyID string) (providerKeyView, error) {
+// Resolve only the selected active key. Older dashboards may lack the detail
+// route; in that case stop paging as soon as the matching key is found.
+func (s *providerSession) resolveSelectedKey(ctx context.Context, keyID string) (providerKeyView, error) {
 	path := "/api/token/" + url.PathEscape(keyID)
 	if s.record.SiteType == "sub2api" {
 		path = "/api/v1/keys/" + url.PathEscape(keyID)
@@ -112,6 +121,10 @@ func providerKeyHTTPStatus(err error) int {
 	default:
 		return 0
 	}
+}
+
+func providerGatewayFailure(status int) bool {
+	return status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout || (status >= 520 && status <= 524)
 }
 
 func providerDetailFallback(err error) bool {
@@ -298,16 +311,24 @@ func (s *providerSession) listNewAPIKeys(ctx context.Context) ([]providerKeyView
 		return nil, err
 	}
 	keys := make([]providerKeyView, 0, len(rows))
-	needsUserGroup := false
 	for _, row := range rows {
-		key := newAPIKeyView(row)
-		needsUserGroup = needsUserGroup || key.GroupID == ""
-		keys = append(keys, key)
+		keys = append(keys, newAPIKeyView(row))
 	}
+	s.enrichNewAPIKeys(ctx, keys)
+	return keys, nil
+}
+
+func (s *providerSession) enrichNewAPIKeys(ctx context.Context, keys []providerKeyView) {
 	if len(keys) == 0 {
-		return keys, nil
+		return
 	}
-	// Ratios and the account's default group are display metadata only.
+	// Display metadata must not use up the budget for resolving a credential.
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	needsUserGroup := false
+	for _, key := range keys {
+		needsUserGroup = needsUserGroup || key.GroupID == ""
+	}
 	ratios := make(map[string]*float64)
 	if groups, groupErr := s.newAPIGroups(ctx); groupErr == nil {
 		for _, group := range groups {
@@ -327,7 +348,6 @@ func (s *providerSession) listNewAPIKeys(ctx context.Context) ([]providerKeyView
 		keys[i].GroupName = cleanProviderText(group, 120)
 		keys[i].GroupMultiplier = ratios[group]
 	}
-	return keys, nil
 }
 
 func newAPIKeyView(item map[string]any) providerKeyView {
@@ -445,10 +465,32 @@ func (s *providerSession) newAPIKeySecret(ctx context.Context, keyID string) (st
 	path := "/api/token/" + url.PathEscape(keyID) + "/key"
 	data, _, err := s.call(ctx, http.MethodPost, path, map[string]any{}, nil, true)
 	status := providerKeyHTTPStatus(err)
-	if status >= 520 && status <= 524 && ctx.Err() == nil {
+	if providerGatewayFailure(status) && ctx.Err() == nil {
 		// This POST reads an existing key; never replay a key-creation request.
 		data, _, err = s.call(ctx, http.MethodPost, path, map[string]any{}, nil, true)
 		status = providerKeyHTTPStatus(err)
+	}
+	if providerGatewayFailure(status) && ctx.Err() == nil {
+		// New API also exposes a read-only batch reveal. Ask for this ID alone;
+		// never switch routes on permission denials, rate limits or expired tokens.
+		id, parseErr := strconv.ParseInt(keyID, 10, 64)
+		if parseErr == nil && id > 0 {
+			batch, _, batchErr := s.call(ctx, http.MethodPost, "/api/token/batch/keys", map[string]any{"ids": []int64{id}}, nil, true)
+			if batchErr == nil {
+				result, _ := batch.(map[string]any)
+				keys, _ := result["keys"].(map[string]any)
+				secret, _ := keys[keyID].(string)
+				if !completeProviderSecret(secret) {
+					return "", errProviderKeySecretUnavailable
+				}
+				return secret, nil
+			}
+			// Older releases do not support batch reveal. Keep the original
+			// gateway status rather than misreporting a missing credential.
+			if batchStatus := providerKeyHTTPStatus(batchErr); batchStatus != http.StatusNotFound && batchStatus != http.StatusMethodNotAllowed {
+				return "", batchErr
+			}
+		}
 	}
 	if status == http.StatusNotFound || status == http.StatusMethodNotAllowed {
 		data, _, err = s.call(ctx, http.MethodGet, path, nil, nil, true)

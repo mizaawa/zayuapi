@@ -78,6 +78,7 @@ export default {
       PROVIDER_LOGIN_FAILED: 'Provider login failed: the saved credential is invalid or expired. Sign in to the site again in Upstream Management.',
       PROVIDER_TOKEN_EXPIRED: 'The provider access token has expired. Create a new one on the provider site and update it in Upstream Management.',
       PROVIDER_TOKEN_RETIRED: 'The provider has retired legacy system access tokens. Create a nap_ personal access token under its Security settings → Access tokens and update it in Upstream Management.',
+      PROVIDER_GATEWAY_UNAVAILABLE: 'The provider gateway returned HTTP {status} while reading the selected key. Try again later; if it persists, check the provider origin.',
       PROVIDER_SCOPE_DENIED: 'The provider access token lacks the {scope} permission. Grant it to the token on the provider site and try again.'
     }
   }

@@ -108,7 +108,10 @@ export function providerPlatformLabel(platform?: string): string {
 }
 
 export function suggestedProviderAccountName(selection: ProviderAccountSelection): string {
-  return `${selection.providerName} · ${selection.keyName}`.slice(0, 100)
+  const name = `${selection.providerName} · ${selection.keyName}`
+  // Ent's MaxLen(100) checks UTF-8 bytes, not JavaScript code units.
+  const { read } = new TextEncoder().encodeInto(name, new Uint8Array(100))
+  return name.slice(0, read)
 }
 
 interface ProviderRequestError {
@@ -146,7 +149,8 @@ const localizedReasons = new Set([
   'PROVIDER_SESSION_REVOKED',
   'PROVIDER_TOKEN_EXPIRED',
   'PROVIDER_TOKEN_RETIRED',
-  'PROVIDER_SCOPE_DENIED'
+  'PROVIDER_SCOPE_DENIED',
+  'PROVIDER_GATEWAY_UNAVAILABLE'
 ])
 
 /** The permission a New API access token lacked, such as api_key:reveal. */
@@ -167,6 +171,10 @@ export function providerImportErrorMessage(
   const reason = providerErrorReason(error)
   if (!reason.startsWith('PROVIDER_')) return ''
   if (!localizedReasons.has(reason)) return providerErrorText(error, '')
+  if (reason === 'PROVIDER_GATEWAY_UNAVAILABLE') {
+    const metadata = (error as ProviderRequestError).metadata as { status?: string } | undefined
+    return translate('admin.providerImport.errors.PROVIDER_GATEWAY_UNAVAILABLE', { status: metadata?.status || 502 })
+  }
   if (reason === 'PROVIDER_SCOPE_DENIED') {
     const scope = providerErrorScope(error)
     return scope ? translate(`admin.providerImport.errors.${reason}`, { scope }) : providerErrorText(error, '')
