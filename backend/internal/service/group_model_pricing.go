@@ -46,7 +46,7 @@ func normalizeGroupModelPricing(platform string, pricing []ChannelModelPricing) 
 			entry.BillingMode = BillingModeToken
 		}
 		switch entry.BillingMode {
-		case BillingModeToken, BillingModePerRequest, BillingModeImage, BillingModeVideo:
+		case BillingModeToken, BillingModePerRequest, BillingModeImage, BillingModeVideo, BillingModeVideoPerRequest:
 		default:
 			return nil, infraerrors.BadRequest("INVALID_BILLING_MODE", fmt.Sprintf("invalid billing mode for group pricing entry %d", i+1))
 		}

@@ -214,13 +214,25 @@ describe('admin UsageView route filters', () => {
     expect(wrapper.find('[data-test="user-filter-label"]').text()).toBe('route-user@test.com')
   })
 
+  it('cancels aggregates and never launches the delayed initial chart after navigation', async () => {
+    const wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    const stats = getStats.mock.calls[0][1].signal
+    const models = getModelStats.mock.calls[0][1].signal
+    wrapper.unmount()
+    vi.advanceTimersByTime(120)
+    expect(stats.aborted).toBe(true)
+    expect(models.aborted).toBe(true)
+    expect(getSnapshotV2).not.toHaveBeenCalled()
+  })
+
   it('marks usage charts so they follow monitor log visibility', async () => {
     const wrapper = mountRouteFilteredUsageView()
     vi.advanceTimersByTime(120)
     await flushPromises()
 
-    expect(getModelStats).toHaveBeenCalledWith(expect.objectContaining({ usage_view: true }))
-    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ usage_view: true }))
+    expect(getModelStats).toHaveBeenCalledWith(expect.objectContaining({ usage_view: true }), { signal: expect.any(AbortSignal) })
+    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ usage_view: true }), { signal: expect.any(AbortSignal) })
     wrapper.unmount()
   })
 
@@ -384,7 +396,7 @@ describe('admin UsageView distribution metric toggles', () => {
       start_date: formatLocalDate(yesterday),
       end_date: formatLocalDate(now),
       granularity: 'hour'
-    }))
+    }), { signal: expect.any(AbortSignal) })
 
     const modelChart = wrapper.find('[data-test="model-chart"]')
     const groupChart = wrapper.find('[data-test="group-chart"]')

@@ -9,13 +9,20 @@ export const BILLING_MODE_TOKEN_PEAK = 'token_peak' as const
 export const BILLING_MODE_PER_REQUEST = 'per_request' as const
 export const BILLING_MODE_IMAGE = 'image' as const
 export const BILLING_MODE_VIDEO = 'video' as const
+export const BILLING_MODE_VIDEO_PER_REQUEST = 'video_per_request' as const
+
+// Canonical resolutions accepted by video billing, in display order.
+export const VIDEO_RESOLUTIONS = ['480p', '720p', '768p', '1080p', '2k', '4k'] as const
+
 export type BillingMode =
   | typeof BILLING_MODE_TOKEN
   | typeof BILLING_MODE_TOKEN_PEAK
   | typeof BILLING_MODE_PER_REQUEST
   | typeof BILLING_MODE_IMAGE
   | typeof BILLING_MODE_VIDEO
+  | typeof BILLING_MODE_VIDEO_PER_REQUEST
 
+export const isVideoMode = (mode: string | null | undefined) => mode === BILLING_MODE_VIDEO || mode === BILLING_MODE_VIDEO_PER_REQUEST
 export const isTokenMode = (mode: BillingMode) => mode === BILLING_MODE_TOKEN || mode === BILLING_MODE_TOKEN_PEAK
 
 /** Billing-model-source values (must match service.BillingModelSource* constants in Go). */

@@ -134,10 +134,11 @@ export interface OperationsRechargeRankingResponse {
 }
 
 export async function getOperationsDashboard(
-  params: OperationsDashboardParams
+  params: OperationsDashboardParams,
+  options?: { signal?: AbortSignal }
 ): Promise<OperationsDashboardResponse> {
   const { data } = await apiClient.get<OperationsDashboardResponse>('/admin/dashboard/operations', {
-    params
+    params, ...options
   })
   return data
 }
@@ -282,8 +283,8 @@ export interface ModelStatsResponse {
  * @param params - Query parameters for filtering
  * @returns Model usage statistics
  */
-export async function getModelStats(params?: ModelStatsParams): Promise<ModelStatsResponse> {
-  const { data } = await apiClient.get<ModelStatsResponse>('/admin/dashboard/models', { params })
+export async function getModelStats(params?: ModelStatsParams, options?: { signal?: AbortSignal }): Promise<ModelStatsResponse> {
+  const { data } = await apiClient.get<ModelStatsResponse>('/admin/dashboard/models', { params, ...options })
   return data
 }
 
@@ -378,9 +379,9 @@ export async function getUserBreakdown(params: UserBreakdownParams): Promise<Use
 /**
  * Get dashboard snapshot v2 (aggregated response for heavy admin pages).
  */
-export async function getSnapshotV2(params?: DashboardSnapshotV2Params): Promise<DashboardSnapshotV2Response> {
+export async function getSnapshotV2(params?: DashboardSnapshotV2Params, options?: { signal?: AbortSignal }): Promise<DashboardSnapshotV2Response> {
   const { data } = await apiClient.get<DashboardSnapshotV2Response>('/admin/dashboard/snapshot-v2', {
-    params
+    params, ...options
   })
   return data
 }
@@ -474,10 +475,10 @@ export interface BatchUsersUsageResponse {
  * @param userIds - Array of user IDs
  * @returns Usage stats map keyed by user ID
  */
-export async function getBatchUsersUsage(userIds: number[]): Promise<BatchUsersUsageResponse> {
+export async function getBatchUsersUsage(userIds: number[], options?: { signal?: AbortSignal }): Promise<BatchUsersUsageResponse> {
   const { data } = await apiClient.post<BatchUsersUsageResponse>('/admin/dashboard/users-usage', {
     user_ids: userIds
-  })
+  }, options)
   return data
 }
 

@@ -734,7 +734,8 @@ export default {
       billingModeToken: 'Per Token',
       billingModePerRequest: 'Per Request',
       billingModeImage: 'Per Image',
-      billingModeVideo: 'Per Video',
+      billingModeVideo: 'Video (per second)',
+      billingModeVideoPerRequest: 'Video (per request)',
       inputPrice: 'Input',
       outputPrice: 'Output',
       cacheWritePrice: 'Cache Write',
@@ -807,6 +808,7 @@ export default {
       perUnitSecond: '/ second',
       perRequest: 'Per request',
       perVideoSecond: 'Video (per second)',
+      perVideoRequest: 'Video (per request)',
       perImage: 'Per image'
     },
     nav: {

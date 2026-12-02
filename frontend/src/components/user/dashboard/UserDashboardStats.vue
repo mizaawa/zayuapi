@@ -29,6 +29,7 @@
             {{ t('dashboard.liveThroughput', { rpm: formatTokens(stats.rpm || 0), tpm: formatTokens(stats.tpm || 0) }) }}
           </p>
         </div>
+        <PageLoader v-if="loadingTotals" compact delayed :label="t('common.total') + ' · ' + t('common.loading')" />
       </header>
 
       <dl class="dash-kpis">
@@ -147,6 +148,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import PageLoader from '@/components/common/PageLoader.vue'
 import type { UserDashboardStats as UserStatsType } from '@/api/usage'
 import type { GroupPlatform, PlatformQuotaItem } from '@/types'
 import { platformAccentColor } from '@/utils/platformColors'
@@ -165,6 +167,7 @@ const props = defineProps<{
   stats: UserStatsType
   balance: number
   isSimple: boolean
+  loadingTotals?: boolean
   platformQuotas?: PlatformQuotaItem[] | null
 }>()
 const { t } = useI18n()

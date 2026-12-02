@@ -595,8 +595,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 		return s.billingService.CalculateWebSearchCost(result.WebSearchCalls, webSearchPricePerCallFromAPIKey(apiKey), webSearchMultiplier), nil
 	}
 	if isVideoUsageResult(result) {
+		apiKey = s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey)
 		if resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey); resolved == nil || resolved.Mode != BillingModeToken {
-			return s.calculateOpenAIVideoCost(ctx, billingModel, apiKey, result, videoMultiplier, account), nil
+			return s.calculateOpenAIVideoCost(ctx, billingModel, apiKey, result, videoMultiplier, resolved, account)
 		}
 	}
 	if result != nil && result.ImageCount > 0 {
@@ -718,12 +719,9 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 	apiKey *APIKey,
 	result *OpenAIForwardResult,
 	multiplier float64,
-	accounts ...*Account,
-) *CostBreakdown {
-	var account *Account
-	if len(accounts) > 0 {
-		account = accounts[0]
-	}
+	resolved *ResolvedPricing,
+	account *Account,
+) (*CostBreakdown, error) {
 	videoCount := result.VideoCount
 	if videoCount <= 0 {
 		videoCount = 1
@@ -747,37 +745,23 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 		return s.billingService.CalculateVideoCost(billingModel, resolution, videoCount, durationSeconds, config, multiplier)
 	}
 	groupConfig := videoPriceConfigFromAPIKey(apiKey)
-	if resolution != "" && apiKeyHasConfiguredVideoPrice(apiKey, resolution) {
-		return groupVideoCost(groupConfig)
+	// Legacy group resolution rates are per second. Never mix their units
+	// with an explicitly configured per-clip model card.
+	perClip := resolved != nil && resolved.Mode == BillingModeVideoPerRequest
+	if !perClip && resolution != "" && apiKeyHasConfiguredVideoPrice(apiKey, resolution) {
+		return groupVideoCost(groupConfig), nil
 	}
-	if refreshed := s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey); refreshed != apiKey {
-		apiKey = refreshed
-		groupConfig = videoPriceConfigFromAPIKey(apiKey)
-		if isCustomVideoBillingRequest(apiKey, account) {
-			// Auth snapshots can omit media pricing (and, in older snapshots,
-			// the persisted group platform). Re-evaluate the Custom boundary after
-			// hydration so an omitted resolution cannot fall back to Grok's 480p
-			// model default.
-			customVideo = true
-			durationSeconds = NormalizeCustomVideoDurationSeconds(result.VideoDurationSeconds)
-			resolution = normalizeCustomVideoBillingResolution(result.VideoResolution)
-		}
-		if resolution != "" && apiKeyHasConfiguredVideoPrice(apiKey, resolution) {
-			return groupVideoCost(groupConfig)
-		}
-	}
-	if resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey); resolved != nil &&
-		(resolved.Mode == BillingModeVideo || resolved.Mode == BillingModePerRequest || resolved.Mode == BillingModeImage) {
-		// video 模式的单价按秒，per_request/image 兼容模式的单价按成片条数。
+	if resolved != nil && resolved.Mode.IsRequestBased() {
+		// Only the original video mode multiplies by duration.
 		requestCount := videoCount
 		if resolved.Mode == BillingModeVideo {
 			if durationSeconds <= 0 || videoCount > maxBillableRequestCount/durationSeconds {
-				return &CostBreakdown{}
+				return &CostBreakdown{}, nil
 			}
 			requestCount *= durationSeconds
 		}
 		channelResolved := resolved
-		if customVideo && len(resolved.RequestTiers) > 0 {
+		if customVideo && !perClip && len(resolved.RequestTiers) > 0 {
 			// An empty Custom resolution must not fall through to
 			// GetRequestTierPriceByContext, whose legacy fallback can select the
 			// first resolution tier (often 480p). Keep a configured default
@@ -804,8 +788,8 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 			Resolver:       s.resolver,
 			Resolved:       channelResolved,
 		})
-		if err == nil {
-			return cost
+		if err == nil || perClip {
+			return cost, err
 		}
 		logger.LegacyPrintf("service.openai_gateway", "Calculate video channel cost failed: %v", err)
 	}
@@ -817,10 +801,10 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 			zap.String("resolution", resolution),
 			zap.Int("video_count", videoCount),
 		)
-		return &CostBreakdown{BillingMode: string(BillingModeVideo)}
+		return &CostBreakdown{BillingMode: string(BillingModeVideo)}, nil
 	}
 
-	return s.billingService.CalculateVideoCost(billingModel, resolution, videoCount, durationSeconds, groupConfig, multiplier)
+	return groupVideoCost(groupConfig), nil
 }
 
 var ErrCustomVideoPricingUnavailable = errors.New("custom video pricing is not configured")
@@ -844,20 +828,13 @@ func (s *OpenAIGatewayService) ValidateCustomVideoPricing(
 	if ctx != nil && ctx.Value(videoWorkbenchContextKey{}) == true && !s.workbenchVideoModelAllowed(ctx, apiKey.Group, model) {
 		return fmt.Errorf("%w for model %q", ErrCustomVideoPricingUnavailable, strings.TrimSpace(model))
 	}
-	if resolution != "" && apiKeyHasConfiguredVideoPrice(apiKey, resolution) {
+	resolved := s.resolveOpenAIChannelPricing(ctx, model, apiKey)
+	if (resolved == nil || resolved.Mode != BillingModeVideoPerRequest) && resolution != "" && apiKeyHasConfiguredVideoPrice(apiKey, resolution) {
 		return nil
 	}
-	if resolved := s.resolveOpenAIChannelPricing(ctx, model, apiKey); resolved != nil {
-		switch resolved.Mode {
-		case BillingModeVideo, BillingModePerRequest, BillingModeImage:
-			if resolved.DefaultPerRequestPrice > 0 || (resolved.channelPricing != nil && resolved.channelPricing.PerRequestPrice != nil) {
-				return nil
-			}
-			for _, tier := range resolved.RequestTiers {
-				if resolution != "" && strings.EqualFold(tier.TierLabel, resolution) && tier.PerRequestPrice != nil {
-					return nil
-				}
-			}
+	if resolved != nil && resolved.Mode.IsRequestBased() {
+		if _, matched := requestTierPriceByLabel(resolved.RequestTiers, resolution); matched || resolved.hasDefaultPerRequestPrice() {
+			return nil
 		}
 	}
 	if resolution == "" {

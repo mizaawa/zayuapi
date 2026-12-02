@@ -35,6 +35,8 @@ export default {
     noData: 'No data',
     expand: 'Expand',
     collapse: 'Collapse',
+    collapseWorkbenchMenu: 'Collapse workbench menu',
+    expandWorkbenchMenu: 'Expand workbench menu',
     success: 'Success',
     error: 'Error',
     critical: 'Critical',

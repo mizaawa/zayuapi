@@ -886,7 +886,8 @@ const hasPendingListSync = ref(false)
 const todayStatsByAccountId = ref<Record<string, WindowStats>>({})
 const todayStatsLoading = ref(false)
 const todayStatsError = ref<string | null>(null)
-const todayStatsReqSeq = ref(0)
+let todayStatsController: AbortController | null = null
+let disposed = false
 const pendingTodayStatsRefresh = ref(false)
 const usageManualRefreshToken = ref(0)
 
@@ -899,6 +900,9 @@ const buildDefaultTodayStats = (): WindowStats => ({
 })
 
 const refreshTodayStatsBatch = async () => {
+  if (disposed) return
+  todayStatsController?.abort()
+  todayStatsController = null
   // Why this checks both columns:
   // - today_stats column shows dedicated today's metrics.
   // - usage column also embeds today's stats for Key/Bedrock rows.
@@ -910,7 +914,6 @@ const refreshTodayStatsBatch = async () => {
   }
 
   const accountIDs = accounts.value.map(account => account.id)
-  const reqSeq = ++todayStatsReqSeq.value
   if (accountIDs.length === 0) {
     todayStatsByAccountId.value = {}
     todayStatsError.value = null
@@ -918,12 +921,14 @@ const refreshTodayStatsBatch = async () => {
     return
   }
 
+  const controller = new AbortController()
+  todayStatsController = controller
   todayStatsLoading.value = true
   todayStatsError.value = null
 
   try {
-    const result = await adminAPI.accounts.getBatchTodayStats(accountIDs)
-    if (reqSeq !== todayStatsReqSeq.value) return
+    const result = await adminAPI.accounts.getBatchTodayStats(accountIDs, { signal: controller.signal })
+    if (controller.signal.aborted) return
     const serverStats = result.stats ?? {}
     const nextStats: Record<string, WindowStats> = {}
     for (const accountID of accountIDs) {
@@ -932,11 +937,12 @@ const refreshTodayStatsBatch = async () => {
     }
     todayStatsByAccountId.value = nextStats
   } catch (error) {
-    if (reqSeq !== todayStatsReqSeq.value) return
+    if (controller.signal.aborted) return
     todayStatsError.value = 'Failed'
     console.error('Failed to load account today stats:', error)
   } finally {
-    if (reqSeq === todayStatsReqSeq.value) {
+    if (todayStatsController === controller) {
+      todayStatsController = null
       todayStatsLoading.value = false
     }
   }
@@ -2608,9 +2614,11 @@ onMounted(async () => {
   loadUpstreamBillingProbeGlobalState()
   try {
     const [p, g] = await Promise.all([adminAPI.proxies.getAll(), adminAPI.groups.getAll()])
+    if (disposed) return
     proxies.value = p
     groups.value = g
   } catch (error) {
+    if (disposed) return
     console.error('Failed to load proxies/groups:', error)
   }
   window.addEventListener('scroll', handleScroll, true)
@@ -2626,6 +2634,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  disposed = true
+  todayStatsController?.abort()
   window.removeEventListener('scroll', handleScroll, true)
   window.removeEventListener('resize', handleViewportResize)
   document.removeEventListener('click', handleClickOutside)

@@ -163,9 +163,9 @@ export async function getStats(params: {
   end_date?: string
   timezone?: string
   nocache?: number
-}): Promise<AdminUsageStatsResponse> {
+}, options?: { signal?: AbortSignal }): Promise<AdminUsageStatsResponse> {
   const { data } = await apiClient.get<AdminUsageStatsResponse>('/admin/usage/stats', {
-    params
+    params, ...options
   })
   return data
 }
@@ -249,8 +249,8 @@ export async function updateRetentionSettings(payload: UsageCleanupScheduleSetti
   return data
 }
 
-export async function getDatabaseStorageStats(): Promise<DatabaseStorageStats> {
-  const { data } = await apiClient.get<DatabaseStorageStats>('/admin/usage/database-storage-stats')
+export async function getDatabaseStorageStats(options?: { signal?: AbortSignal }): Promise<DatabaseStorageStats> {
+  const { data } = await apiClient.get<DatabaseStorageStats>('/admin/usage/database-storage-stats', options)
   return data
 }
 

@@ -319,6 +319,7 @@ dd {
   overflow-wrap: anywhere;
 }
 .task-meta {
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -400,6 +401,9 @@ button:disabled {
   .task-preview {
     width: 88px;
     height: 100px;
+  }
+  .task-preview img {
+    object-fit: contain;
   }
   dl {
     grid-template-columns: minmax(0, 1fr);

@@ -368,9 +368,9 @@ export interface PlatformQuotasResponse {
 /**
  * Get user's platform quotas
  */
-export async function getPlatformQuotas(id: number): Promise<PlatformQuotasResponse> {
+export async function getPlatformQuotas(id: number, options?: { signal?: AbortSignal }): Promise<PlatformQuotasResponse> {
   const { data } = await apiClient.get<PlatformQuotasResponse>(
-    `/admin/users/${id}/platform-quotas`
+    `/admin/users/${id}/platform-quotas`, options
   )
   return data
 }

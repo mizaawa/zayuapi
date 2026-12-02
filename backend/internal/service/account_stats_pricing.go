@@ -169,6 +169,8 @@ func accountStatsUnitsForMode(mode BillingMode, units accountStatsRequestUnits) 
 			count = units.requestCount
 		}
 		return count, units.videoResolution
+	case BillingModeVideoPerRequest:
+		return units.videoCount, units.videoResolution
 	case BillingModePerRequest:
 		if units.videoCount > 0 {
 			return units.videoCount, units.videoResolution
@@ -479,25 +481,11 @@ func calculateStatsCostWithUnits(pricing *ChannelModelPricing, tokens UsageToken
 	if pricing == nil || !validUsageTokens(tokens) {
 		return nil
 	}
-	switch pricing.BillingMode {
-	case BillingModeVideo:
-		requestCount := units.videoSeconds
-		if requestCount <= 0 {
-			requestCount = units.videoCount
-		}
-		if requestCount <= 0 {
-			requestCount = units.requestCount
-		}
-		return calculateTieredPerRequestStatsCost(pricing, units.videoResolution, requestCount)
-	case BillingModePerRequest, BillingModeImage:
-		if pricing.BillingMode == BillingModePerRequest && units.videoCount > 0 {
-			return calculateTieredPerRequestStatsCost(pricing, units.videoResolution, units.videoCount)
-		}
-		// Image rules may price only 1K/2K/4K tiers; pick the generated size.
-		return calculateTieredPerRequestStatsCost(pricing, units.imageSize, units.requestCount)
-	default:
-		return calculateTokenStatsCost(pricing, tokens)
+	if pricing.BillingMode.IsRequestBased() {
+		count, label := accountStatsUnitsForMode(pricing.BillingMode, units)
+		return calculateTieredPerRequestStatsCost(pricing, label, count)
 	}
+	return calculateTokenStatsCost(pricing, tokens)
 }
 
 func calculateTieredPerRequestStatsCost(pricing *ChannelModelPricing, tierLabel string, requestCount int) *float64 {

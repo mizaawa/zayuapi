@@ -1094,10 +1094,9 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 
 	var breakdown *CostBreakdown
 	var err error
-	switch resolved.Mode {
-	case BillingModePerRequest, BillingModeImage, BillingModeVideo:
+	if resolved.Mode.IsRequestBased() {
 		breakdown, err = s.calculatePerRequestCost(resolved, input)
-	default: // BillingModeToken
+	} else {
 		breakdown, err = s.calculateTokenCost(resolved, input)
 	}
 	if err == nil && breakdown != nil {
@@ -1305,7 +1304,10 @@ func (s *BillingService) calculatePerRequestCost(resolved *ResolvedPricing, inpu
 	// 层级里显式填的 0 也算命中（免费层），只有"没命中任何价"才继续往下找；
 	// 一个价都没有时按无价报错，不能静默记 $0。
 	unitPrice, priced := requestTierPriceByLabel(resolved.RequestTiers, input.SizeTier)
-	if !priced {
+	// Video-per-request tiers are resolutions, never token ranges. A miss may
+	// use the configured default, not another resolution's price.
+	allowOtherTiers := resolved.Mode != BillingModeVideoPerRequest
+	if !priced && allowOtherTiers {
 		totalContext, ok := sumNonNegativeInts(
 			input.Tokens.InputTokens,
 			input.Tokens.CacheCreationTokens,
@@ -1319,7 +1321,7 @@ func (s *BillingService) calculatePerRequestCost(resolved *ResolvedPricing, inpu
 	if !priced && resolved.hasDefaultPerRequestPrice() {
 		unitPrice, priced = resolved.DefaultPerRequestPrice, true
 	}
-	if !priced {
+	if !priced && allowOtherTiers {
 		unitPrice, priced = highestRequestTierPrice(resolved.RequestTiers)
 	}
 	if !priced {

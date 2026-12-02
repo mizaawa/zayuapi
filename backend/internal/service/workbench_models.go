@@ -131,7 +131,7 @@ func (s *GatewayService) GetWorkbenchPricedModels(ctx context.Context, group *Gr
 	}
 	candidates := map[string]struct{}{}
 	for _, entry := range pricing {
-		if entry.Platform != platform || string(entry.BillingMode) != kind {
+		if entry.Platform != platform || !workbenchPricingMatchesKind(entry.BillingMode, kind) {
 			continue
 		}
 		for _, model := range entry.Models {
@@ -153,7 +153,7 @@ func (s *GatewayService) GetWorkbenchPricedModels(ctx context.Context, group *Gr
 		if kind == "video" && !workbenchVideoSourcesAllowModel(group, channel, accounts, model) {
 			continue
 		}
-		if override := group.GetModelPricing(model); override != nil && string(override.BillingMode) != kind {
+		if override := group.GetModelPricing(model); override != nil && !workbenchPricingMatchesKind(override.BillingMode, kind) {
 			continue
 		}
 		routingModel := model
@@ -206,12 +206,19 @@ func GroupHasWorkbenchModelPricing(group *Group, platform, kind string) bool {
 	return hasWorkbenchModelPricing(group.ModelPricing, platform, kind)
 }
 
+func workbenchPricingMatchesKind(mode BillingMode, kind string) bool {
+	if kind == "video" {
+		return mode.IsVideo()
+	}
+	return string(mode) == kind
+}
+
 func hasWorkbenchModelPricing(pricing []ChannelModelPricing, platform, kind string) bool {
 	if platform == PlatformComposite {
 		platform = PlatformCustom
 	}
 	for _, entry := range pricing {
-		if entry.Platform == platform && string(entry.BillingMode) == kind {
+		if entry.Platform == platform && workbenchPricingMatchesKind(entry.BillingMode, kind) {
 			for _, model := range entry.Models {
 				if strings.TrimSpace(model) != "" {
 					return true
@@ -227,7 +234,7 @@ func GroupAllowsWorkbenchVideoModel(group *Group, model string) bool {
 		return true
 	}
 	pricing := group.GetModelPricing(model)
-	return pricing != nil && pricing.BillingMode == BillingModeVideo
+	return pricing != nil && pricing.BillingMode.IsVideo()
 }
 
 // Both catalogues and task admission use the same model ownership rules.
@@ -252,7 +259,7 @@ func workbenchVideoSourcesAllowModel(group *Group, channel *Channel, accounts []
 	}
 	if channel != nil && hasWorkbenchModelPricing(channel.ModelPricing, group.Platform, "video") {
 		pricing := matchPlatformModelPricing(channel.ModelPricing, group.Platform, model)
-		if pricing == nil || pricing.BillingMode != BillingModeVideo {
+		if pricing == nil || !pricing.BillingMode.IsVideo() {
 			return false
 		}
 	}

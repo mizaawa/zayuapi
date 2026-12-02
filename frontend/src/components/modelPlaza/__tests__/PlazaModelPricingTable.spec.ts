@@ -298,6 +298,16 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.find('.pz-unit').exists()).toBe(false)
   })
 
+  it('displays per-clip video rates per request, using the video multiplier', () => {
+    const m = tokenModel({ official_pricing: null })
+    m.pricing = { ...m.pricing!, billing_mode: 'video_per_request', per_request_price: 3 }
+    const row = mountTable([m], 2, null, { videoRateIndependent: true, videoRateMultiplier: 0.5 }).get('tbody tr')
+    expect(row.text()).toContain('modelPlaza.table.perVideoRequest')
+    expect(row.text()).toContain('$1.50')
+    expect(row.text()).toContain('modelPlaza.table.perUnitRequest')
+    expect(row.text()).not.toContain('modelPlaza.table.perUnitSecond')
+  })
+
   it('preserves resolution tiers and per-second units for video prices', () => {
     const model = tokenModel({ name: 'vendor-video', platform: 'custom', official_pricing: null })
     model.pricing = {

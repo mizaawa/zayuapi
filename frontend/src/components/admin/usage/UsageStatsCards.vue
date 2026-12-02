@@ -1,7 +1,14 @@
 <template>
-  <section class="usage-summary" data-testid="usage-summary">
+  <section v-if="!stats" class="card flex min-h-32 items-center justify-center" data-testid="usage-summary" :aria-busy="loading">
+    <PageLoader v-if="loading" compact delayed />
+    <span v-else class="text-sm text-gray-500">{{ t('common.noData') }}</span>
+  </section>
+  <section v-else class="usage-summary" data-testid="usage-summary" :aria-busy="loading">
     <div class="usage-summary-item is-requests">
-      <span class="usage-summary-icon" aria-hidden="true"><Icon name="document" size="md" /></span>
+      <span class="usage-summary-icon">
+        <LoadingSpinner v-if="loading" size="sm" />
+        <Icon v-else name="document" size="md" aria-hidden="true" />
+      </span>
       <div class="usage-summary-body">
         <p class="usage-summary-label">{{ t('usage.totalRequests') }}</p>
         <p class="usage-summary-value">{{ formatCount(stats?.total_requests) }}</p>
@@ -69,9 +76,12 @@ import { useI18n } from 'vue-i18n'
 import type { AdminUsageStatsResponse } from '@/api/admin/usage'
 import type { UsageStatsResponse } from '@/types'
 import Icon from '@/components/icons/Icon.vue'
+import PageLoader from '@/components/common/PageLoader.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 
 const props = withDefaults(defineProps<{
   stats: (AdminUsageStatsResponse | UsageStatsResponse) | null
+  loading?: boolean
   showAccountCost?: boolean
   strikeStandardCost?: boolean
   cumulative?: boolean

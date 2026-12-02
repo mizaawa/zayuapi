@@ -1,10 +1,6 @@
 <template>
   <AppLayout>
-    <section
-      class="image-workbench"
-      :style="{ '--workbench-sidebar-width': appStore.sidebarCollapsed ? '84px' : '256px' }"
-      @paste="onPaste"
-    >
+    <section class="image-workbench" @paste="onPaste">
       <header class="workbench-heading">
         <div class="heading-title">
           <Icon name="sparkles" size="lg" />
@@ -327,7 +323,8 @@
         </div>
         <Pagination
           v-if="visibleTasks.length"
-          v-model:page="taskPage"
+          :page="taskPage"
+          @update:page="changeTaskPage"
           :total="visibleTasks.length"
           :page-size="TASKS_PER_PAGE"
           :show-page-size-selector="false"
@@ -335,28 +332,13 @@
         />
       </div>
 
-      <nav class="workbench-tabs" role="tablist" :aria-label="t('imageWorkbench.title')">
-        <button
-          v-for="item in tabs"
-          :id="`${item.id}-tab`"
-          :key="item.id"
-          type="button"
-          role="tab"
-          :aria-selected="tab === item.id"
-          :aria-controls="`${item.id}-panel`"
-          :tabindex="tab === item.id ? 0 : -1"
-          :class="{ active: tab === item.id }"
-          @click="selectTab(item.id)"
-          @keydown="onTabKeydown($event, item.id)"
-        >
-          <Icon :name="item.icon" size="sm" />{{ t(`imageWorkbench.${item.id}`)
-          }}<span v-if="item.id === 'tasks' && unfinishedCount" class="tab-count">{{
-            unfinishedCount
-          }}</span>
-        </button>
-        <a v-if="tutorialURL" id="guide-tab" :href="tutorialURL" target="_blank" rel="noopener noreferrer"><Icon name="book" size="sm" />{{ t('imageWorkbench.guide') }}</a>
-        <a v-if="documentationURL" id="documentation-tab" :href="documentationURL" target="_blank" rel="noopener noreferrer"><Icon name="link" size="sm" />{{ t('imageWorkbench.documentation') }}</a>
-      </nav>
+      <WorkbenchDock
+        v-model="tab"
+        kind="image"
+        :unfinished-count="unfinishedCount"
+        :tutorial-url="tutorialURL"
+        :documentation-url="documentationURL"
+      />
     </section>
     <BaseDialog
       :show="!!deleteTarget"
@@ -381,13 +363,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Select from '@/components/common/Select.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
+import WorkbenchDock from '@/components/user/WorkbenchDock.vue'
+import { TASKS_PER_PAGE, useWorkbenchTaskPages } from '@/composables/useWorkbenchTaskPages'
 import ImageWorkbenchTaskRow from '@/components/user/ImageWorkbenchTaskRow.vue'
 import { keysAPI } from '@/api/keys'
 import { safeWorkbenchLink } from '@/api/videoWorkbench'
@@ -426,10 +410,6 @@ const { t } = useI18n()
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const tab = ref<Tab>('workbench')
-const tabs = [
-  { id: 'workbench', icon: 'sparkles' },
-  { id: 'tasks', icon: 'clipboard' }
-] as const
 const qualities: Quality[] = ['auto', 'low', 'medium', 'high']
 const ratios = ['1:1', '4:3', '3:4', '16:9', '9:16']
 const quantities = [1, 3, 5, 10, 20]
@@ -476,9 +456,6 @@ const tutorialURL = ref('')
 const documentationURL = ref('')
 const submitting = ref(false)
 const taskFilter = ref<(typeof statuses)[number]>('all')
-const TASKS_PER_PAGE = 20
-const taskPage = ref(1)
-const taskList = ref<HTMLElement | null>(null)
 const now = ref(Math.floor(Date.now() / 1000))
 const downloading = reactive(new Set<string>())
 const deleteTarget = ref<ImageTask | null>(null)
@@ -509,11 +486,7 @@ const visibleTasks = computed(() =>
       (taskFilter.value === 'all' || task.status === taskFilter.value)
   )
 )
-const taskPageCount = computed(() => Math.max(1, Math.ceil(visibleTasks.value.length / TASKS_PER_PAGE)))
-const pagedTasks = computed(() => visibleTasks.value.slice((taskPage.value - 1) * TASKS_PER_PAGE, taskPage.value * TASKS_PER_PAGE))
-watch(taskFilter, () => { taskPage.value = 1 })
-watch(taskPageCount, (pages) => { taskPage.value = Math.min(taskPage.value, pages) })
-watch(taskPage, () => { if (taskList.value) taskList.value.scrollTop = 0 }, { flush: 'post' })
+const { taskList, taskPage, pagedTasks, changeTaskPage } = useWorkbenchTaskPages(visibleTasks, taskFilter)
 const outputSize = computed(() => {
   try {
     return calculateImageSize(
@@ -668,10 +641,6 @@ function refreshManually() {
   manualRefreshing.value = true
   refreshAnimationTimer = setTimeout(() => { manualRefreshing.value = false }, 1000)
   void refreshTasks()
-}
-
-function selectTab(next: Tab): void {
-  tab.value = next
 }
 
 async function addReferences(files: File[]) {
@@ -836,18 +805,6 @@ async function deleteTask() {
   } finally {
     deleting.value = false
   }
-}
-function onTabKeydown(event: KeyboardEvent, current: Tab) {
-  const index = tabs.findIndex((item) => item.id === current)
-  let target = index
-  if (event.key === 'ArrowRight') target = (index + 1) % tabs.length
-  else if (event.key === 'ArrowLeft') target = (index + tabs.length - 1) % tabs.length
-  else if (event.key === 'Home') target = 0
-  else if (event.key === 'End') target = tabs.length - 1
-  else return
-  event.preventDefault()
-  selectTab(tabs[target]!.id)
-  void nextTick(() => document.getElementById(`${tab.value}-tab`)?.focus())
 }
 onMounted(() => {
   void loadKeys()
@@ -1215,58 +1172,8 @@ fieldset {
   white-space: nowrap;
   text-decoration: underline;
 }
-.workbench-tabs {
-  position: fixed;
-  right: 16px;
-  bottom: calc(20px + env(safe-area-inset-bottom));
-  left: 16px;
-  z-index: 20;
-  display: flex;
-  width: max-content;
-  max-width: calc(100% - 32px);
-  gap: 6px;
-  padding: 6px;
-  margin: 0 auto;
-  background: var(--md-sys-color-surface);
-  box-shadow: 0 8px 28px rgb(63 52 32 / 0.14);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 45%, transparent);
-  border-radius: 1.5rem;
-}
-.workbench-tabs button,
-.workbench-tabs a {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 43px;
-  min-width: 112px;
-  padding: 0 18px;
-  border-radius: 1.125rem;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: 13px;
-}
-.workbench-tabs button.active {
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface);
-  font-weight: 600;
-}
-.tab-count {
-  background: var(--md-sys-color-primary);
-  border-radius: 999px;
-  color: var(--md-sys-color-on-primary);
-  min-width: 17px;
-  font-size: 10px;
-  padding: 1px 4px;
-}
-.tasks-panel {
-  padding-bottom: 40px;
-}
 .task-list {
-  max-height: max(240px, calc(100dvh - 480px));
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-  padding-right: 8px;
+  scroll-margin-top: 6rem; /* clear the sticky app header when paging */
 }
 .task-pagination {
   margin-top: 16px;
@@ -1358,12 +1265,6 @@ fieldset {
     gap: 56px;
   }
 }
-@media (min-width: 1024px) {
-  .workbench-tabs {
-    left: calc(var(--workbench-sidebar-width) + 16px);
-    max-width: calc(100% - var(--workbench-sidebar-width) - 32px);
-  }
-}
 @media (max-width: 1100px) {
   .workbench-form {
     gap: 24px;
@@ -1414,26 +1315,8 @@ fieldset {
   .parameters-column {
     gap: 24px;
   }
-  .workbench-tabs {
-    gap: 3px;
-    padding: 5px;
-  }
-  .workbench-tabs button,
-.workbench-tabs a {
-    min-width: 0;
-    min-height: 42px;
-    padding: 5px 9px;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 11px;
-  }
   .reference-strip {
     min-height: 100px;
-  }
-  .tab-count {
-    position: absolute;
-    top: 2px;
-    right: 2px;
   }
   .reference-add,
   .reference-image {

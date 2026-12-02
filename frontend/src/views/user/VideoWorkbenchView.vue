@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <section class="video-workbench" :style="{ '--sidebar-width': appStore.sidebarCollapsed ? '84px' : '256px' }" @paste="onPaste">
+    <section class="video-workbench" @paste="onPaste">
       <header class="workbench-heading">
         <div class="heading-title"><Icon name="play" size="lg" /><h2>{{ t('videoWorkbench.title') }}</h2></div>
         <span class="activity"><span :class="{ busy: activeCount > 0 }"></span>{{ t('videoWorkbench.activeCount', { count: activeCount, max: settings.max_concurrent }) }}</span>
@@ -102,17 +102,18 @@
           <div class="status-filter" :aria-label="t('videoWorkbench.tasks')"><button v-for="status in statuses" :key="status" type="button" :class="{ active: filter === status }" :aria-pressed="filter === status" @click="filter = status">{{ t(`videoWorkbench.${status}`) }}<span>{{ statusCount(status) }}</span></button></div>
           <button type="button" class="icon-button" :title="t('videoWorkbench.refresh')" :aria-label="t('videoWorkbench.refresh')" :disabled="loadingTasks || manualRefreshing" @click="refreshManually"><Icon name="refresh" size="sm" :class="{ 'animate-spin': loadingTasks || manualRefreshing }" /></button>
         </div>
-        <div v-if="!visibleTasks.length" class="empty-tasks"><Icon name="play" size="xl" /><h3>{{ t(tasks.length ? 'videoWorkbench.emptyFiltered' : 'videoWorkbench.emptyTasks') }}</h3></div>
+        <div v-if="loadingTasks && !loaded" class="empty-tasks"><PageLoader compact delayed /></div>
+        <div v-else-if="!visibleTasks.length" class="empty-tasks"><Icon name="play" size="xl" /><h3>{{ t(tasks.length ? 'videoWorkbench.emptyFiltered' : 'videoWorkbench.emptyTasks') }}</h3></div>
         <div v-else ref="taskList" class="task-list"><VideoWorkbenchTaskRow v-for="task in pagedTasks" :key="task.id" :task="task" :now="now" :key-name="keys.find(key => key.id === task.workbench.api_key_id)?.name" :downloading="downloading.has(task.id)" @download="download(task)" @delete="deleteTarget = task" /></div>
-        <Pagination v-if="visibleTasks.length" v-model:page="taskPage" :total="visibleTasks.length" :page-size="TASKS_PER_PAGE" :show-page-size-selector="false" class="task-pagination" />
+        <Pagination v-if="visibleTasks.length" :page="taskPage" @update:page="changeTaskPage" :total="visibleTasks.length" :page-size="TASKS_PER_PAGE" :show-page-size-selector="false" class="task-pagination" />
       </div>
-      <nav class="workbench-tabs" :aria-label="t('videoWorkbench.title')">
-        <div class="view-tabs" role="tablist">
-          <button v-for="item in tabs" :id="`video-${item.id}-tab`" :key="item.id" type="button" role="tab" :aria-selected="tab === item.id" :aria-controls="`video-${item.id}-panel`" :tabindex="tab === item.id ? 0 : -1" :class="{ active: tab === item.id }" @click="tab = item.id" @keydown="onTabKeydown"><Icon :name="item.icon" size="sm" />{{ t(`videoWorkbench.${item.id}`) }}<span v-if="item.id === 'tasks' && unfinishedCount" class="tab-count">{{ unfinishedCount }}</span></button>
-        </div>
-        <a v-if="tutorialURL" :href="tutorialURL" target="_blank" rel="noopener noreferrer"><Icon name="book" size="sm" />{{ t('videoWorkbench.guide') }}</a>
-        <a v-if="documentationURL" :href="documentationURL" target="_blank" rel="noopener noreferrer"><Icon name="link" size="sm" />{{ t('videoWorkbench.documentation') }}</a>
-      </nav>
+      <WorkbenchDock
+        v-model="tab"
+        kind="video"
+        :unfinished-count="unfinishedCount"
+        :tutorial-url="tutorialURL"
+        :documentation-url="documentationURL"
+      />
     </section>
     <BaseDialog :show="!!deleteTarget" :title="t('videoWorkbench.deleteTitle')" width="narrow" @close="!deleting && (deleteTarget = null)">
       <p>{{ t('videoWorkbench.deleteMessage') }}</p>
@@ -122,7 +123,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue'
+import { VIDEO_RESOLUTIONS } from '@/constants/channel'
+import { computed, onMounted, onUnmounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -130,6 +132,9 @@ import MarkdownContent from '@/components/common/MarkdownContent.vue'
 import Select from '@/components/common/Select.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Pagination from '@/components/common/Pagination.vue'
+import PageLoader from '@/components/common/PageLoader.vue'
+import WorkbenchDock from '@/components/user/WorkbenchDock.vue'
+import { TASKS_PER_PAGE, useWorkbenchTaskPages } from '@/composables/useWorkbenchTaskPages'
 import VideoWorkbenchTaskRow from '@/components/user/VideoWorkbenchTaskRow.vue'
 import { keysAPI } from '@/api/keys'
 import { saveBlob } from '@/api/batchImage'
@@ -143,7 +148,6 @@ interface Reference { id: string; name: string; file?: File; url: string; remote
 const { t } = useI18n()
 const authStore = useAuthStore(), appStore = useAppStore()
 const tab = ref<'workbench' | 'tasks'>('workbench')
-const tabs = [{ id: 'workbench', icon: 'sparkles' }, { id: 'tasks', icon: 'clipboard' }] as const
 const statuses = ['all', 'queued', 'processing', 'completed', 'failed'] as const
 const ratios = ['1:1', '4:3', '3:4', '16:9', '9:16']
 const mediaKinds = [
@@ -151,7 +155,7 @@ const mediaKinds = [
   { id: 'videos', addLabel: 'addVideos', accept: 'video/mp4,video/webm,video/quicktime' },
   { id: 'audios', addLabel: 'addAudios', accept: 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,audio/x-m4a,audio/webm,audio/flac,audio/x-flac' }
 ] as const
-const resolutionOptions = computed(() => ['auto', '480p', '720p', '768p', '1080p', '2k', '4k'].map(value => ({ value, label: value === 'auto' ? t('videoWorkbench.auto') : value })))
+const resolutionOptions = computed(() => ['auto', ...VIDEO_RESOLUTIONS].map(value => ({ value, label: value === 'auto' ? t('videoWorkbench.auto') : value })))
 const initialForm = { prompt: '', model: '', ratio: '1:1', width: 1, height: 1, resolution: 'auto', duration: 5 as number | 'custom', customDuration: '' as number | '' }
 const form = reactive({ ...initialForm })
 const modelLimits = computed(() => miniMaxVideoModelLimits(form.model))
@@ -175,9 +179,6 @@ const recentTaskError = computed(() => {
 const deleteTarget = ref<VideoTask | null>(null)
 const downloading = reactive(new Set<string>())
 const filter = ref<(typeof statuses)[number]>('all')
-const TASKS_PER_PAGE = 20
-const taskPage = ref(1)
-const taskList = ref<HTMLElement | null>(null)
 const now = ref(Math.floor(Date.now() / 1000))
 const settings = reactive<VideoWorkbenchSettings>({ enabled: false, max_concurrent: 3, max_reference_images: 6, max_reference_videos: 6, max_reference_audios: 6, retention_minutes: 30, tutorial_url: '', documentation_url: '', announcement: '' })
 const tutorialURL = computed(() => safeWorkbenchLink(settings.tutorial_url))
@@ -192,11 +193,7 @@ const modelOptions = computed(() => models.value.map(model => ({ value: model.id
 const activeCount = computed(() => statusCount('processing'))
 const unfinishedCount = computed(() => statusCount('processing') + statusCount('queued'))
 const visibleTasks = computed(() => tasks.value.filter(task => task.expires_at > now.value && (filter.value === 'all' || task.status === filter.value)))
-const taskPageCount = computed(() => Math.max(1, Math.ceil(visibleTasks.value.length / TASKS_PER_PAGE)))
-const pagedTasks = computed(() => visibleTasks.value.slice((taskPage.value - 1) * TASKS_PER_PAGE, taskPage.value * TASKS_PER_PAGE))
-watch(filter, () => { taskPage.value = 1 })
-watch(taskPageCount, (pages) => { taskPage.value = Math.min(taskPage.value, pages) })
-watch(taskPage, () => { if (taskList.value) taskList.value.scrollTop = 0 }, { flush: 'post' })
+const { taskList, taskPage, pagedTasks, changeTaskPage } = useWorkbenchTaskPages(visibleTasks, filter)
 const seconds = computed(() => form.duration === 'custom' ? Number(form.customDuration) : form.duration)
 const validDuration = computed(() => Number.isSafeInteger(seconds.value) && seconds.value >= (modelLimits.value?.minDuration ?? 1) && seconds.value <= (modelLimits.value?.maxDuration ?? 86400) && (!modelLimits.value?.fixedDurations || modelLimits.value.durations.includes(seconds.value)))
 const validRatio = computed(() => form.ratio !== 'custom' || [form.width, form.height].every(n => Number.isSafeInteger(n) && n >= 1 && n <= 10000))
@@ -345,11 +342,6 @@ async function deleteTask() {
   catch { appStore.showError(t('videoWorkbench.deleteError')) }
   finally { deleting.value = false }
 }
-async function onTabKeydown(event: KeyboardEvent) {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault(); tab.value = event.key === 'Home' ? 'workbench' : event.key === 'End' ? 'tasks' : tab.value === 'workbench' ? 'tasks' : 'workbench'
-  await nextTick(); document.getElementById(`video-${tab.value}-tab`)?.focus()
-}
 onMounted(() => { void loadKeys(); void refreshTasks(); clockTimer = setInterval(() => { now.value = Math.floor(Date.now() / 1000) }, 1000) })
 onUnmounted(() => { disposed = true; lifecycle.abort(); modelAbort?.abort(); clearTimeout(pollTimer); clearInterval(clockTimer); clearTimeout(refreshAnimationTimer); references.images.forEach(ref => { if (ref.url) URL.revokeObjectURL(ref.url) }) })
 </script>
@@ -397,9 +389,6 @@ h2 { font-size: 21px; font-weight: 600; } .activity { gap: 8px; font-size: 12px;
 .create-task > svg:first-child { margin-left: auto; } .create-task > svg:last-child { margin-left: auto; } .create-task:disabled { opacity: .5; cursor: not-allowed; }
 .validation-error { margin-top: 8px; font-size: 12px; color: var(--md-sys-color-error, #b3261e); }
 .inline-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; font-size: 12px; color: var(--md-sys-color-on-surface-variant); } .inline-state a,.inline-state button { display: inline-flex; align-items: center; gap: 4px; text-decoration: underline; }
-.workbench-tabs { position: fixed; bottom: calc(20px + env(safe-area-inset-bottom)); left: 16px; right: 16px; display: flex; justify-content: center; width: max-content; max-width: calc(100% - 32px); margin: 0 auto; gap: 6px; padding: 6px; z-index: 20; border-radius: 24px; background: var(--md-sys-color-surface); border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 45%, transparent); box-shadow: 0 8px 28px rgb(63 52 32 / .14); }
-.view-tabs { display: flex; gap: 5px; min-width: 0; } .workbench-tabs button,.workbench-tabs a { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 43px; padding: 0 18px; min-width: 0; border-radius: 18px; font-size: 13px; color: var(--md-sys-color-on-surface-variant); white-space: nowrap; }
-.workbench-tabs button.active { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); font-weight: 600; } .tab-count { min-width: 16px; padding: 1px 4px; border-radius: 20px; font-size: 10px; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
 .task-notice { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; background: var(--md-sys-color-surface-container); border-radius: 1rem; font-size: 12px; line-height: 1.8; color: var(--md-sys-color-on-surface-variant); }
 .task-notice svg { flex-shrink: 0; margin-top: 2px; }
 .task-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 22px 0 12px; border-bottom: 1px solid var(--md-sys-color-outline); }
@@ -407,12 +396,10 @@ h2 { font-size: 21px; font-weight: 600; } .activity { gap: 8px; font-size: 12px;
 .status-filter button.active { color: var(--md-sys-color-on-surface); font-weight: 600; } .status-filter button > span { font-size: 10px; padding: 1px 6px; border-radius: 20px; background: var(--md-sys-color-surface-container); font-variant-numeric: tabular-nums; }
 .icon-button { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 8px; } .icon-button:hover { background: var(--md-sys-color-surface-container); }
 .empty-tasks { min-height: 350px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: var(--md-sys-color-on-surface-variant); } .empty-tasks h3 { font-size: 14px; font-weight: 400; }
-.tasks-panel { padding-bottom: 40px; }
-.task-list { max-height: max(240px, calc(100dvh - 480px)); overflow-y: auto; scrollbar-gutter: stable; padding-right: 8px; }
+.task-list { scroll-margin-top: 6rem; /* clear the sticky app header when paging */ }
 .task-pagination { margin-top: 16px; border-radius: 1rem; }
 @media (min-width: 1600px) { .workbench-form { gap: 56px; } }
-@media (min-width: 1024px) { .workbench-tabs { left: calc(var(--sidebar-width) + 16px); max-width: calc(100% - var(--sidebar-width) - 32px); } }
 @media (max-width: 1100px) { .workbench-form { gap: 24px; } .key-model-fields { grid-template-columns: minmax(0,1fr); } }
-@media (max-width: 767px) { .video-workbench { min-height: calc(100vh - 135px); } .workbench-form { grid-template-columns: minmax(0,1fr); gap: 26px; } .prompt-input { padding: 16px; } .key-model-fields { grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); gap: 12px; } h2 { font-size: 18px; } .heading-title { gap: 8px; } .activity { font-size: 11px; gap: 5px; } .workbench-heading { gap: 10px; } .workbench-tabs { gap: 3px; padding: 5px; } .view-tabs { gap: 3px; } .workbench-tabs button,.workbench-tabs a { flex-direction: column; gap: 4px; min-height: 42px; padding: 5px 9px; font-size: 11px; } .tab-count { position: absolute; top: 2px; right: 2px; } .status-filter { gap: 9px; } .status-filter button { font-size: 11px; gap: 4px; } }
-@media (max-width: 359px) { .workbench-tabs button,.workbench-tabs a { padding: 5px 8px; } .custom-ratio { gap: 6px; } .heading-title { gap: 5px; } h2 { font-size: 17px; } }
+@media (max-width: 767px) { .video-workbench { min-height: calc(100vh - 135px); } .workbench-form { grid-template-columns: minmax(0,1fr); gap: 26px; } .prompt-input { padding: 16px; } .key-model-fields { grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); gap: 12px; } h2 { font-size: 18px; } .heading-title { gap: 8px; } .activity { font-size: 11px; gap: 5px; } .workbench-heading { gap: 10px; } .status-filter { gap: 9px; } .status-filter button { font-size: 11px; gap: 4px; } }
+@media (max-width: 359px) { .custom-ratio { gap: 6px; } .heading-title { gap: 5px; } h2 { font-size: 17px; } }
 </style>

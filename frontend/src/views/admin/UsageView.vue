@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <UsageStatsCards :stats="usageStats" />
+      <UsageStatsCards :stats="usageStats" :loading="endpointStatsLoading" />
       <UsageAnalysisPanel
         v-model:start-date="startDate"
         v-model:end-date="endDate"
@@ -223,11 +223,17 @@ const endpointDistributionSource = ref<EndpointSource>('inbound')
 const inboundEndpointStats = ref<EndpointStat[]>([])
 const upstreamEndpointStats = ref<EndpointStat[]>([])
 const endpointPathStats = ref<EndpointStat[]>([])
-const endpointStatsLoading = ref(false)
+const endpointStatsLoading = ref(true)
 let abortController: AbortController | null = null; let exportAbortController: AbortController | null = null
-let chartReqSeq = 0
-let statsReqSeq = 0
-let modelStatsReqSeq = 0
+type Aggregate = 'stats' | 'models' | 'charts'
+const aggregates = new Map<Aggregate, AbortController>()
+let initialChartTimer: number | undefined
+function beginAggregate(key: Aggregate) {
+  aggregates.get(key)?.abort()
+  const controller = new AbortController()
+  aggregates.set(key, controller)
+  return controller
+}
 const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0, estimatedTime: '' })
 const cleanupDialogVisible = ref(false)
 // Balance history modal state
@@ -410,7 +416,7 @@ const loadLogs = async () => {
   } catch (error: any) { if(error?.name !== 'AbortError') console.error('Failed to load usage logs:', error) } finally { if(abortController === c) loading.value = false }
 }
 const loadStats = async (force = false) => {
-  const seq = ++statsReqSeq
+  const controller = beginAggregate('stats')
   const totalsKey = usageTotalsKey(filters.value)
   endpointStatsLoading.value = true
   try {
@@ -420,21 +426,21 @@ const loadStats = async (force = false) => {
       ...filters.value,
       stream: legacyStream === null ? undefined : legacyStream,
       ...(force ? { nocache: 1 } : {}),
-    })
-    if (seq !== statsReqSeq) return
+    }, { signal: controller.signal })
+    if (controller.signal.aborted) return
     usageStats.value = s
     statsTotalsKey.value = totalsKey
     inboundEndpointStats.value = s.endpoints || []
     upstreamEndpointStats.value = s.upstream_endpoints || []
     endpointPathStats.value = s.endpoint_paths || []
   } catch (error) {
-    if (seq !== statsReqSeq) return
+    if (controller.signal.aborted) return
     console.error('Failed to load usage stats:', error)
     inboundEndpointStats.value = []
     upstreamEndpointStats.value = []
     endpointPathStats.value = []
   } finally {
-    if (seq === statsReqSeq) endpointStatsLoading.value = false
+    if (!controller.signal.aborted) endpointStatsLoading.value = false
   }
 }
 
@@ -450,7 +456,7 @@ const loadModelStats = async (source: ModelDistributionSource, force = false) =>
     return
   }
 
-  const seq = ++modelStatsReqSeq
+  const controller = beginAggregate('models')
   modelStatsLoading.value = true
   try {
     const requestType = filters.value.request_type
@@ -470,9 +476,9 @@ const loadModelStats = async (source: ModelDistributionSource, force = false) =>
 	  upstream_model_mismatch: filters.value.upstream_model_mismatch,
     }
 
-    const response = await adminAPI.dashboard.getModelStats({ ...baseParams, model_source: source })
+    const response = await adminAPI.dashboard.getModelStats({ ...baseParams, model_source: source }, { signal: controller.signal })
 
-    if (seq !== modelStatsReqSeq) return
+    if (controller.signal.aborted) return
 
     const models = response.models || []
     if (source === 'requested') {
@@ -484,7 +490,7 @@ const loadModelStats = async (source: ModelDistributionSource, force = false) =>
     }
     loadedModelSources[source] = true
   } catch (error) {
-    if (seq !== modelStatsReqSeq) return
+    if (controller.signal.aborted) return
     console.error('Failed to load model stats:', error)
     if (source === 'requested') {
       requestedModelStats.value = []
@@ -495,12 +501,13 @@ const loadModelStats = async (source: ModelDistributionSource, force = false) =>
     }
     loadedModelSources[source] = false
   } finally {
-    if (seq === modelStatsReqSeq) modelStatsLoading.value = false
+    if (!controller.signal.aborted) modelStatsLoading.value = false
   }
 }
 
 const loadChartData = async () => {
-  const seq = ++chartReqSeq
+  window.clearTimeout(initialChartTimer)
+  const controller = beginAggregate('charts')
   chartsLoading.value = true
   try {
     const requestType = filters.value.request_type
@@ -524,11 +531,15 @@ const loadChartData = async () => {
       include_model_stats: false,
       include_group_stats: true,
       include_users_trend: false
-    })
-    if (seq !== chartReqSeq) return
+    }, { signal: controller.signal })
+    if (controller.signal.aborted) return
     trendData.value = snapshot.trend || []
     groupStats.value = snapshot.groups || []
-  } catch (error) { console.error('Failed to load chart data:', error) } finally { if (seq === chartReqSeq) chartsLoading.value = false }
+  } catch (error) {
+    if (!controller.signal.aborted) console.error('Failed to load chart data:', error)
+  } finally {
+    if (!controller.signal.aborted) chartsLoading.value = false
+  }
 }
 const applyFilters = () => {
   pagination.page = 1
@@ -903,14 +914,20 @@ onMounted(() => {
   loadLogs()
   loadStats()
   loadModelStats(modelDistributionSource.value, true)
-  window.setTimeout(() => {
+  initialChartTimer = window.setTimeout(() => {
     void loadChartData()
   }, 120)
   loadSavedColumns()
   loadSavedErrColumns()
   document.addEventListener('click', handleColumnClickOutside)
 })
-onUnmounted(() => { abortController?.abort(); exportAbortController?.abort(); document.removeEventListener('click', handleColumnClickOutside) })
+onUnmounted(() => {
+  window.clearTimeout(initialChartTimer)
+  aggregates.forEach(controller => controller.abort())
+  abortController?.abort()
+  exportAbortController?.abort()
+  document.removeEventListener('click', handleColumnClickOutside)
+})
 
 watch(modelDistributionSource, (source) => {
   void loadModelStats(source)

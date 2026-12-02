@@ -86,7 +86,7 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 		if mode == "" {
 			mode = BillingModeToken
 		}
-		if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
+		if mode.IsRequestBased() {
 			resolved := &ResolvedPricing{
 				Mode:           mode,
 				Source:         pricingSource,
@@ -165,8 +165,7 @@ func (p *ResolvedPricing) Billable() bool {
 	if p == nil {
 		return false
 	}
-	switch p.Mode {
-	case BillingModePerRequest, BillingModeImage, BillingModeVideo:
+	if p.Mode.IsRequestBased() {
 		if p.hasDefaultPerRequestPrice() {
 			return true
 		}
@@ -176,9 +175,8 @@ func (p *ResolvedPricing) Billable() bool {
 			}
 		}
 		return false
-	default:
-		return p.basePriced() || len(p.Intervals) > 0
 	}
+	return p.basePriced() || len(p.Intervals) > 0
 }
 
 // basePriced reports whether BasePricing is a real price card rather than the

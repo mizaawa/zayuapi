@@ -39,7 +39,7 @@ describe('UpstreamView provider management', () => {
   it('shows only site statistics and the added user balance', async () => {
     const wrapper = mountPage()
     await flushPromises()
-    expect(mocks.list).toHaveBeenCalledWith(1, '', '')
+    expect(mocks.list).toHaveBeenCalledWith(1, '', '', { signal: expect.any(AbortSignal) })
     const text = wrapper.text()
     expect(text).toContain('杂鱼AI')
     expect(wrapper.get('[data-testid="upstream-metric"]').text()).toContain('¥15.79')
@@ -143,8 +143,33 @@ describe('UpstreamView provider management', () => {
     ])
     choices[1]?.click()
     await flushPromises()
-    expect(mocks.list).toHaveBeenLastCalledWith(1, '', 'connected')
+    expect(mocks.list).toHaveBeenLastCalledWith(1, '', 'connected', { signal: expect.any(AbortSignal) })
     wrapper.unmount()
+  })
+
+  it('does not stack slow background reads or let a visibility tick strand a foreground loader', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      mocks.list.mockImplementationOnce(() => new Promise(() => {}))
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(mocks.list).toHaveBeenCalledTimes(2)
+      const pollSignal = mocks.list.mock.calls[1][3].signal
+      let finish!: (data: object) => void
+      mocks.list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      const refresh = wrapper.get('button[aria-label="admin.upstream.refresh"]')
+      await refresh.trigger('click')
+      expect(pollSignal.aborted).toBe(true)
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(mocks.list).toHaveBeenCalledTimes(3)
+      finish({ items: [provider], total: 1, pages: 1, overview: { provider_count: 1, connected_count: 1, upstream_total_balance: 10 } })
+      await flushPromises()
+      expect(refresh.attributes('disabled')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
   })
 
   it('silently polls saved balances while visible and stops after unmount', async () => {

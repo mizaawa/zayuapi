@@ -41,23 +41,27 @@
       <template v-else>
         <label class="interval-field">
           <span class="interval-label">
-            {{ mode === 'image' || mode === 'video' ? t('admin.channels.form.resolution') : t('admin.channels.form.tierLabel') }}
+            {{ mode === 'image' || isVideoMode(mode) ? t('admin.channels.form.resolution') : t('admin.channels.form.tierLabel') }}
           </span>
-          <input :value="interval.tier_label" @input="emitField('tier_label', ($event.target as HTMLInputElement).value)"
+          <select v-if="mode === BILLING_MODE_VIDEO_PER_REQUEST" class="input text-xs"
+            :value="interval.tier_label.trim().toLowerCase()" @change="emitField('tier_label', ($event.target as HTMLSelectElement).value)">
+            <option v-for="resolution in VIDEO_RESOLUTIONS" :key="resolution" :value="resolution">{{ resolution }}</option>
+          </select>
+          <input v-else :value="interval.tier_label" @input="emitField('tier_label', ($event.target as HTMLInputElement).value)"
             type="text" class="input text-xs" :placeholder="mode === 'image' ? '1K / 2K / 4K' : mode === 'video' ? '480p / 720p / 1080p / 4k' : ''" />
         </label>
-        <label class="interval-field">
+        <label v-if="mode !== BILLING_MODE_VIDEO_PER_REQUEST" class="interval-field">
           <span class="interval-label">{{ t('admin.channels.form.minTokens') }}</span>
           <input :value="interval.min_tokens" @input="emitField('min_tokens', toInt(($event.target as HTMLInputElement).value))"
             type="number" min="0" class="input text-xs" />
         </label>
-        <label class="interval-field">
+        <label v-if="mode !== BILLING_MODE_VIDEO_PER_REQUEST" class="interval-field">
           <span class="interval-label">{{ t('admin.channels.form.maxTokens') }} <span class="interval-unit">{{ t('admin.channels.form.inclusive') }}</span></span>
           <input :value="interval.max_tokens ?? ''" @input="emitField('max_tokens', toIntOrNull(($event.target as HTMLInputElement).value))"
             type="number" min="0" class="input text-xs" :placeholder="'∞'" />
         </label>
         <label class="interval-field">
-          <span class="interval-label">{{ t('admin.channels.form.perRequestPrice') }} <span v-if="isEmpty" class="text-red-500">*</span> <span class="interval-unit">{{ priceSymbol }}</span></span>
+          <span class="interval-label">{{ mode === 'video' ? t('admin.channels.form.perSecondPrice') : t('admin.channels.form.perRequestPrice') }} <span v-if="isEmpty" class="text-red-500">*</span> <span class="interval-unit">{{ priceSymbol }}</span></span>
           <input :value="interval.per_request_price" @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
             type="number" step="any" min="0" class="input text-xs" />
         </label>
@@ -74,6 +78,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS, isVideoMode } from '@/constants/channel'
 import type { IntervalFormEntry } from './types'
 import type { BillingMode } from '@/api/admin/channels'
 import type { PlatformPricingCurrency } from '@/utils/channelPricingCurrency'

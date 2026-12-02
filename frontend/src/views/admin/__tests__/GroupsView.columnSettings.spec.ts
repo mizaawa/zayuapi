@@ -360,6 +360,27 @@ describe('admin GroupsView column settings', () => {
     expect(localStorage.getItem('group-hidden-columns')).toBe(JSON.stringify([]))
   })
 
+  it('keeps rows usable and the indicator tied to the latest summary, and cancels on navigation', async () => {
+    let finishFirst!: (data: unknown[]) => void
+    getUsageSummary.mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve }))
+      .mockImplementationOnce(() => new Promise(() => {}))
+    const wrapper = await mountView()
+    try {
+      expect(wrapper.get('[data-test="rows"]').text()).toContain('Core Anthropic')
+      expect(wrapper.get('.page-loader').text()).toContain('Usage')
+      const first = getUsageSummary.mock.calls[0][0].signal
+      await wrapper.get('button[title="common.refresh"]').trigger('click')
+      await flushPromises()
+      expect(first.aborted).toBe(true)
+      finishFirst([])
+      await flushPromises()
+      expect(wrapper.find('.page-loader').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+    expect(getUsageSummary.mock.calls[1][0].signal.aborted).toBe(true)
+  })
+
   it('skips usage and capacity fetches until consuming columns are shown', async () => {
     localStorage.setItem(
       'group-hidden-columns',

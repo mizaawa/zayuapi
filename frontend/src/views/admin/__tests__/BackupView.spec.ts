@@ -122,6 +122,31 @@ describe('admin BackupView', () => {
     expect(updateSchedule).toHaveBeenCalledWith({ enabled: false, cron_expr: '0 2 * * *', retain_days: 0, retain_count: 0 })
   })
 
+  it.each(['backup', 'restore'])('keeps at most one slow %s status read and ignores it after unmount', async operation => {
+    vi.useFakeTimers()
+    const record = { ...baseRecord('slow'), status: operation === 'backup' ? 'running' : 'completed',
+      restore_status: operation === 'restore' ? 'running' : undefined }
+    listBackups.mockResolvedValue({ items: [record] })
+    let finish!: (record: object) => void
+    getBackup.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountBackupView()
+    try {
+      await flushPromises()
+      const initialLoads = listBackups.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(getBackup).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+      expect(getBackup.mock.calls[0][1].signal.aborted).toBe(true)
+      finish({ ...record, status: 'completed', restore_status: 'completed' })
+      await flushPromises()
+      expect(listBackups).toHaveBeenCalledTimes(initialLoads)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('reloads settings after a restore completes', async () => {
     vi.useFakeTimers()
     listBackups.mockResolvedValue({ items: [{ ...baseRecord('restoring'), restore_status: 'running' }] })
@@ -132,7 +157,7 @@ describe('admin BackupView', () => {
       const loadedSettings = getSchedule.mock.calls.length
       await vi.advanceTimersByTimeAsync(2000)
       await flushPromises()
-      expect(getBackup).toHaveBeenCalledWith('restoring')
+      expect(getBackup).toHaveBeenCalledWith('restoring', { signal: expect.any(AbortSignal) })
       expect(getSchedule).toHaveBeenCalledTimes(loadedSettings + 1)
       expect(vi.getTimerCount()).toBe(0)
     } finally {

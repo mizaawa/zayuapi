@@ -169,6 +169,22 @@ describe('admin BackupView Usage_logs management', () => {
     expect(getDatabaseStorageStats).toHaveBeenCalledTimes(2)
   })
 
+  it('shows a pending measurement instead of the not-measured message, and recovers from a failed read', async () => {
+    let fail!: (reason: Error) => void
+    getDatabaseStorageStats.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+    const wrapper = mountView()
+    await flushPromises()
+    const panel = databaseStoragePanel(wrapper)
+    await buttonByText(panel, 'admin.backup.databaseStorage.measure').trigger('click')
+    expect(panel.get('[role="status"]').text()).toContain('common.loading')
+    expect(panel.text()).not.toContain('admin.backup.databaseStorage.notMeasured')
+    fail(new Error('measurement unavailable'))
+    await flushPromises()
+    expect(panel.find('[role="status"]').exists()).toBe(false)
+    expect(buttonByText(panel, 'admin.backup.databaseStorage.measure').element.disabled).toBe(false)
+    expect(showError).toHaveBeenCalledWith('measurement unavailable')
+  })
+
   it('saves the cleanup interval while preserving the stored cleanup range', async () => {
     const wrapper = mountView()
     await flushPromises()

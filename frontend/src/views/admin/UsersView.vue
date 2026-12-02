@@ -263,6 +263,9 @@
 
       <!-- Users Table -->
       <template #table>
+        <div v-if="!loading && secondaryLoading" class="px-4 py-2">
+          <PageLoader compact delayed :label="usagePending ? t('admin.users.columns.usage') + ' · ' + t('common.loading') : undefined" />
+        </div>
         <DataTable
           :columns="columns"
           :data="sortedUsers"
@@ -537,7 +540,8 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <PlatformUsageBreakdown
+            <span v-if="usagePending && !usageStats[row.id]" class="text-gray-400">—</span>
+            <PlatformUsageBreakdown v-else
               :today="usageStats[row.id]?.today_actual_cost ?? 0"
               :total="usageStats[row.id]?.total_actual_cost ?? 0"
               :by-platform="usageStats[row.id]?.by_platform"
@@ -798,6 +802,7 @@ import UserAttributesConfigModal from '@/components/user/UserAttributesConfigMod
 import UserConcurrencyCell from '@/components/user/UserConcurrencyCell.vue'
 import PlatformUsageBreakdown from '@/components/user/PlatformUsageBreakdown.vue'
 import PlatformCostCell from '@/components/user/PlatformCostCell.vue'
+import PageLoader from '@/components/common/PageLoader.vue'
 import UserPlatformQuotaCell from '@/components/user/UserPlatformQuotaCell.vue'
 import UserCreateModal from '@/components/admin/user/UserCreateModal.vue'
 import UserEditModal from '@/components/admin/user/UserEditModal.vue'
@@ -1018,7 +1023,9 @@ const columns = computed<Column[]>(() =>
 )
 
 const users = ref<AdminUser[]>([])
-const loading = ref(false)
+const loading = ref(true)
+const secondaryLoading = ref(false)
+const usagePending = ref(false)
 const searchQuery = ref('')
 const USER_SORT_STORAGE_KEY = 'admin-users-table-sort'
 const loadInitialSortState = (): { sort_by: string; sort_order: 'asc' | 'desc' } => {
@@ -1338,12 +1345,13 @@ const closePlatformQuotaModal = () => {
   platformQuotaUser.value = null
 }
 let abortController: AbortController | null = null
-let secondaryDataSeq = 0
+let secondaryController: AbortController | null = null
+let secondaryTimer: number | undefined
+let disposed = false
 
 const loadUsersSecondaryData = async (
   userIds: number[],
-  signal?: AbortSignal,
-  expectedSeq?: number
+  signal: AbortSignal
 ) => {
   if (userIds.length === 0) return
 
@@ -1353,13 +1361,14 @@ const loadUsersSecondaryData = async (
     tasks.push(
       (async () => {
         try {
-          const usageResponse = await adminAPI.dashboard.getBatchUsersUsage(userIds)
-          if (signal?.aborted) return
-          if (typeof expectedSeq === 'number' && expectedSeq !== secondaryDataSeq) return
+          const usageResponse = await adminAPI.dashboard.getBatchUsersUsage(userIds, { signal })
+          if (signal.aborted) return
           usageStats.value = usageResponse.stats
         } catch (e) {
           if (signal?.aborted) return
           console.error('Failed to load usage stats:', e)
+        } finally {
+          if (!signal.aborted) usagePending.value = false
         }
       })()
     )
@@ -1369,9 +1378,8 @@ const loadUsersSecondaryData = async (
     tasks.push(
       (async () => {
         try {
-          const attrResponse = await adminAPI.userAttributes.getBatchUserAttributes(userIds)
-          if (signal?.aborted) return
-          if (typeof expectedSeq === 'number' && expectedSeq !== secondaryDataSeq) return
+          const attrResponse = await adminAPI.userAttributes.getBatchUserAttributes(userIds, { signal })
+          if (signal.aborted) return
           userAttributeValues.value = attrResponse.attributes
         } catch (e) {
           if (signal?.aborted) return
@@ -1388,14 +1396,12 @@ const loadUsersSecondaryData = async (
           // 无批量端点：对当前页用户逐个拉取，分块并发（每批 6），批间检查中止条件，避免大 pageSize 时请求洪峰
           const CHUNK = 6
           for (let i = 0; i < userIds.length; i += CHUNK) {
-            if (signal?.aborted) return
-            if (typeof expectedSeq === 'number' && expectedSeq !== secondaryDataSeq) return
+            if (signal.aborted) return
             const chunk = userIds.slice(i, i + CHUNK)
             const results = await Promise.allSettled(
-              chunk.map((id) => adminAPI.users.getPlatformQuotas(id))
+              chunk.map((id) => adminAPI.users.getPlatformQuotas(id, { signal }))
             )
-            if (signal?.aborted) return
-            if (typeof expectedSeq === 'number' && expectedSeq !== secondaryDataSeq) return
+            if (signal.aborted) return
             const merged = { ...platformQuotaStats.value }
             results.forEach((r, idx) => {
               if (r.status === 'fulfilled') {
@@ -1417,12 +1423,37 @@ const loadUsersSecondaryData = async (
   }
 }
 
-const refreshCurrentPageSecondaryData = () => {
-  const userIds = users.value.map((u) => u.id)
-  if (userIds.length === 0) return
-  const seq = ++secondaryDataSeq
-  void loadUsersSecondaryData(userIds, undefined, seq)
+function cancelSecondaryData() {
+  window.clearTimeout(secondaryTimer)
+  secondaryController?.abort()
+  secondaryController = null
+  usagePending.value = false
+  secondaryLoading.value = false
 }
+
+function requestSecondaryData(userIds: number[], defer = false) {
+  cancelSecondaryData()
+  if (disposed || !userIds.length || !(hasVisibleUsageColumn.value || hasVisibleAttributeColumns.value || hasVisiblePlatformQuotaColumn.value)) return
+  const controller = new AbortController()
+  secondaryController = controller
+  usagePending.value = hasVisibleUsageColumn.value
+  secondaryLoading.value = true
+  const run = async () => {
+    try {
+      await loadUsersSecondaryData(userIds, controller.signal)
+    } finally {
+      if (secondaryController === controller) {
+        secondaryController = null
+        usagePending.value = false
+        secondaryLoading.value = false
+      }
+    }
+  }
+  if (defer) secondaryTimer = window.setTimeout(run, 50)
+  else void run()
+}
+
+const refreshCurrentPageSecondaryData = () => requestSecondaryData(users.value.map(u => u.id))
 
 // Action Menu State
 const activeMenuId = ref<number | null>(null)
@@ -1558,6 +1589,8 @@ const handleAttributesModalClose = async () => {
 }
 
 const loadUsers = async () => {
+  if (disposed) return
+  cancelSecondaryData()
   abortController?.abort()
   const currentAbortController = new AbortController()
   abortController = currentAbortController
@@ -1600,14 +1633,7 @@ const loadUsers = async () => {
     platformQuotaStats.value = {}
 
     // Defer heavy secondary data so table can render first.
-    if (response.items.length > 0) {
-      const userIds = response.items.map((u) => u.id)
-      const seq = ++secondaryDataSeq
-      window.setTimeout(() => {
-        if (signal.aborted || seq !== secondaryDataSeq) return
-        void loadUsersSecondaryData(userIds, signal, seq)
-      }, 50)
-    }
+    requestSecondaryData(response.items.map(u => u.id), true)
   } catch (error: any) {
     const errorInfo = error as { name?: string; code?: string }
     if (errorInfo?.name === 'AbortError' || errorInfo?.name === 'CanceledError' || errorInfo?.code === 'ERR_CANCELED') {
@@ -1831,6 +1857,7 @@ const handleScroll = () => {
 
 onMounted(async () => {
   await loadAttributeDefinitions()
+  if (disposed) return
   loadSavedFilters()
   loadSavedColumns()
   loadUsers()
@@ -1845,6 +1872,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  disposed = true
+  cancelSecondaryData()
   document.removeEventListener('click', handleClickOutside)
   window.removeEventListener('scroll', handleScroll, true)
   clearTimeout(searchTimeout)

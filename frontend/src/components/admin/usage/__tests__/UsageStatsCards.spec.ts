@@ -49,6 +49,21 @@ describe('UsageStatsCards', () => {
     global: { stubs: { Icon: true } },
   })
 
+  it('distinguishes an outstanding read from zero, keeps cached figures on refresh, and clears the indicator', async () => {
+    const wrapper = mountCards({ stats: null, loading: true })
+    expect(wrapper.get('[role="status"]').text()).toContain('common.loading')
+    expect(wrapper.find('.usage-summary-value').exists()).toBe(false)
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('common.noData')
+    await wrapper.setProps({ stats: { ...stats, total_requests: 0 }, loading: true })
+    expect(wrapper.get('.is-requests .usage-summary-value').text()).toBe('0')
+    expect(wrapper.get('[data-testid="usage-summary"]').attributes('aria-busy')).toBe('true')
+    await wrapper.setProps({ loading: false })
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('spells out the cache token breakdown without a hover-only tooltip', () => {
     const wrapper = mountCards()
 

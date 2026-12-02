@@ -13,7 +13,7 @@ const basePricing = {
 }
 
 describe('SupportedModelChip currency display', () => {
-  it.each(['image', 'video'] as const)('shows a CNY %s price with its billing unit', async (mode) => {
+  it.each(['image', 'video', 'video_per_request'] as const)('shows a CNY %s price with its billing unit', async (mode) => {
     const wrapper = mount(SupportedModelChip, {
       props: {
         model: { name: 'media-model', platform: 'openai', pricing: { ...basePricing, billing_mode: mode } },
@@ -24,7 +24,7 @@ describe('SupportedModelChip currency display', () => {
     await wrapper.get('[tabindex="0"]').trigger('mouseenter')
     expect(wrapper.text()).toContain('¥0.25')
     expect(wrapper.text()).not.toContain('¥2')
-    expect(wrapper.text()).toContain(mode === 'image' ? 'unitPerImage' : 'unitPerSecond')
+    expect(wrapper.text()).toContain(mode === 'image' ? 'unitPerImage' : mode === 'video' ? 'unitPerSecond' : 'unitPerRequest')
     wrapper.unmount()
   })
 })

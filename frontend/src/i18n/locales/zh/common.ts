@@ -35,6 +35,8 @@ export default {
     noData: '暂无数据',
     expand: '展开',
     collapse: '收起',
+    collapseWorkbenchMenu: '收起工作台菜单',
+    expandWorkbenchMenu: '展开工作台菜单',
     success: '成功',
     error: '错误',
     critical: '严重',

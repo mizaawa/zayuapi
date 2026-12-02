@@ -163,8 +163,8 @@ const showDialog = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 let balanceTimer: ReturnType<typeof setInterval> | undefined
 let userBalanceTimer: ReturnType<typeof setInterval> | undefined
-let userBalanceRequestInFlight = false
-let listSequence = 0
+let userBalanceController: AbortController | null = null
+let listController: AbortController | null = null
 let disposed = false
 const balanceRefreshInterval = 10_000
 const finite = (amount: number) => (Number.isFinite(amount) ? amount : 0)
@@ -210,12 +210,15 @@ function formattedTime(value?: string) {
 function openCreate() { editing.value = null; showDialog.value = true }
 function openEdit(provider: Provider) { editing.value = provider; showDialog.value = true }
 async function load(silent = false) {
-  // A slow silent poll must not overwrite the result of a newer filter or page change.
-  const sequence = ++listSequence
+  // Background ticks must not queue up, nor supersede a foreground search.
+  if (disposed || (silent && listController)) return
+  listController?.abort()
+  const controller = new AbortController()
+  listController = controller
   if (!silent) { loading.value = true; error.value = false }
   try {
-    const list = await listProviders(page.value, search.value, status.value === 'all' ? '' : status.value)
-    if (disposed || sequence !== listSequence) return
+    const list = await listProviders(page.value, search.value, status.value === 'all' ? '' : status.value, { signal: controller.signal })
+    if (controller.signal.aborted) return
     providers.value = list.items ?? []
     total.value = list.total
     pages.value = Math.max(1, list.pages)
@@ -225,24 +228,29 @@ async function load(silent = false) {
     totalBalance.value = list.overview.upstream_total_balance
     upstreamBalanceLoading.value = false
   } catch (reason) {
-    if (!silent && sequence === listSequence) error.value = true
+    if (controller.signal.aborted) return
+    if (!silent) error.value = true
     console.error('Provider list failed:', reason)
   } finally {
-    if (!silent && sequence === listSequence) { loading.value = false; upstreamBalanceLoading.value = false }
+    if (listController === controller) {
+      listController = null
+      if (!silent) { loading.value = false; upstreamBalanceLoading.value = false }
+    }
   }
 }
 async function loadUserBalance(silent = false) {
-  if (userBalanceRequestInFlight) return
-  userBalanceRequestInFlight = true
+  if (disposed || userBalanceController) return
+  const controller = new AbortController()
+  userBalanceController = controller
   if (!silent) userBalanceLoading.value = true
   try {
     const today = dateRange(1)
-    const operations = await adminAPI.dashboard.getOperationsDashboard({ start_date: today.start, end_date: today.end, trend_days: 7, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', group_id: 0 })
+    const operations = await adminAPI.dashboard.getOperationsDashboard({ start_date: today.start, end_date: today.end, trend_days: 7, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', group_id: 0 }, { signal: controller.signal })
     if (!disposed) userBalance.value = operations.metrics.total_user_balance
   } catch (reason) {
-    console.error('User balance load failed:', reason)
+    if (!controller.signal.aborted) console.error('User balance load failed:', reason)
   } finally {
-    userBalanceRequestInFlight = false
+    userBalanceController = null
     if (!disposed && !silent) userBalanceLoading.value = false
   }
 }
@@ -289,6 +297,8 @@ onMounted(() => {
 })
 onUnmounted(() => {
   disposed = true
+  listController?.abort()
+  userBalanceController?.abort()
   if (searchTimer) clearTimeout(searchTimer)
   if (balanceTimer) clearInterval(balanceTimer)
   if (userBalanceTimer) clearInterval(userBalanceTimer)

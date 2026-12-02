@@ -99,3 +99,8 @@ INSERT INTO usage_logs (id, user_id, total_cost, actual_cost, account_rate_multi
 VALUES (20, 9, 0.00000001, 0.00000001, 0.0001);
 SELECT test_assert('account multipliers retain sub-cent precision',
     (SELECT account_cost = 0.000000000001 FROM usage_counters WHERE user_id = 9 AND bucket_date = DATE '0001-01-01'));
+
+INSERT INTO usage_logs (id, request_id, billing_mode, actual_cost) VALUES (21, 'media:per-clip', 'video_per_request', 3);
+DELETE FROM usage_logs WHERE id = 21;
+SELECT test_assert('per-clip video keeps its refund receipt after cleanup',
+    EXISTS (SELECT 1 FROM usage_counter_refunds WHERE request_id = 'media:per-clip' AND actual_cost = 3));

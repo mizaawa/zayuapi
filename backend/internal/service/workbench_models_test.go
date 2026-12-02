@@ -118,7 +118,7 @@ func TestWorkbenchPricedModelsGroupAndAccountIsolation(t *testing.T) {
 func TestWorkbenchPricedModelsSharedChannelUsesGroupVideoDeclaration(t *testing.T) {
 	ctx := context.Background()
 	channels := []Channel{{ID: 1, Status: StatusActive, GroupIDs: []int64{42, 43},
-		ModelPricing: []ChannelModelPricing{{Platform: PlatformCustom, BillingMode: BillingModeVideo, Models: []string{"video-a", "video-b"}}},
+		ModelPricing: []ChannelModelPricing{{Platform: PlatformCustom, BillingMode: BillingModeVideoPerRequest, Models: []string{"video-a", "video-b"}}},
 	}}
 	channelService := NewChannelService(&mockChannelRepository{
 		listAllFn: func(context.Context) ([]Channel, error) { return channels, nil },
@@ -132,7 +132,7 @@ func TestWorkbenchPricedModelsSharedChannelUsesGroupVideoDeclaration(t *testing.
 		accounts: map[int64][]Account{42: {shared}, 43: {shared}},
 	}}
 	a := &Group{ID: 42, Platform: PlatformComposite, ModelPricing: []ChannelModelPricing{{Platform: PlatformCustom, BillingMode: BillingModeVideo, Models: []string{"video-a"}}}}
-	b := &Group{ID: 43, Platform: PlatformComposite, ModelPricing: []ChannelModelPricing{{Platform: PlatformCustom, BillingMode: BillingModeVideo, Models: []string{"video-b"}}}}
+	b := &Group{ID: 43, Platform: PlatformComposite, ModelPricing: []ChannelModelPricing{{Platform: PlatformCustom, BillingMode: BillingModeVideoPerRequest, Models: []string{"video-b"}}}}
 	require.True(t, GroupHasWorkbenchModelPricing(a, PlatformComposite, "video"))
 	require.Equal(t, []string{"video-a"}, s.GetWorkbenchPricedModels(ctx, a, PlatformComposite, "video"))
 	require.Equal(t, []string{"video-b"}, s.GetWorkbenchPricedModels(ctx, b, PlatformComposite, "video"))

@@ -657,6 +657,12 @@ func TestCustomVideoChannelBillingModeControlsUnits(t *testing.T) {
 			wantActual: unitPrice * videoCount * duration * 1.3,
 		},
 		{
+			name:       "video per request mode bills each completed clip",
+			mode:       BillingModeVideoPerRequest,
+			wantTotal:  unitPrice * videoCount,
+			wantActual: unitPrice * videoCount * 1.3,
+		},
+		{
 			name:       "per request mode bills each completed clip",
 			mode:       BillingModePerRequest,
 			wantTotal:  unitPrice * videoCount,
@@ -685,15 +691,94 @@ func TestCustomVideoChannelBillingModeControlsUnits(t *testing.T) {
 				VideoDurationSeconds: duration,
 			}
 
-			cost := svc.calculateOpenAIVideoCost(
-				context.Background(), model, apiKey, result, referenceMultiplier,
+			cost, err := svc.calculateOpenAIVideoCost(
+				context.Background(), model, apiKey, result, referenceMultiplier, svc.resolveOpenAIChannelPricing(context.Background(), model, apiKey), nil,
 			)
+			require.NoError(t, err)
 			require.NotNil(t, cost)
 			require.Equal(t, string(tt.mode), cost.BillingMode)
 			require.InDelta(t, tt.wantTotal, cost.TotalCost, 1e-12)
 			require.InDelta(t, tt.wantActual, cost.ActualCost, 1e-12)
 		})
 	}
+}
+
+func TestVideoPerRequestResolutionPricing(t *testing.T) {
+	ctx := context.Background()
+	const model = "vendor-video"
+	groupID := int64(717)
+	standard, hd, free, perSecond := 2.0, 3.5, 0.0, 9.0
+	card := ChannelModelPricing{Platform: PlatformCustom, Models: []string{model}, BillingMode: BillingModeVideoPerRequest,
+		PerRequestPrice: &standard, Intervals: []PricingInterval{{TierLabel: "720p", PerRequestPrice: &hd}, {TierLabel: "4K", PerRequestPrice: &free}}}
+	ch := NewChannelService(&mockChannelRepository{
+		listAllFn: func(context.Context) ([]Channel, error) {
+			return []Channel{{ID: 1, Status: StatusActive, GroupIDs: []int64{groupID}, ModelPricing: []ChannelModelPricing{card}}}, nil
+		},
+		getGroupPlatformsFn: func(context.Context, []int64) (map[int64]string, error) {
+			return map[int64]string{groupID: PlatformComposite}, nil
+		},
+	}, nil, nil, nil)
+	billing := NewBillingService(&config.Config{}, nil)
+	svc := &OpenAIGatewayService{billingService: billing, resolver: NewModelPricingResolver(ch, billing)}
+	key := &APIKey{GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformComposite, VideoPrice720P: &perSecond}}
+	charge := func(resolution string, seconds int) (*CostBreakdown, error) {
+		return svc.calculateOpenAIRecordUsageCost(ctx, &OpenAIForwardResult{VideoCount: 2, VideoResolution: resolution, VideoDurationSeconds: seconds},
+			key, []string{model}, 5, 6, 1.5, 1, UsageTokens{}, "", false)
+	}
+	for _, tc := range []struct {
+		resolution string
+		seconds    int
+		unitPrice  float64
+	}{
+		{"720p", 5, hd}, {"1280x720", 30, hd}, {"1080p", 5, standard}, {"", 20, standard}, {"4k", 8, free},
+	} {
+		require.NoError(t, svc.ValidateCustomVideoPricing(ctx, key, model, tc.resolution))
+		cost, err := charge(tc.resolution, tc.seconds)
+		require.NoError(t, err)
+		require.Equal(t, string(BillingModeVideoPerRequest), cost.BillingMode)
+		require.Equal(t, tc.unitPrice*2, cost.TotalCost)
+		require.Equal(t, tc.unitPrice*2*1.5, cost.ActualCost)
+	}
+	// With a tier-only card, neither a different resolution nor a group per-second
+	// rate is a substitute. An explicitly configured zero must still match.
+	card.PerRequestPrice = nil
+	card.Intervals = card.Intervals[1:]
+	key.Group.ModelPricing = []ChannelModelPricing{card}
+	require.NoError(t, svc.ValidateCustomVideoPricing(ctx, key, model, "4k"))
+	cost, err := charge("4k", 15)
+	require.NoError(t, err)
+	require.Zero(t, cost.TotalCost)
+	require.ErrorIs(t, svc.ValidateCustomVideoPricing(ctx, key, model, "720p"), ErrCustomVideoPricingUnavailable)
+	_, err = charge("720p", 15)
+	require.ErrorIs(t, err, ErrModelPricingUnavailable)
+	key.Group.ModelPricing[0].PerRequestPrice = &free
+	cost, err = charge("720p", 15)
+	require.NoError(t, err)
+	require.Zero(t, cost.TotalCost)
+}
+
+func TestVideoPerRequestStatsAndSettlement(t *testing.T) {
+	price, fallback := 3.0, 1.0
+	card := ChannelModelPricing{BillingMode: BillingModeVideoPerRequest, PerRequestPrice: &fallback,
+		Intervals: []PricingInterval{{TierLabel: "720p", PerRequestPrice: &price}}}
+	require.NoError(t, validatePricingEntries([]ChannelModelPricing{card}))
+	bad := card.Clone()
+	bad.Intervals = append(bad.Intervals, PricingInterval{TierLabel: "720P", PerRequestPrice: &price})
+	require.Error(t, ValidateIntervals(bad.Intervals, bad.BillingMode))
+	units := accountStatsRequestUnits{videoCount: 2, videoSeconds: 60, videoResolution: "720p"}
+	require.Equal(t, 6.0, *calculateStatsCostWithUnits(&card, UsageTokens{}, units))
+	units.videoResolution = "1080p"
+	require.Equal(t, 2.0, *calculateStatsCostWithUnits(&card, UsageTokens{}, units))
+	mode, seconds := string(BillingModeVideoPerRequest), 5
+	quote := MediaBillingQuote{Usage: UsageLog{BillingMode: &mode, VideoDurationSeconds: &seconds, TotalCost: 1}, Command: UsageBillingCommand{BalanceCost: 1}}
+	tier := quote
+	tier.Usage.TotalCost, tier.Command.BalanceCost = price, price
+	reservation := &MediaBillingReservation{Quote: quote, VideoPrices: map[string]MediaBillingQuote{"720p": tier}}
+	settled, ok := mediaVideoStatusQuote(reservation, []byte(`{"status":"completed","resolution":"720p","duration":30}`))
+	require.True(t, ok)
+	require.Equal(t, 30, *settled.Usage.VideoDurationSeconds)
+	require.Equal(t, price, settled.Usage.TotalCost)
+	require.Equal(t, price, settled.Command.BalanceCost)
 }
 
 func TestCustomVideoEmptyResolutionDoesNotUseGroup480Price(t *testing.T) {
@@ -710,7 +795,7 @@ func TestCustomVideoEmptyResolutionDoesNotUseGroup480Price(t *testing.T) {
 	billingService := NewBillingService(&config.Config{}, nil)
 	svc := &OpenAIGatewayService{billingService: billingService}
 
-	cost := svc.calculateOpenAIVideoCost(
+	cost, err := svc.calculateOpenAIVideoCost(
 		context.Background(),
 		"videos-standard-720p",
 		apiKey,
@@ -719,9 +804,10 @@ func TestCustomVideoEmptyResolutionDoesNotUseGroup480Price(t *testing.T) {
 			VideoResolution:      "",
 			VideoDurationSeconds: 4,
 		},
-		1,
+		1, nil, nil,
 	)
 
+	require.NoError(t, err)
 	require.NotNil(t, cost)
 	require.Equal(t, string(BillingModeVideo), cost.BillingMode)
 	require.Zero(t, cost.TotalCost)
@@ -741,7 +827,7 @@ func TestCompositeGroupGrokAccountKeepsGrokResolutionFallback(t *testing.T) {
 	}
 	svc := &OpenAIGatewayService{billingService: NewBillingService(&config.Config{}, nil)}
 
-	cost := svc.calculateOpenAIVideoCost(
+	cost, err := svc.calculateOpenAIVideoCost(
 		context.Background(),
 		"videos-standard-720p",
 		apiKey,
@@ -750,10 +836,10 @@ func TestCompositeGroupGrokAccountKeepsGrokResolutionFallback(t *testing.T) {
 			VideoResolution:      "",
 			VideoDurationSeconds: 4,
 		},
-		1,
-		&Account{Platform: PlatformGrok},
+		1, nil, &Account{Platform: PlatformGrok},
 	)
 
+	require.NoError(t, err)
 	require.NotNil(t, cost)
 	require.Equal(t, string(BillingModeVideo), cost.BillingMode)
 	require.InDelta(t, group720Price*4, cost.TotalCost, 1e-12)

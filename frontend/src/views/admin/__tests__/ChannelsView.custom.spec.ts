@@ -291,6 +291,27 @@ describe('ChannelsView Custom pricing', () => {
     }))
   })
 
+  it('loads and saves a default plus resolution-specific per-clip prices without rescaling them', async () => {
+    const tier = { min_tokens: 0, max_tokens: null, input_price: null, output_price: null,
+      cache_read_price: null, cache_write_price: null, sort_order: 0, tier_label: '720p', per_request_price: 3.5 }
+    const pricing = { ...customChannel.model_pricing[0], billing_mode: 'video_per_request' as const,
+      per_request_price: 2, intervals: [tier, { ...tier, tier_label: '4k', per_request_price: 0, sort_order: 1 }] }
+    listChannels.mockResolvedValue({ items: [{ ...customChannel, model_pricing: [pricing] }], total: 1 })
+    const wrapper = mountView(false)
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text().includes('common.edit'))!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('button.channel-tab').find(button => button.text().includes('Custom'))!.trigger('click')
+    expect(wrapper.text()).toContain('admin.channels.billingMode.videoPerRequest')
+    expect(wrapper.findAll('.interval-row select').map(select => (select.element as HTMLSelectElement).value)).toEqual(['720p', '4k'])
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(updateChannel.mock.calls.at(-1)?.[1].model_pricing).toEqual([expect.objectContaining({
+      billing_mode: 'video_per_request', per_request_price: 2, intervals: pricing.intervals.map(iv => expect.objectContaining(iv)),
+    })])
+    wrapper.unmount()
+  })
+
   it('switches CNY pricing to its symbol only and preserves the stored amount', async () => {
     const channel: Channel = {
       ...customChannel,

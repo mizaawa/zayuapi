@@ -23,6 +23,7 @@
         <UserDashboardStats
           v-if="stats"
           :stats="stats"
+          :loading-totals="loadingTotals"
           :balance="user?.balance || 0"
           :is-simple="authStore.isSimpleMode"
           :platform-quotas="platformQuotas"
@@ -102,6 +103,7 @@ const stats = ref<UserStatsType | null>(null)
 const loading = ref(true)
 const loadingUsage = ref(true)
 const loadingCharts = ref(true)
+const loadingTotals = ref(false)
 const statsError = ref(false)
 const totalsError = ref(false)
 const chartsError = ref(false)
@@ -146,6 +148,7 @@ function abortRequests(): void {
 async function loadStats(): Promise<void> {
   const controller = startRequest('stats')
   requests.get('totals')?.abort()
+  loadingTotals.value = false
   loading.value = true
   statsError.value = false
   totalsError.value = false
@@ -163,12 +166,15 @@ async function loadStats(): Promise<void> {
 
 async function loadTotals(): Promise<void> {
   const controller = startRequest('totals')
+  loadingTotals.value = true
   totalsError.value = false
   try {
     const data = await usageAPI.getDashboardStats({ include_totals: true }, { signal: controller.signal })
     if (isCurrent('totals', controller)) stats.value = data
   } catch {
     if (isCurrent('totals', controller)) totalsError.value = true
+  } finally {
+    if (isCurrent('totals', controller)) loadingTotals.value = false
   }
 }
 

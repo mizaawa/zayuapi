@@ -739,7 +739,8 @@ export default {
       billingModeToken: '按 Token',
       billingModePerRequest: '按次',
       billingModeImage: '按图片',
-      billingModeVideo: '按视频',
+      billingModeVideo: '视频（按秒）',
+      billingModeVideoPerRequest: '视频（按次）',
       inputPrice: '输入',
       outputPrice: '输出',
       cacheWritePrice: '缓存写入',
@@ -812,6 +813,7 @@ export default {
       perUnitSecond: '/ 秒',
       perRequest: '按次计费',
       perVideoSecond: '视频（按秒）',
+      perVideoRequest: '视频（按次）',
       perImage: '按图片计费'
     },
     nav: {

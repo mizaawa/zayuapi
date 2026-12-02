@@ -173,8 +173,8 @@ export async function listBackups(): Promise<{ items: BackupRecord[] }> {
   return data
 }
 
-export async function getBackup(id: string): Promise<BackupRecord> {
-  const { data } = await apiClient.get<BackupRecord>(`/admin/backups/${id}`)
+export async function getBackup(id: string, options?: { signal?: AbortSignal }): Promise<BackupRecord> {
+  const { data } = await apiClient.get<BackupRecord>(`/admin/backups/${id}`, options)
   return data
 }
 

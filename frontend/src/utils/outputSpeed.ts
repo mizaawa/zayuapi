@@ -1,3 +1,5 @@
+import { isVideoMode } from '@/constants/channel'
+
 interface OutputSpeedUsage {
   output_tokens?: number | null
   duration_ms?: number | null
@@ -11,7 +13,7 @@ const isNonTextUsage = (usage: OutputSpeedUsage): boolean =>
   (usage.image_count ?? 0) > 0 ||
   (usage.image_output_tokens ?? 0) > 0 ||
   usage.billing_mode === 'image' ||
-  usage.billing_mode === 'video' ||
+  isVideoMode(usage.billing_mode) ||
   usage.request_type === 'live' ||
   usage.request_type === 'cyber'
 

@@ -231,6 +231,7 @@
               {{ creatingBackup ? t('admin.backup.operations.backing') : t('admin.backup.operations.createBackup') }}
             </button>
             <button type="button" class="btn btn-secondary btn-sm" :disabled="loadingBackups" @click="loadBackups">
+              <LoadingSpinner v-if="loadingBackups && backups.length" size="sm" />
               {{ loadingBackups ? t('common.loading') : t('common.refresh') }}
             </button>
           </div>
@@ -306,7 +307,8 @@
               </tr>
               <tr v-if="backups.length === 0">
                 <td colspan="9" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
-                  {{ t('admin.backup.empty') }}
+                  <PageLoader v-if="loadingBackups" compact delayed />
+                  <span v-else>{{ t('admin.backup.empty') }}</span>
                 </td>
               </tr>
             </tbody>
@@ -330,7 +332,8 @@
             :disabled="loadingDatabaseStorageStats"
             @click="measureDatabaseStorage"
           >
-            <Icon :name="databaseStorageStats ? 'refresh' : 'database'" size="sm" />
+            <LoadingSpinner v-if="loadingDatabaseStorageStats && databaseStorageStats" size="sm" />
+            <Icon v-else :name="databaseStorageStats ? 'refresh' : 'database'" size="sm" />
             {{ loadingDatabaseStorageStats
               ? t('common.loading')
               : databaseStorageStats ? t('admin.backup.databaseStorage.remeasure') : t('admin.backup.databaseStorage.measure') }}
@@ -390,6 +393,9 @@
             {{ t('admin.backup.databaseStorage.measuredAt', { time: formatDate(databaseStorageStats.measured_at) }) }}
           </p>
         </div>
+        <div v-else-if="loadingDatabaseStorageStats" class="flex justify-center py-4">
+          <PageLoader compact delayed />
+        </div>
         <p v-else class="border-y border-gray-200 py-4 text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">
           {{ t('admin.backup.databaseStorage.notMeasured') }}
         </p>
@@ -405,6 +411,7 @@
               {{ t('admin.backup.usageLogs.description') }}
             </p>
           </div>
+          <PageLoader v-if="loadingUsageCleanupSettings" compact delayed />
         </div>
 
         <div class="mt-5">
@@ -629,6 +636,8 @@ import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
+import PageLoader from '@/components/common/PageLoader.vue'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -722,8 +731,9 @@ const downloadParts = ref<BackupDownloadPart[]>([])
 const downloadPartsModalOpen = ref(false)
 
 // Polling
-const pollingTimer = ref<ReturnType<typeof setInterval> | null>(null)
-const restoringPollingTimer = ref<ReturnType<typeof setInterval> | null>(null)
+let cancelBackupPoll: (() => void) | undefined
+let cancelRestorePoll: (() => void) | undefined
+let storageController: AbortController | null = null
 const MAX_POLL_COUNT = 900
 let disposed = false
 
@@ -734,80 +744,77 @@ function updateRecordInList(updated: BackupRecord) {
   }
 }
 
-function startPolling(backupId: string) {
-  if (disposed) return
-  stopPolling()
+// One status read in flight per operation. Stopping the poll only cancels the read,
+// not the server-side backup/restore. The original 2 s cadence and tick limit remain.
+function pollRecord(backupId: string, onRecord: (record: BackupRecord) => void | Promise<void>, onTimeout: () => void) {
+  const controller = new AbortController()
   let count = 0
-  pollingTimer.value = setInterval(async () => {
-    if (count++ >= MAX_POLL_COUNT) {
-      stopPolling()
-      creatingBackup.value = false
-      appStore.showWarning(t('admin.backup.operations.backupRunning'))
-      return
-    }
+  let pending = false
+  const timer = setInterval(async () => {
+    if (count++ >= MAX_POLL_COUNT) { stop(); onTimeout(); return }
+    if (pending) return
+    pending = true
     try {
-      const record = await adminAPI.backup.getBackup(backupId)
-      updateRecordInList(record)
-      if (record.status === 'completed' || record.status === 'failed') {
-        stopPolling()
-        creatingBackup.value = false
-        if (record.status === 'completed') {
-          appStore.showSuccess(t('admin.backup.operations.backupCreated'))
-        } else {
-          appStore.showError(record.error_message || t('admin.backup.operations.backupFailed'))
-        }
-        await loadBackups()
+      const record = await adminAPI.backup.getBackup(backupId, { signal: controller.signal })
+      if (!controller.signal.aborted) {
+        updateRecordInList(record)
+        await onRecord(record)
       }
     } catch {
-      // 轮询失败时不中断
+      // Transient read failures are retried on the next tick.
+    } finally {
+      pending = false
     }
   }, 2000)
+  function stop() { clearInterval(timer); controller.abort() }
+  return stop
+}
+
+function startPolling(backupId: string) {
+  if (disposed || document.hidden) return
+  stopPolling()
+  cancelBackupPoll = pollRecord(backupId, async record => {
+    if (record.status !== 'completed' && record.status !== 'failed') return
+    stopPolling()
+    creatingBackup.value = false
+    if (record.status === 'completed') appStore.showSuccess(t('admin.backup.operations.backupCreated'))
+    else appStore.showError(record.error_message || t('admin.backup.operations.backupFailed'))
+    await loadBackups()
+  }, () => {
+    creatingBackup.value = false
+    appStore.showWarning(t('admin.backup.operations.backupRunning'))
+  })
 }
 
 function stopPolling() {
-  if (pollingTimer.value) {
-    clearInterval(pollingTimer.value)
-    pollingTimer.value = null
-  }
+  cancelBackupPoll?.()
+  cancelBackupPoll = undefined
 }
 
 function startRestorePolling(backupId: string) {
-  if (disposed) return
+  if (disposed || document.hidden) return
   stopRestorePolling()
-  let count = 0
-  restoringPollingTimer.value = setInterval(async () => {
-    if (count++ >= MAX_POLL_COUNT) {
-      stopRestorePolling()
-      restoringId.value = ''
-      appStore.showWarning(t('admin.backup.operations.restoreRunning'))
-      return
+  cancelRestorePoll = pollRecord(backupId, async record => {
+    if (record.restore_status !== 'completed' && record.restore_status !== 'failed') return
+    stopRestorePolling()
+    restoringId.value = ''
+    if (record.restore_status === 'completed') {
+      appStore.showSuccess(t('admin.backup.actions.restoreSuccess'))
+      databaseStorageStats.value = null
+      await Promise.all([loadS3Config(), loadWebDAVConfig(), loadImageStorageConfig(), loadSchedule(), loadUsageCleanupSettings()])
+    } else {
+      appStore.showError(record.restore_error || t('admin.backup.operations.restoreFailed'))
     }
-    try {
-      const record = await adminAPI.backup.getBackup(backupId)
-      updateRecordInList(record)
-      if (record.restore_status === 'completed' || record.restore_status === 'failed') {
-        stopRestorePolling()
-        restoringId.value = ''
-        if (record.restore_status === 'completed') {
-          appStore.showSuccess(t('admin.backup.actions.restoreSuccess'))
-          databaseStorageStats.value = null
-          await Promise.all([loadS3Config(), loadWebDAVConfig(), loadImageStorageConfig(), loadSchedule(), loadUsageCleanupSettings()])
-        } else {
-          appStore.showError(record.restore_error || t('admin.backup.operations.restoreFailed'))
-        }
-        await loadBackups()
-      }
-    } catch {
-      // 轮询失败时不中断
-    }
-  }, 2000)
+    if (!disposed) await loadBackups()
+  }, () => {
+    restoringId.value = ''
+    appStore.showWarning(t('admin.backup.operations.restoreRunning'))
+  })
 }
 
 function stopRestorePolling() {
-  if (restoringPollingTimer.value) {
-    clearInterval(restoringPollingTimer.value)
-    restoringPollingTimer.value = null
-  }
+  cancelRestorePoll?.()
+  cancelRestorePoll = undefined
 }
 
 function handleVisibilityChange() {
@@ -1006,12 +1013,17 @@ async function persistUsageCleanupSettings() {
 }
 
 async function measureDatabaseStorage() {
+  if (disposed || storageController) return
+  const controller = new AbortController()
+  storageController = controller
   loadingDatabaseStorageStats.value = true
   try {
-    databaseStorageStats.value = await adminAPI.usage.getDatabaseStorageStats()
+    const stats = await adminAPI.usage.getDatabaseStorageStats({ signal: controller.signal })
+    if (!controller.signal.aborted) databaseStorageStats.value = stats
   } catch (error) {
-    appStore.showError((error as { message?: string })?.message || t('errors.networkError'))
+    if (!controller.signal.aborted) appStore.showError((error as { message?: string })?.message || t('errors.networkError'))
   } finally {
+    storageController = null
     loadingDatabaseStorageStats.value = false
   }
 }
@@ -1261,6 +1273,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   disposed = true
+  storageController?.abort()
   stopPolling()
   stopRestorePolling()
   document.removeEventListener('visibilitychange', handleVisibilityChange)

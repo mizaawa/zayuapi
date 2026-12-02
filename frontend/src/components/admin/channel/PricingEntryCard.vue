@@ -89,7 +89,7 @@
             </label>
             <Select
               :modelValue="entry.billing_mode"
-              @update:modelValue="emit('update', { ...entry, billing_mode: $event as BillingMode, intervals: [], time_windows: [] })"
+              @update:modelValue="changeBillingMode($event as BillingMode)"
               :options="billingModeOptions"
               class="mt-1"
             />
@@ -169,10 +169,10 @@
         </div>
 
         <!-- Image/video mode -->
-        <div v-else-if="entry.billing_mode === 'image' || entry.billing_mode === 'video'">
-          <!-- Default image price (per-request, same as per_request mode) -->
+        <div v-else-if="entry.billing_mode === 'image' || isVideoMode(entry.billing_mode)">
+          <!-- Fallback when no resolution tier matches. -->
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
-            {{ entry.billing_mode === 'video' ? t('admin.channels.form.defaultVideoPrice') : t('admin.channels.form.defaultImagePrice') }}
+            {{ mediaDefaultPriceLabel }}
             <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }}</span>
           </label>
           <div class="mt-1 w-full sm:w-48">
@@ -180,12 +180,12 @@
               type="number" step="any" min="0" class="input text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
           </div>
 
-          <!-- Image tiers -->
+          <!-- Resolution tiers -->
           <div class="pricing-section-head mt-3">
             <label class="min-w-0 text-xs font-medium text-gray-500 dark:text-gray-400">
-              {{ entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers') }}
+              {{ mediaTiersLabel }}
             </label>
-            <button type="button" @click="addMediaTier" class="pricing-add-button btn btn-secondary btn-sm">
+            <button type="button" :disabled="perClip && !nextVideoResolution" @click="addMediaTier" class="pricing-add-button btn btn-secondary btn-sm">
               <Icon name="plus" size="xs" :stroke-width="2" />{{ t('admin.channels.form.addTier') }}
             </button>
           </div>
@@ -215,6 +215,7 @@ import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import IntervalRow from './IntervalRow.vue'
 import ModelTagInput from './ModelTagInput.vue'
+import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS, isVideoMode } from '@/constants/channel'
 import type { PricingFormEntry, IntervalFormEntry } from './types'
 import { perTokenToMTok, getPlatformTagClass } from './types'
 import type { PlatformPricingCurrency } from '@/utils/channelPricingCurrency'
@@ -246,13 +247,30 @@ const billingModeOptions = computed(() => [
   ...(!props.hideTokenIntervals ? [{ value: 'token_peak', label: t('admin.channels.billingMode.tokenPeak') }] : []),
   { value: 'per_request', label: t('admin.channels.billingMode.perRequest') },
   { value: 'image', label: t('admin.channels.billingMode.image') },
-  { value: 'video', label: t('admin.channels.billingMode.video') }
+  { value: 'video', label: t('admin.channels.billingMode.video') },
+  { value: BILLING_MODE_VIDEO_PER_REQUEST, label: t('admin.channels.billingMode.videoPerRequest') }
 ])
 
 const billingModeLabel = computed(() => {
   const opt = billingModeOptions.value.find(o => o.value === props.entry.billing_mode)
   return opt ? opt.label : props.entry.billing_mode
 })
+
+const perClip = computed(() => props.entry.billing_mode === BILLING_MODE_VIDEO_PER_REQUEST)
+const mediaDefaultPriceLabel = computed(() => perClip.value ? t('admin.channels.form.defaultVideoPerRequestPrice')
+  : props.entry.billing_mode === 'video' ? t('admin.channels.form.defaultVideoPrice') : t('admin.channels.form.defaultImagePrice'))
+const mediaTiersLabel = computed(() => perClip.value ? t('admin.channels.form.videoPerRequestTiers')
+  : props.entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers'))
+const nextVideoResolution = computed(() => VIDEO_RESOLUTIONS.find(label =>
+  !props.entry.intervals?.some(iv => iv.tier_label.trim().toLowerCase() === label)))
+
+function changeBillingMode(mode: BillingMode) {
+  if (mode === props.entry.billing_mode) return
+  // Never silently reuse a per-second price as a per-clip price (or vice versa).
+  const clearPrice = mode === BILLING_MODE_VIDEO_PER_REQUEST || perClip.value
+  emit('update', { ...props.entry, billing_mode: mode, intervals: [], time_windows: [],
+    per_request_price: clearPrice ? null : props.entry.per_request_price })
+}
 
 function emitField(field: keyof PricingFormEntry, value: string) {
   emit('update', { ...props.entry, [field]: value === '' ? null : value })
@@ -274,8 +292,9 @@ function addMediaTier() {
   const labels = props.entry.billing_mode === 'video'
     ? ['480p', '720p', '1080p', '4k']
     : ['1K', '2K', '4K', 'HD']
+  if (perClip.value && !nextVideoResolution.value) return
   intervals.push({
-    min_tokens: 0, max_tokens: null, tier_label: labels[intervals.length] || '',
+    min_tokens: 0, max_tokens: null, tier_label: (perClip.value ? nextVideoResolution.value : labels[intervals.length]) || '',
     input_price: null, output_price: null, cache_write_price: null,
     cache_read_price: null, per_request_price: null,
     sort_order: intervals.length

@@ -693,7 +693,7 @@ func checkBillingModeRequirements(p ChannelModelPricing) error {
 			)
 		}
 	}
-	if p.BillingMode == BillingModeVideo {
+	if p.BillingMode.IsVideo() {
 		hasDefaultPrice := p.PerRequestPrice != nil
 		hasTierPrice := false
 		for _, interval := range p.Intervals {
@@ -705,7 +705,7 @@ func checkBillingModeRequirements(p ChannelModelPricing) error {
 		if !hasDefaultPrice && !hasTierPrice {
 			return infraerrors.BadRequest(
 				"BILLING_MODE_MISSING_PRICE",
-				"per-request price or intervals required for video billing mode (per-second price or video resolution tier prices)",
+				"per-request price or intervals required for video billing mode (set the default or a resolution tier price)",
 			)
 		}
 	}

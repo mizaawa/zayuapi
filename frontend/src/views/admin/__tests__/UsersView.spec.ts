@@ -147,6 +147,25 @@ describe('admin UsersView', () => {
     vi.useRealTimers()
   })
 
+  it('does not attach global listeners or start the list after leaving during initialization', async () => {
+    let finish!: (data: unknown[]) => void
+    listEnabledDefinitions.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mount(UsersView, { shallow: true })
+    wrapper.unmount()
+    const windowEvents = vi.spyOn(window, 'addEventListener')
+    const documentEvents = vi.spyOn(document, 'addEventListener')
+    try {
+      finish([])
+      await flushPromises()
+      expect(listUsers).not.toHaveBeenCalled()
+      expect(windowEvents.mock.calls.some(([name]) => name === 'scroll')).toBe(false)
+      expect(documentEvents.mock.calls.some(([name]) => name === 'click')).toBe(false)
+    } finally {
+      windowEvents.mockRestore()
+      documentEvents.mockRestore()
+    }
+  })
+
   it('shows active, used, and created activity columns in order and requests last_used_at sort', async () => {
     const wrapper = mount(UsersView, {
       global: {

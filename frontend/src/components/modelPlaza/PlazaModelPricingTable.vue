@@ -222,6 +222,8 @@ import {
   BILLING_MODE_TOKEN,
   BILLING_MODE_IMAGE,
   BILLING_MODE_VIDEO,
+  BILLING_MODE_VIDEO_PER_REQUEST,
+  isVideoMode,
   type BillingMode
 } from '@/constants/channel'
 import type { PlazaModel, PlazaOfficialPricing } from '@/api/modelPlaza'
@@ -303,6 +305,7 @@ function billingModeLabel(m: PlazaModel): string {
     case 'token_peak': return t('admin.channels.billingMode.tokenPeak')
     case BILLING_MODE_IMAGE: return t('modelPlaza.table.perImage')
     case BILLING_MODE_VIDEO: return t('modelPlaza.table.perVideoSecond')
+    case BILLING_MODE_VIDEO_PER_REQUEST: return t('modelPlaza.table.perVideoRequest')
     default: return t('modelPlaza.table.perRequest')
   }
 }
@@ -326,7 +329,7 @@ function paidPerMillion(m: PlazaModel, value: number | null | undefined): string
 /** Media rates use the same independent multiplier as billing. */
 function usesIndependentMediaRate(m: PlazaModel): boolean {
   return (billingMode(m) === BILLING_MODE_IMAGE && props.imageRateIndependent === true)
-    || (billingMode(m) === BILLING_MODE_VIDEO && props.videoRateIndependent === true)
+    || (isVideoMode(billingMode(m)) && props.videoRateIndependent === true)
 }
 
 /** Effective multiplier for non-token prices. */
@@ -334,7 +337,7 @@ function requestRate(m: PlazaModel): number {
   if (billingMode(m) === BILLING_MODE_IMAGE && props.imageRateIndependent) {
     return props.imageRateMultiplier ?? 1
   }
-  if (billingMode(m) === BILLING_MODE_VIDEO && props.videoRateIndependent) {
+  if (isVideoMode(billingMode(m)) && props.videoRateIndependent) {
     return props.videoRateMultiplier ?? 1
   }
   return effectiveRate.value

@@ -9,19 +9,28 @@ import (
 type BillingMode string
 
 const (
-	BillingModeToken      BillingMode = "token"
-	BillingModeTokenPeak  BillingMode = "token_peak"
-	BillingModePerRequest BillingMode = "per_request"
-	BillingModeImage      BillingMode = "image"
-	BillingModeVideo      BillingMode = "video"
+	BillingModeToken           BillingMode = "token"
+	BillingModeTokenPeak       BillingMode = "token_peak"
+	BillingModePerRequest      BillingMode = "per_request"
+	BillingModeImage           BillingMode = "image"
+	BillingModeVideo           BillingMode = "video"             // per generated second
+	BillingModeVideoPerRequest BillingMode = "video_per_request" // per completed clip
 )
 
 func (m BillingMode) IsValid() bool {
 	switch m {
-	case BillingModeToken, BillingModeTokenPeak, BillingModePerRequest, BillingModeImage, BillingModeVideo, "":
+	case BillingModeToken, BillingModeTokenPeak, BillingModePerRequest, BillingModeImage, BillingModeVideo, BillingModeVideoPerRequest, "":
 		return true
 	}
 	return false
+}
+
+func (m BillingMode) IsVideo() bool {
+	return m == BillingModeVideo || m == BillingModeVideoPerRequest
+}
+
+func (m BillingMode) IsRequestBased() bool {
+	return m == BillingModePerRequest || m == BillingModeImage || m.IsVideo()
 }
 
 func (m BillingMode) IsValidUsageFilter() bool {

@@ -645,6 +645,7 @@ import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'
 import type { Channel, ChannelModelPricing, CreateChannelRequest, UpdateChannelRequest, AccountStatsPricingRule } from '@/api/admin/channels'
+import { isVideoMode } from '@/constants/channel'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
 import { mTokToPerToken, perTokenToMTok, apiIntervalsToForm, formIntervalsToAPI, findModelConflict, validateIntervals } from '@/components/admin/channel/types'
 import { pricingCurrencyFromConfig } from '@/utils/channelPricingCurrency'
@@ -1636,7 +1637,7 @@ async function handleSubmit() {
       const hasTierRequestPrice = (entry.intervals || []).some(interval => (
         interval.per_request_price != null && interval.per_request_price !== ''
       ))
-      if ((entry.billing_mode === 'per_request' || entry.billing_mode === 'image' || entry.billing_mode === 'video') &&
+      if ((entry.billing_mode === 'per_request' || entry.billing_mode === 'image' || isVideoMode(entry.billing_mode)) &&
           !hasDefaultRequestPrice && !hasTierRequestPrice) {
         appStore.showError(t('admin.channels.form.perRequestPriceRequired'))
         return

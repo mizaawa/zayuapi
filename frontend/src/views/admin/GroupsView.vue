@@ -126,6 +126,9 @@
       </template>
 
       <template #table>
+        <div v-if="!loading && ((hasVisibleUsageSummaryConsumer && usageLoading) || (hasVisibleCapacityColumn && capacityLoading))" class="px-4 py-2">
+          <PageLoader compact delayed :label="t(usageLoading && hasVisibleUsageSummaryConsumer ? 'admin.groups.columns.usage' : 'admin.groups.columns.capacity') + ' · ' + t('common.loading')" />
+        </div>
         <DataTable
           :columns="columns"
           :data="groups"
@@ -922,9 +925,7 @@
             <div
               class="max-h-64 space-y-2 overflow-y-auto p-2"
             >
-              <p v-if="createModelsListLoading" class="text-xs text-gray-500 dark:text-gray-400">
-                {{ t("admin.groups.modelsList.loading") }}
-              </p>
+              <PageLoader v-if="createModelsListLoading" compact delayed :label="t('admin.groups.modelsList.loading')" />
               <p
                 v-else-if="createModelsListState.items.length === 0"
                 class="text-xs text-gray-500 dark:text-gray-400"
@@ -2640,9 +2641,7 @@
             <div
               class="max-h-64 space-y-2 overflow-y-auto p-2"
             >
-              <p v-if="editModelsListLoading" class="text-xs text-gray-500 dark:text-gray-400">
-                {{ t("admin.groups.modelsList.loading") }}
-              </p>
+              <PageLoader v-if="editModelsListLoading" compact delayed :label="t('admin.groups.modelsList.loading')" />
               <p
                 v-else-if="editModelsListState.items.length === 0"
                 class="text-xs text-gray-500 dark:text-gray-400"
@@ -4126,7 +4125,7 @@
               v-if="compositeRoutesLoading"
               class="flex h-36 items-center justify-center text-sm text-gray-500 dark:text-gray-400"
             >
-              {{ t("common.loading") }}
+              <PageLoader compact delayed />
             </div>
             <div
               v-else-if="compositeRoutes.length === 0"
@@ -4372,7 +4371,8 @@
                   :disabled="compositePreviewLoading || !compositePreviewModel"
                   @click="previewCompositeRoute"
                 >
-                  <Icon name="play" size="sm" />
+                  <LoadingSpinner v-if="compositePreviewLoading" size="sm" />
+                  <Icon v-else name="play" size="sm" />
                 </button>
               </div>
 
@@ -4484,6 +4484,8 @@ import type { Column } from "@/components/common/types";
 import AppLayout from "@/components/layout/AppLayout.vue";
 import TablePageLayout from "@/components/layout/TablePageLayout.vue";
 import DataTable from "@/components/common/DataTable.vue";
+import PageLoader from "@/components/common/PageLoader.vue";
+import LoadingSpinner from "@/components/common/LoadingSpinner.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import BaseDialog from "@/components/common/BaseDialog.vue";
 import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
@@ -4976,6 +4978,9 @@ type GroupUsageSummary = {
 
 const usageMap = ref<Map<number, GroupUsageSummary>>(new Map());
 const usageLoading = ref(false);
+const capacityLoading = ref(false);
+let usageController: AbortController | null = null;
+let capacityController: AbortController | null = null;
 const capacityMap = ref<
   Map<
     number,
@@ -5810,9 +5815,13 @@ const loadUsageSummary = async () => {
     usageLoading.value = false;
     return;
   }
+  usageController?.abort();
+  const controller = new AbortController();
+  usageController = controller;
   usageLoading.value = true;
   try {
-    const data = await adminAPI.groups.getUsageSummary();
+    const data = await adminAPI.groups.getUsageSummary({ signal: controller.signal });
+    if (controller.signal.aborted) return;
     const map = new Map<number, GroupUsageSummary>();
     for (const item of data) {
       map.set(item.group_id, {
@@ -5823,27 +5832,30 @@ const loadUsageSummary = async () => {
     }
     usageMap.value = map;
   } catch (error) {
-    console.error("Error loading group usage summary:", error);
+    if (!controller.signal.aborted) console.error("Error loading group usage summary:", error);
   } finally {
-    usageLoading.value = false;
+    if (usageController === controller) {
+      usageController = null;
+      usageLoading.value = false;
+    }
   }
 };
 
 // 实时并发：表格可见时定时刷新容量汇总，乱序返回的旧结果直接丢弃。
 const CAPACITY_REFRESH_SECONDS = 10;
-let capacityRequestSeq = 0;
-let capacityRequestsInFlight = 0;
 let capacityRefreshTimer: ReturnType<typeof setInterval> | null = null;
 
-const loadCapacitySummary = async () => {
+const loadCapacitySummary = async (background = false) => {
   if (!hasVisibleCapacityColumn.value) {
     return;
   }
-  const seq = ++capacityRequestSeq;
-  capacityRequestsInFlight++;
+  capacityController?.abort();
+  const controller = new AbortController();
+  capacityController = controller;
+  capacityLoading.value = !background;
   try {
-    const data = await adminAPI.groups.getCapacitySummary();
-    if (seq !== capacityRequestSeq) return;
+    const data = await adminAPI.groups.getCapacitySummary({ signal: controller.signal });
+    if (controller.signal.aborted) return;
     const map = new Map<
       number,
       {
@@ -5861,16 +5873,19 @@ const loadCapacitySummary = async () => {
     }
     capacityMap.value = map;
   } catch (error) {
-    console.error("Error loading group capacity summary:", error);
+    if (!controller.signal.aborted) console.error("Error loading group capacity summary:", error);
   } finally {
-    capacityRequestsInFlight--;
+    if (capacityController === controller) {
+      capacityController = null;
+      capacityLoading.value = false;
+    }
   }
 };
 
 const refreshLiveCapacity = () => {
   if (typeof document !== "undefined" && document.hidden) return;
-  if (loading.value || capacityRequestsInFlight > 0) return;
-  void loadCapacitySummary();
+  if (loading.value || capacityController) return;
+  void loadCapacitySummary(true);
 };
 
 const platformAccentStyle = (platform: string) => ({
@@ -6975,7 +6990,10 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (capacityRefreshTimer) clearInterval(capacityRefreshTimer);
-  capacityRequestSeq++;
+  clearTimeout(searchTimeout);
+  abortController?.abort();
+  usageController?.abort();
+  capacityController?.abort();
   document.removeEventListener("click", handleClickOutside);
   accountSearchRunner.clearAll();
   clearAllAccountSearchState();

@@ -65,8 +65,8 @@ export interface ProviderList {
   overview: { provider_count: number; connected_count: number; upstream_total_balance: number }
 }
 
-export async function listProviders(page = 1, search = '', status = ''): Promise<ProviderList> {
-  const { data } = await apiClient.get<ProviderList>('/admin/providers', { params: { page, search, status } })
+export async function listProviders(page = 1, search = '', status = '', options?: { signal?: AbortSignal }): Promise<ProviderList> {
+  const { data } = await apiClient.get<ProviderList>('/admin/providers', { params: { page, search, status }, ...options })
   return data
 }
 export async function createProvider(input: ProviderInput): Promise<Provider> {

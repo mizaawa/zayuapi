@@ -5,7 +5,7 @@
         <span>{{ t(section.message) }}</span>
         <button type="button" class="btn btn-secondary" @click="section.retry">{{ t('common.refresh') }}</button>
       </div>
-      <UsageStatsCards :stats="lifetimeStats" :show-account-cost="false" :strike-standard-cost="true" cumulative />
+      <UsageStatsCards :stats="lifetimeStats" :loading="lifetimeStatsLoading" :show-account-cost="false" :strike-standard-cost="true" cumulative />
 
       <UsageAnalysisPanel
         v-model:start-date="startDate"
@@ -318,6 +318,7 @@ const endpointPathStats = ref<EndpointStat[]>([])
 
 const loading = ref(false)
 const logsError = ref(false)
+const lifetimeStatsLoading = ref(true)
 const groupStatsLoading = ref(false)
 const trendLoading = ref(false)
 const modelStatsLoading = ref(false)
@@ -458,6 +459,7 @@ const billingModeOptions = computed<SelectOption[]>(() => [
   { value: 'per_request', label: t('admin.usage.billingModePerRequest') },
   { value: 'image', label: t('admin.usage.billingModeImage') },
   { value: 'video', label: t('admin.usage.billingModeVideo') },
+  { value: 'video_per_request', label: t('admin.usage.billingModeVideoPerRequest') },
 ])
 
 const apiKeys = ref<ApiKey[]>([])
@@ -537,6 +539,7 @@ const loadLogs = async () => {
 
 const loadLifetimeStats = async () => {
   const controller = startRequest('totals')
+  lifetimeStatsLoading.value = true
   sectionErrors.totals = false
   try {
     const stats = await fetchUsageWithRetry(
@@ -550,6 +553,8 @@ const loadLifetimeStats = async () => {
     }
   } catch {
     if (isCurrentRequest('totals', controller)) sectionErrors.totals = true
+  } finally {
+    if (isCurrentRequest('totals', controller)) lifetimeStatsLoading.value = false
   }
 }
 

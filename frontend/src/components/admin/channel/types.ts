@@ -1,3 +1,4 @@
+import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS } from '@/constants/channel'
 import type { TokenWindow } from '@/utils/tokenPriceWindows'
 import type { BillingMode, PricingInterval } from '@/api/admin/channels'
 
@@ -142,6 +143,19 @@ export function validateIntervals(
     if (err) return err
   }
 
+  if (mode === BILLING_MODE_VIDEO_PER_REQUEST) {
+    const seen = new Set<string>()
+    for (const [i, iv] of intervals.entries()) {
+      const label = iv.tier_label.trim().toLowerCase()
+      if (!VIDEO_RESOLUTIONS.some(resolution => resolution === label) || seen.has(label)) {
+        return intervalValidationMessage(t, 'videoResolution', { index: i + 1 })
+      }
+      if (iv.per_request_price == null || iv.per_request_price === '') {
+        return intervalValidationMessage(t, 'videoPriceRequired', { index: i + 1 })
+      }
+      seen.add(label)
+    }
+  }
   // per_request / image 模式按 tier_label 匹配，不做 token 区间重叠校验
   if (mode !== 'token') return null
   return checkIntervalOverlap(sorted, t)

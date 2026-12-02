@@ -13,11 +13,12 @@ import (
 type BillingMode = domain.BillingMode
 
 const (
-	BillingModeToken      = domain.BillingModeToken
-	BillingModeTokenPeak  = domain.BillingModeTokenPeak
-	BillingModePerRequest = domain.BillingModePerRequest
-	BillingModeImage      = domain.BillingModeImage
-	BillingModeVideo      = domain.BillingModeVideo
+	BillingModeToken           = domain.BillingModeToken
+	BillingModeTokenPeak       = domain.BillingModeTokenPeak
+	BillingModePerRequest      = domain.BillingModePerRequest
+	BillingModeImage           = domain.BillingModeImage
+	BillingModeVideo           = domain.BillingModeVideo
+	BillingModeVideoPerRequest = domain.BillingModeVideoPerRequest
 )
 
 const (
@@ -231,7 +232,20 @@ func ValidateIntervals(intervals []PricingInterval, mode BillingMode) error {
 	}
 
 	// per_request / image / video 模式按 tier_label 匹配，不做 token 区间重叠校验
-	if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
+	if mode == BillingModeVideoPerRequest {
+		seen := make(map[string]bool, len(intervals))
+		for i, iv := range intervals {
+			resolution, ok := normalizeVideoBillingResolution(iv.TierLabel)
+			if !ok || !strings.EqualFold(strings.TrimSpace(iv.TierLabel), resolution) {
+				return fmt.Errorf("video tier #%d: expected a resolution (480p, 720p, 768p, 1080p, 2k or 4k)", i+1)
+			}
+			if seen[resolution] || iv.PerRequestPrice == nil {
+				return fmt.Errorf("video tier #%d: each resolution needs a unique per-video price", i+1)
+			}
+			seen[resolution] = true
+		}
+	}
+	if mode.IsRequestBased() {
 		return nil
 	}
 	return validateIntervalOverlap(sorted)

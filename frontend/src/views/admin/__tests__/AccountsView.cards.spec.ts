@@ -178,6 +178,29 @@ describe('admin AccountsView account cards', () => {
     getAllGroups.mockResolvedValue([])
   })
 
+  it('never restarts polling when the slow initial proxy list resolves after navigation', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem('account-auto-refresh', JSON.stringify({ enabled: true, interval_seconds: 5 }))
+    let finish!: (rows: unknown[]) => void
+    getAllProxies.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    getBatchTodayStats.mockImplementationOnce(() => new Promise(() => {}))
+    listAccounts.mockResolvedValue({ items: [account(1)], total: 1, page: 1, page_size: 20, pages: 1 })
+    const wrapper = mountView()
+    try {
+      await flushPromises()
+      wrapper.unmount()
+      expect(getBatchTodayStats.mock.calls[0][1].signal.aborted).toBe(true)
+      finish([])
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(listWithEtag).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
+  })
+
   it('shows six stat tiles: load and both rates, then today, with last use for non-key accounts', async () => {
     const wrapper = await mountWith(
       [

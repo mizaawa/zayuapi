@@ -1,5 +1,5 @@
 <template>
-  <div class="page-loader" :class="{ 'is-compact': compact }" role="status" aria-live="polite">
+  <div class="page-loader" :class="{ 'is-compact': compact, 'is-delayed': delayed }" role="status" aria-live="polite">
     <span class="page-loader-mark" aria-hidden="true">
       <span class="page-loader-ring"></span>
       <span class="page-loader-core"></span>
@@ -15,6 +15,8 @@ defineProps<{
   label?: string
   /** Smaller variant for in-card loading states. */
   compact?: boolean
+  /** Avoid flashing the indicator for fast reads; no JS timer or extra request. */
+  delayed?: boolean
 }>()
 
 const { t } = useI18n()
@@ -33,6 +35,10 @@ const { t } = useI18n()
   font-weight: 600;
   color: var(--md-sys-color-on-surface-variant);
   animation: page-loader-in 220ms var(--theme-ease-out) both;
+}
+
+.page-loader.is-delayed {
+  animation-delay: 250ms;
 }
 
 .page-loader.is-compact {
@@ -114,10 +120,7 @@ const { t } = useI18n()
     animation: none;
   }
 
-  .page-loader-ring {
-    animation-duration: 2.4s;
-  }
-
+  .page-loader-ring,
   .page-loader-core {
     animation: none;
   }

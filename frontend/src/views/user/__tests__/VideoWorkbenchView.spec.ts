@@ -36,6 +36,20 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('VideoWorkbenchView', () => {
+  it('waits for the first task read before reporting an empty task list', async () => {
+    let finish!: (response: object) => void
+    mocks.list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = create()
+    await wrapper.get('#video-tasks-tab').trigger('click')
+    const panel = wrapper.get('#video-tasks-panel')
+    expect(panel.find('[role="status"]').exists()).toBe(true)
+    expect(panel.text()).not.toContain('videoWorkbench.emptyTasks')
+    finish({ settings, tasks: [] })
+    await flushPromises()
+    expect(panel.find('[role="status"]').exists()).toBe(false)
+    expect(panel.text()).toContain('videoWorkbench.emptyTasks')
+  })
+
   it('defaults to square auto resolution and forwards each selected tier', async () => {
     const wrapper = create(); await flushPromises()
     expect(wrapper.get('.ratio-options .selected').text()).toBe('1:1')
