@@ -95,6 +95,19 @@ func TestMediaProtocolSoraResolutionAliasAndReferenceConflicts(t *testing.T) {
 	}
 }
 
+func TestSoraVideoMultipartConflictingResolutionAliases(t *testing.T) {
+	account := customVideoTestAccount()
+	account.Credentials["media_protocol"] = "sora"
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	require.NoError(t, w.WriteField("model", "relay-video"))
+	require.NoError(t, w.WriteField("resolution", "480p"))
+	require.NoError(t, w.WriteField("resolution_name", "720p"))
+	require.NoError(t, w.Close())
+	_, err := VideoGenerationBillingResult(context.Background(), account, GrokMediaEndpointVideosGenerations, body.Bytes(), w.FormDataContentType())
+	require.ErrorContains(t, err, "conflicting video resolutions")
+}
+
 func TestMediaProtocolEightYesVideo(t *testing.T) {
 	account := &Account{Credentials: map[string]any{"media_protocol": "8yes", "base_url": "https://provider.example/v1"}, Platform: PlatformCustom, Type: AccountTypeAPIKey}
 	body, err := normalizeVideoProtocolBody(context.Background(), account, []byte(`{"model":"wan-3.0-720p","seconds":"4","ratio":"1:1","resolution":"auto","referenceImages":["https://example.com/a.png"],"referenceAudios":["https://example.com/a.mp3"]}`))

@@ -91,12 +91,14 @@ func prepareSeedanceCreate(account *Account, body []byte) (*preparedMediaRequest
 	}
 	model := info.Model
 	info.Model = account.GetMappedModel(model)
-	info.DurationSeconds = max(0, info.RawDurationSeconds)
-	if account.Platform == PlatformCustom {
-		info = normalizeCustomVideoRequestInfo(info)
-	} else if info.ResolutionValid {
-		info.GrokResolution = info.Resolution
+	// Ark receives the native JSON intact. Non-native aliases (seconds,
+	// size, resolution_name) do not establish what the provider will render.
+	info.DurationSeconds = 0
+	if gjson.GetBytes(body, "duration").Exists() {
+		info.DurationSeconds = max(0, info.RawDurationSeconds)
 	}
+	info.GrokResolution, info.ResolutionValid = normalizeVideoBillingResolution(gjson.GetBytes(body, "resolution").String())
+	info.Resolution = info.GrokResolution
 	body, err = sjson.SetBytes(body, "model", info.Model)
 	if err != nil {
 		return nil, err

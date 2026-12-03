@@ -68,13 +68,16 @@ type MediaBillingRepository interface {
 }
 
 func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAIRecordUsageInput) (*MediaBillingReservation, error) {
+	if input == nil || input.Result == nil {
+		return nil, errors.New("media usage result is required")
+	}
 	copyInput := *input
 	if isVideoUsageResult(input.Result) {
 		copyInput.APIKey = s.apiKeyWithFreshGroupMediaPricing(ctx, input.APIKey)
-		model, pricing := s.resolveVideoPricing(ctx, copyInput.APIKey, openAIUsageBillingModels(input))
-		copyInput.videoCard = &videoAdmissionCard{model: model, pricing: pricing}
+		card := s.resolveVideoPricing(ctx, copyInput.APIKey, openAIUsageBillingModels(input), input.Account)
+		copyInput.videoCard = card
 		custom := isCustomVideoBillingRequest(copyInput.APIKey, input.Account)
-		resolution, seconds := videoUsageDimensions(model, input.Result, custom, pricing != nil && pricing.Mode == BillingModeVideoPerRequest)
+		resolution, seconds := videoUsageDimensions(card.model, input.Result, custom, card.pricing.hasVideoClipDurationTiers())
 		if err := s.validateVideoAdmission(ctx, copyInput.APIKey, input.Result.Model, custom, copyInput.videoCard, resolution, seconds); err != nil {
 			return nil, err
 		}
@@ -101,7 +104,7 @@ func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAI
 		return nil, errors.New("media price is unavailable")
 	}
 	reservation := &MediaBillingReservation{ID: copyInput.BillingRequestID, Quote: *quote, WorkbenchKind: input.WorkbenchKind, MediaProtocol: input.Account.MediaProtocol()}
-	reservation.VideoClipQuoteLocked = copyInput.videoCard.hasDurationTiers()
+	reservation.VideoClipQuoteLocked = copyInput.videoCard != nil && copyInput.videoCard.pricing.hasVideoClipDurationTiers()
 	reservation.ImagePricing = imagePricing
 	reservation.WorkbenchDelivery = input.WorkbenchKind == "video"
 	if input.APIKey.GroupID != nil {

@@ -43,10 +43,14 @@ type partialUsageBillingRepo struct {
 	reservations map[string]*service.MediaBillingReservation
 	refunded     int
 	bindMediaErr error
+	applied      chan service.UsageBillingCommand // optional notification for asynchronous workbench delivery
 }
 
 func (r *partialUsageBillingRepo) Apply(_ context.Context, cmd *service.UsageBillingCommand) (*service.UsageBillingApplyResult, error) {
 	r.commands = append(r.commands, cmd)
+	if r.applied != nil {
+		r.applied <- *cmd
+	}
 	return &service.UsageBillingApplyResult{Applied: true}, nil
 }
 

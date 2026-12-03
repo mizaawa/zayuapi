@@ -230,8 +230,11 @@ func TestCustomVideoRefundHistorical(t *testing.T) {
 	exec(`INSERT INTO usage_billing_dedup(request_id,api_key_id,request_fingerprint) VALUES ($1,$2,repeat('0',64))`, service.GrokMediaVideoRefundRequestID(strings.TrimPrefix(notCredited.Command.RequestID, "video:")), f.key.ID)
 	migration, err := migrations.FS.ReadFile("235_custom_video_refund_usage.sql")
 	require.NoError(t, err)
+	precision, err := migrations.FS.ReadFile("235_custom_video_refund_usage_precision.sql")
+	require.NoError(t, err)
 	for range 2 {
 		exec(string(migration))
+		exec(string(precision))
 		f.money(tx, 95, "SELECT balance FROM users WHERE id=$1", f.user.ID)
 		f.counter(tx, "0001-01-01", 10, 16, 8)
 		f.counter(tx, f.at.Format("2006-01-02"), 10, 16, 8)
@@ -242,4 +245,70 @@ func TestCustomVideoRefundHistorical(t *testing.T) {
 			f.money(tx, 5, `SELECT actual_cost FROM usage_logs WHERE api_key_id=$1 AND request_id=$2`, f.key.ID, id)
 		}
 	}
+}
+
+func TestCustomVideoRefundPurgedMediaReservation(t *testing.T) {
+	f := newVideoRefundFixture(t)
+	r := f.media()
+	ctx := t.Context()
+	f.balance(95)
+	// An older display row may have retained the gross upstream price as well.
+	_, err := integrationDB.ExecContext(ctx, `UPDATE usage_logs SET total_cost=8,account_stats_cost=NULL WHERE request_id=$1 AND api_key_id=$2`, r.ID, f.key.ID)
+	require.NoError(t, err)
+	_, err = integrationDB.ExecContext(ctx, `DELETE FROM usage_logs WHERE request_id=$1 AND api_key_id=$2`, r.ID, f.key.ID)
+	require.NoError(t, err)
+	f.counter(integrationDB, "0001-01-01", 5, 8, 4)
+	for i := range 2 {
+		refunded, err := f.billing.RefundMedia(ctx, r.ID)
+		require.NoError(t, err)
+		require.Equal(t, i == 0, refunded != nil)
+		f.balance(100)
+	}
+	for _, day := range []string{"0001-01-01", f.at.Format("2006-01-02")} {
+		f.counter(integrationDB, day, 0, 0, 0)
+		f.money(integrationDB, 1, `SELECT sum(requests) FROM usage_counters WHERE user_id=$1 AND bucket_date=$2::date`, f.user.ID, day)
+	}
+	f.money(integrationDB, 0, `SELECT count(*) FROM usage_logs WHERE request_id=$1 AND api_key_id=$2`, r.ID, f.key.ID)
+	f.money(integrationDB, 0, `SELECT count(*) FROM usage_counter_refunds WHERE request_id=$1 AND api_key_id=$2`, r.ID, f.key.ID)
+}
+
+func TestCustomVideoRefundWalletPrecision(t *testing.T) {
+	f := newVideoRefundFixture(t)
+	id := "media:" + uniqueNano()
+	quote := f.quote(id, f.key.ID)
+	quote.Command.BalanceCost = 0.30000000000000004
+	r := &service.MediaBillingReservation{ID: id, GroupID: f.group.ID, Quote: quote}
+	require.NoError(t, f.billing.ReserveMedia(t.Context(), r))
+	f.balance(99.7)
+	refunded, err := f.billing.RefundMedia(t.Context(), id)
+	require.NoError(t, err)
+	require.NotNil(t, refunded)
+	f.balance(100)
+
+	tx := testTx(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := tx.ExecContext(t.Context(), query, args...)
+		require.NoError(t, err)
+	}
+	proof := func(want float64) {
+		t.Helper()
+		f.money(tx, want, `SELECT custom_video_full_refund(id,api_key_id,user_id,account_id,group_id)::int FROM media_billing_reservations WHERE id=$1`, id)
+	}
+	proof(1)
+	exec(`UPDATE media_billing_events SET amount=amount-0.00000001 WHERE reservation_id=$1 AND ordinal=3`, id)
+	proof(0) // even one ledger unit short is not full
+	exec(`UPDATE usage_logs SET actual_cost=0.3,total_cost=8,account_stats_cost=NULL WHERE request_id=$1`, id)
+	fix, err := migrations.FS.ReadFile("235_custom_video_refund_usage_precision.sql")
+	require.NoError(t, err)
+	exec(string(fix))
+	f.counter(tx, "0001-01-01", 0.3, 8, 4)
+	exec(`UPDATE media_billing_events SET amount=0.3 WHERE reservation_id=$1 AND ordinal=3`, id)
+	for range 2 {
+		exec(string(fix))
+		f.counter(tx, "0001-01-01", 0, 0, 0)
+		f.money(tx, 100, "SELECT balance FROM users WHERE id=$1", f.user.ID)
+	}
+	exec(`UPDATE media_billing_reservations SET quote=jsonb_set(jsonb_set(quote,'{quote,usage,VideoCount}','0'),'{quote,usage,BillingMode}','"image"') WHERE id=$1`, id)
+	proof(0) // media: by itself is not a video identity
 }

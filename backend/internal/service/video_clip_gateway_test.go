@@ -5,9 +5,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"testing"
+
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
 type videoClipLedger struct {
@@ -104,7 +105,7 @@ func TestVideoClipGapCannotFallBackOrRecordZero(t *testing.T) {
 		require.Nil(t, logs.lastLog)
 	}
 	in.Result.VideoDurationSeconds = 6
-	cost, err := s.calculateOpenAIRecordUsageCost(ctx, in.Result, in.APIKey, []string{model, "cheap-alias"}, 1, 1, 1, 1, UsageTokens{}, "", false, in.Account)
+	cost, err := s.calculateOpenAIRecordUsageCost(ctx, in.Result, in.APIKey, []string{model, "cheap-alias"}, 1, 1, 1, 1, UsageTokens{}, "", false)
 	require.NoError(t, err)
 	require.Equal(t, 6.0, cost.TotalCost, "two clips, not twelve seconds")
 }
@@ -132,4 +133,93 @@ func TestVideoClipAdmissionPreservesUnknownAndProviderDefaultDuration(t *testing
 			require.Equal(t, "720p", result.VideoResolution)
 		})
 	}
+}
+
+func TestVideoClipCustomMultiClipTaskChargesAllClipsOnce(t *testing.T) {
+	const model = "relay-video"
+	ctx := context.Background()
+	acct := customVideoTestAccount()
+	body := []byte(`{"model":"relay-video","prompt":"waves","n":2,"resolution":"720p","duration":4}`)
+	units, err := VideoGenerationBillingResult(ctx, acct, GrokMediaEndpointVideosGenerations, body, "application/json")
+	require.NoError(t, err)
+	require.Equal(t, 2, units.VideoCount)
+	require.Equal(t, 4, units.VideoDurationSeconds)
+	lo, hi, unit := 4, 4, 2.5
+	group := &Group{ID: 3, Platform: PlatformCustom, RateMultiplier: 1, ModelPricing: []ChannelModelPricing{{Platform: PlatformCustom, Models: []string{model}, BillingMode: BillingModeVideoPerRequest, Intervals: []PricingInterval{{TierLabel: "720p", StartSeconds: &lo, EndSeconds: &hi, PerRequestPrice: &unit}}}}}
+	s := newOpenAIRecordUsageServiceForTest(&openAIRecordUsageLogRepoStub{}, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+	s.resolver = NewModelPricingResolver(nil, s.billingService)
+	ledger := &videoClipLedger{commands: map[string]UsageBillingCommand{}}
+	s.usageBillingRepo, s.billingCacheService = ledger, nil
+	in := &OpenAIRecordUsageInput{Result: units, APIKey: &APIKey{ID: 101, Group: group, GroupID: &group.ID}, Account: acct, User: &User{ID: 201}}
+	r, err := s.PrechargeMedia(ctx, in)
+	require.NoError(t, err)
+	require.Equal(t, 2, r.Quote.Usage.VideoCount)
+	require.Equal(t, 4, *r.Quote.Usage.VideoDurationSeconds)
+	require.Equal(t, 5.0, r.Quote.Command.BalanceCost, "two clips at 2.5, not one task or eight seconds")
+	ledger.restored = *r
+	for i := 0; i < 2; i++ {
+		handled, err := s.ReconcileMediaTask(ctx, "task-1", 201, 101, []byte(`{"status":"completed","n":1,"duration":8}`))
+		require.NoError(t, err)
+		require.True(t, handled)
+	}
+	require.Len(t, ledger.commands, 1)
+	require.Equal(t, 5.0, ledger.commands[r.ID].BalanceCost)
+	require.Equal(t, 2, ledger.staged.Usage.VideoCount)
+	require.Equal(t, 4, *ledger.staged.Usage.VideoDurationSeconds)
+}
+
+func TestVideoClipSingleOutputProtocolsRejectMultipleClips(t *testing.T) {
+	for _, tc := range []struct {
+		name, proto string
+		endpoint    GrokMediaEndpoint
+		body        string
+	}{
+		{"sora", "sora", GrokMediaEndpointVideosGenerations, `{"model":"sora-2","size":"1280x720","seconds":"4","n":2}`},
+		{"8yes", "8yes", GrokMediaEndpointVideosGenerations, `{"model":"videos-mini-720p","duration":4,"n":2}`},
+		{"ark", "", SeedanceEndpointCreate, `{"model":"ark","content":[{"type":"text","text":"waves"}],"duration":4,"n":2}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := customVideoTestAccount()
+			a.Credentials["media_protocol"] = tc.proto
+			result, err := VideoGenerationBillingResult(context.Background(), a, tc.endpoint, []byte(tc.body), "application/json")
+			var invalid *MediaRequestValidationError
+			require.ErrorAs(t, err, &invalid)
+			require.Nil(t, result)
+			require.Contains(t, err.Error(), "one")
+		})
+	}
+}
+
+func TestVideoClipTokenAliasDoesNotBillLegacyImageCount(t *testing.T) {
+	ctx := context.Background()
+	price, image := 0.25, 9.0
+	group := &Group{ID: 3, Platform: PlatformGrok, ImagePrice1K: &image, ModelPricing: []ChannelModelPricing{{Platform: PlatformGrok, Models: []string{"metered-alias"}, BillingMode: BillingModeToken, OutputPrice: &price}}}
+	s := newOpenAIRecordUsageServiceForTest(&openAIRecordUsageLogRepoStub{}, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
+	s.resolver = NewModelPricingResolver(nil, s.billingService)
+	result := &OpenAIForwardResult{Model: "public-video", UpstreamModel: "metered-alias", ImageCount: 1, VideoCount: 1, VideoDurationSeconds: 4}
+	cost, err := s.calculateOpenAIRecordUsageCost(ctx, result, &APIKey{Group: group}, []string{"public-video", "metered-alias"}, 1, 1, 1, 1, UsageTokens{OutputTokens: 4}, "", false)
+	require.NoError(t, err)
+	require.Equal(t, string(BillingModeToken), cost.BillingMode)
+	require.Equal(t, 1.0, cost.TotalCost)
+}
+
+func TestVideoClipRangedCardsDoNotInventMissingDimensions(t *testing.T) {
+	ctx := context.Background()
+	lo, hi, unit := 4, 6, 2.5
+	pricing := &ResolvedPricing{Mode: BillingModeVideoPerRequest, DefaultPerRequestPrice: 1, RequestTiers: []PricingInterval{{TierLabel: "480p", StartSeconds: &lo, EndSeconds: &hi, PerRequestPrice: &unit}}}
+	svc := &OpenAIGatewayService{}
+	card := &videoAdmissionCard{model: "grok-imagine-video", pricing: pricing}
+	r, err := VideoGenerationBillingResult(ctx, &Account{Platform: PlatformGrok}, GrokMediaEndpointVideosGenerations, []byte(`{"model":"grok-imagine-video","duration":4}`), "application/json")
+	require.NoError(t, err)
+	res, seconds := videoUsageDimensions(card.model, r, false, pricing.hasVideoClipDurationTiers())
+	require.Empty(t, res)
+	require.ErrorIs(t, svc.validateVideoAdmission(ctx, nil, card.model, false, card, res, seconds), ErrVideoClipTierUnavailable)
+	pricing.RequestTiers[0].StartSeconds, pricing.RequestTiers[0].EndSeconds = nil, nil
+	res, seconds = videoUsageDimensions(card.model, r, false, pricing.hasVideoClipDurationTiers())
+	require.Equal(t, "480p", res)
+	require.NoError(t, svc.validateVideoAdmission(ctx, nil, card.model, false, card, res, seconds))
+	r, err = VideoGenerationBillingResult(ctx, customVideoTestAccount(), SeedanceEndpointCreate, []byte(`{"model":"ark","content":[{"type":"text","text":"waves"}],"seconds":4,"resolution_name":"480p"}`), "application/json")
+	require.NoError(t, err)
+	require.Zero(t, r.VideoDurationSeconds)
+	require.Empty(t, r.VideoResolution)
 }

@@ -129,33 +129,12 @@ func normalizeVideoProtocolBody(ctx context.Context, account *Account, body []by
 			return nil, fmt.Errorf("invalid video resolution")
 		}
 	}
-	resolution := strings.ToLower(strings.TrimSpace(readString("resolution")))
-	resolutionName := strings.ToLower(strings.TrimSpace(readString("resolution_name")))
-	autoResolution := resolution == "auto" || resolutionName == "auto"
+	resolution, err := soraVideoResolution(readString("resolution"), readString("resolution_name"))
+	if err != nil {
+		return nil, err
+	}
 	delete(values, "resolution_name")
-	for _, candidate := range []string{resolution, resolutionName} {
-		if candidate == "" || candidate == "auto" {
-			continue
-		}
-		if _, valid := normalizeVideoBillingResolution(candidate); !valid {
-			return nil, fmt.Errorf("invalid video resolution")
-		}
-	}
-	if resolution != "" && resolution != "auto" && resolutionName != "" && resolutionName != "auto" {
-		primary, _ := normalizeVideoBillingResolution(resolution)
-		alias, _ := normalizeVideoBillingResolution(resolutionName)
-		if primary != alias {
-			return nil, fmt.Errorf("conflicting video resolutions")
-		}
-	}
-	if resolution == "" || resolution == "auto" {
-		resolution = resolutionName
-	}
-	if resolution == "auto" || (resolution == "" && autoResolution) {
-		resolution = "720p"
-	}
 	if resolution != "" {
-		resolution, _ = normalizeVideoBillingResolution(resolution)
 		set("resolution", resolution)
 	}
 	readSeconds := func(key string) (int, error) {
@@ -255,20 +234,59 @@ func normalizeVideoProtocolBody(ctx context.Context, account *Account, body []by
 	return json.Marshal(values)
 }
 
-func rejectSoraVideoAudioReferences(body []byte, contentType string) error {
+// JSON and native multipart inputs must agree on any explicit resolution aliases.
+func soraVideoResolution(primary, alias string) (string, error) {
+	var resolution string
+	var auto bool
+	for _, value := range []string{primary, alias} {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if strings.EqualFold(value, "auto") {
+			auto = true
+			continue
+		}
+		tier, valid := normalizeVideoBillingResolution(value)
+		if !valid {
+			return "", fmt.Errorf("invalid video resolution")
+		}
+		if resolution != "" && resolution != tier {
+			return "", fmt.Errorf("conflicting video resolutions")
+		}
+		resolution = tier
+	}
+	if resolution == "" && auto {
+		return "720p", nil
+	}
+	return resolution, nil
+}
+
+func validateSoraVideoInput(body []byte, contentType string) error {
 	mediaType, params, err := mime.ParseMediaType(contentType)
 	if err == nil && strings.EqualFold(mediaType, "multipart/form-data") {
 		if params["boundary"] == "" {
 			return fmt.Errorf("invalid video multipart request")
 		}
 		reader := multipart.NewReader(bytes.NewReader(body), params["boundary"])
+		aliases := map[string]string{}
 		for {
 			part, nextErr := reader.NextPart()
 			if nextErr == io.EOF {
-				return nil
+				_, err := soraVideoResolution(aliases["resolution"], aliases["resolution_name"])
+				return err
 			}
 			if nextErr != nil {
 				return fmt.Errorf("invalid video multipart request")
+			}
+			if name := part.FormName(); name == "resolution" || name == "resolution_name" {
+				value, readErr := io.ReadAll(io.LimitReader(part, 65))
+				_ = part.Close()
+				if _, duplicate := aliases[name]; duplicate || part.FileName() != "" || readErr != nil || len(value) > 64 {
+					return fmt.Errorf("invalid video resolution")
+				}
+				aliases[name] = string(value)
+				continue
 			}
 			if !isSoraVideoAudioReferenceField(part.FormName()) {
 				_ = part.Close()

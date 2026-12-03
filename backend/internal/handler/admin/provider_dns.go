@@ -19,8 +19,8 @@ import (
 )
 
 var (
-	errProviderDNS           = errors.New("Provider DNS lookup did not return a usable public address; check the server's DNS or Fake-IP settings")
-	errProviderUnsafeAddress = errors.New("Provider resolves to a non-public address; use a public HTTPS endpoint")
+	errProviderDNS           = errors.New("provider DNS lookup did not return a usable public address; check the server's DNS or Fake-IP settings")
+	errProviderUnsafeAddress = errors.New("provider resolves to a non-public address; use a public HTTPS endpoint")
 	providerFakeRange        = netip.MustParsePrefix("198.18.0.0/15")
 	// Fixed HTTPS endpoint, no cookies, redirects, environment proxies or credentials. Only used when
 	// every local answer is synthetic. The system TLS trust store authenticates the DNS service.

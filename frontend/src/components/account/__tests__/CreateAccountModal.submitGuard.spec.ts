@@ -128,7 +128,10 @@ describe('CreateAccountModal submit guard', () => {
     await flushPromises()
 
     expect(createAccountMock).toHaveBeenCalledTimes(1)
-    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({ concurrency: 0 }))
+    expect(createAccountMock).toHaveBeenCalledWith(
+      expect.objectContaining({ concurrency: 0 }),
+      expect.stringMatching(/^account-create-[a-f0-9]{32}$/),
+    )
     expect(wrapper.emitted('created')).toHaveLength(1)
     wrapper.unmount()
   })

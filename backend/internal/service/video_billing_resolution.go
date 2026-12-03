@@ -64,6 +64,14 @@ func NormalizeVideoBillingResolutionOrDefault(resolution string) string {
 }
 
 func NormalizeVideoBillingResolutionForModelOrDefault(model, resolution, size string) string {
+	if known := videoBillingResolutionForModel(model, resolution, size); known != "" {
+		return known
+	}
+	return VideoBillingResolution480P
+}
+
+// The historical 480p fallback is a price default, not evidence of the wire size.
+func videoBillingResolutionForModel(model, resolution, size string) string {
 	if normalized, ok := normalizeVideoBillingResolution(resolution); ok {
 		return normalized
 	}
@@ -86,7 +94,7 @@ func NormalizeVideoBillingResolutionForModelOrDefault(model, resolution, size st
 	if normalized, ok := normalizeVideoBillingResolution(size); ok {
 		return normalized
 	}
-	return VideoBillingResolution480P
+	return ""
 }
 
 func normalizeVideoBillingResolution(resolution string) (string, bool) {

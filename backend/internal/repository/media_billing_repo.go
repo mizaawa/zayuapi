@@ -289,12 +289,22 @@ func (r *usageBillingRepository) refundMedia(ctx context.Context, id string, que
 	if err := writeMediaBillingEvent(ctx, tx, id, 3, "refunded", cmd.BalanceCost+cmd.SubscriptionCost); err != nil {
 		return nil, err
 	}
-	usage := service.MediaRefundUsage(reservation.Quote)
-	if err := writeMediaUsageLog(ctx, tx, &usage); err != nil {
-		return nil, err
-	}
 	if _, err := tx.ExecContext(ctx, `UPDATE media_billing_reservations SET state='refunded',updated_at=NOW() WHERE id=$1`, id); err != nil {
 		return nil, err
+	}
+	// A purged provisional log already counted this request. Consume its receipt
+	// instead of inserting a second request and losing the original debit.
+	var purged bool
+	if reservation.WorkbenchKind == "" && cmd.BalanceCost > 0 && cmd.SubscriptionCost == 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT reverse_purged_media_video_usage($1,$2)`, id, cmd.APIKeyID).Scan(&purged); err != nil {
+			return nil, err
+		}
+	}
+	if !purged {
+		usage := service.MediaRefundUsage(reservation.Quote)
+		if err := writeMediaUsageLog(ctx, tx, &usage); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

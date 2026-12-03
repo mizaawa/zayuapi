@@ -793,22 +793,29 @@ type preparedMediaRequest struct {
 // Resolve protocol defaults and account model mapping before extracting the
 // paid dimensions. The gateway quote and the wire request use this same path.
 func prepareCompatibleMediaRequest(ctx context.Context, account *Account, endpoint GrokMediaEndpoint, body []byte, contentType string) (*preparedMediaRequest, error) {
-	if endpoint.IsVideoGenerationRequest() && !validMediaProtocol(account.MediaProtocol()) {
+	if account == nil {
+		return nil, fmt.Errorf("video account is required")
+	}
+	protocol := account.MediaProtocol()
+	// Quotes can be requested with only the protocol credential loaded. Use
+	// the same adapter as a fully hydrated Custom account in that case.
+	customMedia := account.Platform == PlatformCustom || (account.Platform == "" && protocol != "")
+	if endpoint.IsVideoGenerationRequest() && !validMediaProtocol(protocol) {
 		return nil, fmt.Errorf("%s", mediaProtocolValidationMessage())
 	}
 	if endpoint.IsVideoGenerationRequest() {
 		if err := validateVideoBillingFields(body, contentType); err != nil {
 			return nil, err
 		}
-		if account.Platform == PlatformCustom && account.MediaProtocol() == "sora" {
-			if err := rejectSoraVideoAudioReferences(body, contentType); err != nil {
+		if customMedia && protocol == "sora" {
+			if err := validateSoraVideoInput(body, contentType); err != nil {
 				return nil, err
 			}
 		}
 	}
 	var err error
 	soraBridgeRequest := soraBridgeVideoRequest{}
-	if account.Platform == PlatformCustom && endpoint == GrokMediaEndpointVideosGenerations && IsSoraVideoBridge(ctx) {
+	if customMedia && endpoint == GrokMediaEndpointVideosGenerations && IsSoraVideoBridge(ctx) {
 		soraBridgeRequest, err = parseSoraBridgeVideoRequest(body, contentType)
 		if err != nil {
 			return nil, err
@@ -823,13 +830,13 @@ func prepareCompatibleMediaRequest(ctx context.Context, account *Account, endpoi
 	if err != nil {
 		return nil, err
 	}
-	if account.Platform == PlatformCustom && endpoint.IsVideoGenerationRequest() {
-		if endpoint == GrokMediaEndpointVideosGenerations && account.MediaProtocol() == "8yes" {
+	if customMedia && endpoint.IsVideoGenerationRequest() {
+		if endpoint == GrokMediaEndpointVideosGenerations && protocol == "8yes" {
 			body, contentType, err = normalizeEightYesVideoRequest(body, contentType)
 			if err != nil {
 				return nil, err
 			}
-		} else if protocol := account.MediaProtocol(); endpoint == GrokMediaEndpointVideosGenerations && protocol == "sora" {
+		} else if endpoint == GrokMediaEndpointVideosGenerations && protocol == "sora" {
 			// Normalize explicit provider defaults before parsing usage so
 			// forwarding, precharge and final billing agree on the parameters.
 			body, err = normalizeVideoProtocolBody(ctx, account, body)
@@ -851,7 +858,7 @@ func prepareCompatibleMediaRequest(ctx context.Context, account *Account, endpoi
 	}
 	requestInfo := ParseGrokMediaRequest(contentType, body)
 	upstreamModel := requestInfo.Model
-	if endpoint.RequiresRequestBody() && account.Platform != PlatformCustom && gjson.ValidBytes(body) {
+	if endpoint.RequiresRequestBody() && !customMedia && gjson.ValidBytes(body) {
 		if mappedModel := strings.TrimSpace(account.GetMappedModel(requestInfo.Model)); mappedModel != "" {
 			upstreamModel = mappedModel
 		}
@@ -875,18 +882,30 @@ func prepareCompatibleMediaRequest(ctx context.Context, account *Account, endpoi
 	forwardedRequestInfo := requestInfo
 	if endpoint.IsVideoGenerationRequest() {
 		forwardedRequestInfo = ParseGrokMediaRequest(contentType, body)
-		if account.Platform == PlatformCustom {
-			if account.MediaProtocol() == "8yes" {
+		if customMedia {
+			if protocol == "8yes" {
 				forwardedRequestInfo = normalizeEightYesVideoRequestInfo(forwardedRequestInfo)
 			} else {
-				if account.MediaProtocol() == "sora" {
+				if protocol == "sora" {
 					forwardedRequestInfo = normalizeSoraVideoRequestInfo(forwardedRequestInfo)
 				}
 				forwardedRequestInfo = normalizeCustomVideoRequestInfo(forwardedRequestInfo)
 			}
 		}
-		if forwardedRequestInfo.N != 1 {
-			return nil, fmt.Errorf("video creation accepts one task per request")
+		if account.Platform == PlatformGrok {
+			// Ranged cards require a real resolution. Only legacy pricing may
+			// supply the historical 480p fallback when no field or suffix does.
+			info := &forwardedRequestInfo
+			resolution := videoBillingResolutionForModel(info.Model, info.grokRawResolution, info.Size)
+			if _, ok := normalizeVideoBillingResolution(info.grokRawResolution); info.grokRawResolution != "" && !ok {
+				resolution = ""
+			}
+			info.GrokResolution, info.Resolution, info.ResolutionValid = resolution, resolution, resolution != ""
+		}
+		// A single upstream task ID can represent n clips on passthrough
+		// providers. Do not turn the task count into the purchased clip count.
+		if customMedia && protocol == "sora" && forwardedRequestInfo.N != 1 {
+			return nil, fmt.Errorf("sora creates one video per task")
 		}
 		// Grok forwards the explicit seconds. Never price a clamped duration
 		// while sending the user's larger number to the provider.
@@ -894,7 +913,7 @@ func prepareCompatibleMediaRequest(ctx context.Context, account *Account, endpoi
 			return nil, fmt.Errorf("video duration exceeds the supported duration for model %q", upstreamModel)
 		}
 	}
-	if protocol := account.MediaProtocol(); account.Platform == PlatformCustom && endpoint == GrokMediaEndpointVideosGenerations && protocol != "sora" && protocol != "8yes" {
+	if customMedia && endpoint == GrokMediaEndpointVideosGenerations && protocol != "sora" && protocol != "8yes" {
 		// MiniMax workbench metadata is built after extracting the original
 		// reference and duration metadata used for billing and audit.
 		normalizeCtx := ctx

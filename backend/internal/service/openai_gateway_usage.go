@@ -166,7 +166,14 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	user := input.User
 	account := input.Account
 	subscription := input.Subscription
-	if !isVideoUsageResult(result) {
+	billingModels := openAIUsageBillingModels(input)
+	videoCard := input.videoCard
+	if isVideoUsageResult(result) {
+		if videoCard == nil {
+			apiKey = s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey)
+			videoCard = s.resolveVideoPricing(ctx, apiKey, billingModels, account)
+		}
+	} else {
 		ApplyOpenAIImageBillingResolution(result)
 	}
 
@@ -210,7 +217,6 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 
 	var cost *CostBreakdown
 	var err error
-	billingModels := openAIUsageBillingModels(input)
 	billingModel := firstUsageBillingModel(billingModels)
 	billingAccount := account
 	if account.IsShadow() {
@@ -256,8 +262,6 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		*input.captureImagePricing = pricing
 		fastRateMultiplier = pricing.FastRateMultiplier
 		cost, err = pricing.calculate(s.billingService, result, tokens)
-	} else if card := input.videoCard; card != nil && (card.pricing == nil || card.pricing.Mode != BillingModeToken) {
-		cost, err = s.calculateOpenAIVideoCost(ctx, card.model, apiKey, result, videoMultiplier, card.pricing, account)
 	} else {
 		cost, err = s.calculateOpenAIRecordUsageCost(
 			ctx,
@@ -271,7 +275,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 			tokens,
 			serviceTier,
 			longContextBillingEnabled,
-			account,
+			videoCard,
 		)
 	}
 	if err != nil {
@@ -360,7 +364,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	isVideoUsage := isVideoUsageResult(result)
 	if isVideoUsage {
 		usageLog.VideoCount = result.VideoCount
-		videoResolution, videoDurationSeconds := videoUsageDimensions(billingModel, result, isCustomVideoUsageRequest(apiKey, account), cost != nil && cost.BillingMode == string(BillingModeVideoPerRequest))
+		videoResolution, videoDurationSeconds := videoUsageDimensions(billingModel, result, isCustomVideoUsageRequest(apiKey, account), videoCard.pricing.hasVideoClipDurationTiers())
 		usageLog.VideoResolution = optionalTrimmedStringPtr(videoResolution)
 		usageLog.VideoDurationSeconds = &videoDurationSeconds
 	}
@@ -568,13 +572,13 @@ func openAIUsageBillingModels(input *OpenAIRecordUsageInput) []string {
 
 // Select the first explicit card in billing-model order; a gap on that card
 // is a final decision, not permission to fall back to another alias.
-func (s *OpenAIGatewayService) resolveVideoPricing(ctx context.Context, key *APIKey, models []string) (string, *ResolvedPricing) {
+func (s *OpenAIGatewayService) resolveVideoPricing(ctx context.Context, key *APIKey, models []string, account *Account) *videoAdmissionCard {
 	for _, model := range models {
 		if resolved := s.resolveOpenAIChannelPricing(ctx, model, key); resolved != nil {
-			return model, resolved
+			return &videoAdmissionCard{model: model, pricing: resolved, account: account}
 		}
 	}
-	return firstUsageBillingModel(models), nil
+	return &videoAdmissionCard{model: firstUsageBillingModel(models), account: account}
 }
 
 func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
@@ -589,12 +593,8 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	tokens UsageTokens,
 	serviceTier string,
 	longContextBillingEnabled bool,
-	accounts ...*Account,
+	videoCards ...*videoAdmissionCard,
 ) (*CostBreakdown, error) {
-	var account *Account
-	if len(accounts) > 0 {
-		account = accounts[0]
-	}
 	billingModel := firstUsageBillingModel(billingModels)
 	if result != nil && result.WebSearchCalls > 0 {
 		// Codex alpha/search 网页搜索按次计费：上游不返回 usage/token 字段，单价只取
@@ -604,10 +604,20 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 		return s.billingService.CalculateWebSearchCost(result.WebSearchCalls, webSearchPricePerCallFromAPIKey(apiKey), webSearchMultiplier), nil
 	}
 	if isVideoUsageResult(result) {
-		apiKey = s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey)
-		if model, resolved := s.resolveVideoPricing(ctx, apiKey, billingModels); resolved == nil || resolved.Mode != BillingModeToken {
-			return s.calculateOpenAIVideoCost(ctx, model, apiKey, result, videoMultiplier, resolved, account)
+		var card *videoAdmissionCard
+		if len(videoCards) > 0 {
+			card = videoCards[0]
 		}
+		if card == nil {
+			apiKey = s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey)
+			card = s.resolveVideoPricing(ctx, apiKey, billingModels, nil)
+		}
+		if card.pricing != nil && card.pricing.Mode == BillingModeToken {
+			// Video results can carry a legacy ImageCount for display. It is not
+			// an image purchase; use the explicit token card on the matching alias.
+			return s.calculateOpenAIRecordUsageTokenCost(ctx, apiKey, card.model, multiplier, tokens, serviceTier, longContextBillingEnabled, card.pricing)
+		}
+		return s.calculateOpenAIVideoCost(ctx, card.model, apiKey, result, videoMultiplier, card.pricing, card.account)
 	}
 	if result != nil && result.ImageCount > 0 {
 		// 渠道定价为 token 计费时走 token 路径，否则走图片计费
@@ -670,6 +680,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCost(
 	tokens UsageTokens,
 	serviceTier string,
 	longContextBillingEnabled bool,
+	selected ...*ResolvedPricing,
 ) (*CostBreakdown, error) {
 	input := CostInput{
 		Ctx: ctx, Model: billingModel, Group: apiKey.Group, Tokens: tokens, RequestCount: 1,
@@ -680,6 +691,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageTokenCost(
 	}
 	if apiKey.Group != nil {
 		input.GroupID, input.Resolver = &apiKey.Group.ID, s.resolver
+	}
+	if len(selected) > 0 {
+		input.Resolved = selected[0]
 	}
 	return s.billingService.forRequest(ctx).CalculateCostUnified(input)
 }
@@ -727,8 +741,8 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 
 // The adapter has already applied the wire model's duration rules. A billing
 // alias must not clamp a 30s Wan or native Ark job a second time.
-func videoUsageDimensions(billingModel string, result *OpenAIForwardResult, custom, perClip bool) (string, int) {
-	if perClip {
+func videoUsageDimensions(billingModel string, result *OpenAIForwardResult, custom, ranged bool) (string, int) {
+	if ranged {
 		return normalizeCustomVideoBillingResolution(result.VideoResolution), result.VideoDurationSeconds
 	}
 	if custom {
@@ -753,7 +767,7 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 	}
 	customVideo := isCustomVideoBillingRequest(apiKey, account)
 	perClip := resolved != nil && resolved.Mode == BillingModeVideoPerRequest
-	resolution, durationSeconds := videoUsageDimensions(billingModel, result, customVideo, perClip)
+	resolution, durationSeconds := videoUsageDimensions(billingModel, result, customVideo, resolved.hasVideoClipDurationTiers())
 	groupVideoCost := func(config *VideoPriceConfig) *CostBreakdown {
 		// Unit normalization has already happened against the outgoing model.
 		return s.billingService.calculateVideoCost(billingModel, resolution, videoCount, durationSeconds, config, multiplier)
@@ -769,7 +783,7 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 		requestCount := videoCount
 		if resolved.Mode == BillingModeVideo {
 			if durationSeconds <= 0 || videoCount > maxBillableRequestCount/durationSeconds {
-				return &CostBreakdown{}, nil
+				return nil, &MediaRequestValidationError{Err: errors.New("total video seconds exceed the billable range")}
 			}
 			requestCount *= durationSeconds
 		}
@@ -826,13 +840,14 @@ var ErrCustomVideoPricingUnavailable = errors.New("custom video pricing is not c
 type videoAdmissionCard struct {
 	model   string
 	pricing *ResolvedPricing
+	account *Account
 }
 
-func (card *videoAdmissionCard) hasDurationTiers() bool {
-	if card == nil || card.pricing == nil || card.pricing.Mode != BillingModeVideoPerRequest {
+func (pricing *ResolvedPricing) hasVideoClipDurationTiers() bool {
+	if pricing == nil || pricing.Mode != BillingModeVideoPerRequest {
 		return false
 	}
-	for _, t := range card.pricing.RequestTiers {
+	for _, t := range pricing.RequestTiers {
 		if t.StartSeconds != nil || t.EndSeconds != nil {
 			return true
 		}
