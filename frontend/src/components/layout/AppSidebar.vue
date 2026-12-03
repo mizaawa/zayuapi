@@ -109,7 +109,7 @@
               :is="item.openInNewWindow ? 'a' : 'router-link'"
               v-else
               :to="item.openInNewWindow ? undefined : item.path"
-              :href="item.openInNewWindow ? resolveNavHref(item.path, item.externalUrl) : undefined"
+              :href="item.openInNewWindow ? router.resolve(item.path).href : undefined"
               :target="item.openInNewWindow ? '_blank' : undefined"
               :rel="item.openInNewWindow ? 'noopener noreferrer' : undefined"
               class="sidebar-link mb-1"
@@ -129,8 +129,7 @@
               @focus="warmNavItem(item)"
               @touchstart.passive="warmNavItem(item)"
             >
-              <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-              <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
+              <component :is="item.icon" class="h-5 w-5 flex-shrink-0" />
               <span class="sidebar-label" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">{{ item.label }}</span>
             </component>
           </template>
@@ -149,7 +148,7 @@
             v-for="item in authStore.isSimpleMode ? simplePaymentNavItems : personalNavItems"
             :key="item.path"
             :to="item.openInNewWindow ? undefined : item.path"
-            :href="item.openInNewWindow ? resolveNavHref(item.path, item.externalUrl) : undefined"
+            :href="item.openInNewWindow ? router.resolve(item.path).href : undefined"
             :target="item.openInNewWindow ? '_blank' : undefined"
             :rel="item.openInNewWindow ? 'noopener noreferrer' : undefined"
             class="sidebar-link mb-1"
@@ -161,8 +160,7 @@
             @focus="warmNavItem(item)"
             @touchstart.passive="warmNavItem(item)"
           >
-            <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
+            <component :is="item.icon" class="h-5 w-5 flex-shrink-0" />
             <span class="sidebar-label sidebar-label-with-badge" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
               <span class="min-w-0 truncate">{{ item.label }}</span>
               <span v-if="item.badge && !sidebarCollapsed" class="sidebar-exclusive-badge">{{ item.badge }}</span>
@@ -184,7 +182,7 @@
             v-for="item in userNavItems"
             :key="item.path"
             :to="item.openInNewWindow ? undefined : item.path"
-            :href="item.openInNewWindow ? resolveNavHref(item.path, item.externalUrl) : undefined"
+            :href="item.openInNewWindow ? router.resolve(item.path).href : undefined"
             :target="item.openInNewWindow ? '_blank' : undefined"
             :rel="item.openInNewWindow ? 'noopener noreferrer' : undefined"
             class="sidebar-link mb-1"
@@ -196,8 +194,7 @@
             @focus="warmNavItem(item)"
             @touchstart.passive="warmNavItem(item)"
           >
-            <span v-if="item.iconSvg" class="h-5 w-5 flex-shrink-0 sidebar-svg-icon" v-html="sanitizeSvg(item.iconSvg)"></span>
-            <component v-else :is="item.icon" class="h-5 w-5 flex-shrink-0" />
+            <component :is="item.icon" class="h-5 w-5 flex-shrink-0" />
             <span class="sidebar-label sidebar-label-with-badge" :class="{ 'sidebar-label-collapsed': sidebarCollapsed }" :aria-hidden="sidebarCollapsed ? 'true' : 'false'">
               <span class="min-w-0 truncate">{{ item.label }}</span>
               <span v-if="item.badge && !sidebarCollapsed" class="sidebar-exclusive-badge">{{ item.badge }}</span>
@@ -245,10 +242,7 @@ import { useAdminSettingsStore, useAppStore, useAuthStore, useOnboardingStore } 
 import { usePaymentAccessStore } from '@/stores/paymentAccess'
 import VersionBadge from '@/components/common/VersionBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { sanitizeSvg } from '@/utils/sanitize'
 import { sanitizeUrl } from '@/utils/url'
-import { buildEmbeddedUrl, detectTheme } from '@/utils/embedded-url'
-import type { CustomMenuItem } from '@/types'
 import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
 import { warmRoutePath, warmRoutePathsWhenIdle } from '@/router/warmRoute'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
@@ -258,10 +252,8 @@ interface NavItem {
   label: string
   badge?: string
   icon: unknown
-  iconSvg?: string
   hideInSimpleMode?: boolean
   openInNewWindow?: boolean
-  externalUrl?: string
   children?: NavItem[]
   /**
    * When true, the parent item only toggles the expand/collapse state and
@@ -292,7 +284,7 @@ function applyFeatureFlags(items: NavItem[]): NavItem[] {
   return out
 }
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 
 const route = useRoute()
 const router = useRouter()
@@ -847,18 +839,6 @@ const flagBatchImageAccess = () => canUseBatchImage.value
 // Admin-only: the resource library switch lives in admin settings, not public settings.
 const flagResourceLibrary = () => adminSettingsStore.resourceLibraryEnabled
 
-function buildCustomNavItem(item: CustomMenuItem): NavItem {
-  const openInNewWindow = appStore.cachedPublicSettings?.custom_menu_force_new_tab === true
-  return {
-    path: `/custom/${item.id}`,
-    label: item.label,
-    icon: null,
-    iconSvg: item.icon_svg,
-    openInNewWindow,
-    externalUrl: openInNewWindow && !item.page_slug ? sanitizeUrl(item.url) : undefined,
-  }
-}
-
 // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
 // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
 //
@@ -887,7 +867,6 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/recharge', label: t('nav.rechargeEntry'), icon: WalletIcon, hideInSimpleMode: true, featureFlag: flagRechargeEntry },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
-    ...customMenuItemsForUser.value.map(buildCustomNavItem),
   )
   return items
 }
@@ -906,20 +885,6 @@ const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(tru
 // separate admin entry, since the page is purely a user-facing view.
 const personalNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(false)))
 const simplePaymentNavItems = computed(() => personalNavItems.value.filter(item => item.path === '/purchase' || item.path === '/orders'))
-
-// Custom menu items filtered by visibility
-const customMenuItemsForUser = computed(() => {
-  const items = appStore.cachedPublicSettings?.custom_menu_items ?? []
-  return items
-    .filter((item) => item.visibility === 'user')
-    .sort((a, b) => a.sort_order - b.sort_order)
-})
-
-const customMenuItemsForAdmin = computed(() => {
-  return adminSettingsStore.customMenuItems
-    .filter((item) => item.visibility === 'admin')
-    .sort((a, b) => a.sort_order - b.sort_order)
-})
 
 // Admin navigation items
 const adminNavItems = computed((): NavItem[] => {
@@ -997,16 +962,10 @@ const adminNavItems = computed((): NavItem[] => {
     const filtered = visible.filter(item => !item.hideInSimpleMode)
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
     filtered.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
-    for (const cm of customMenuItemsForAdmin.value) {
-      filtered.push(buildCustomNavItem(cm))
-    }
     return filtered
   }
 
   visible.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
-  for (const cm of customMenuItemsForAdmin.value) {
-    visible.push(buildCustomNavItem(cm))
-  }
   return visible
 })
 
@@ -1063,13 +1022,6 @@ function handleMenuItemClick(itemPath: string) {
 
 function isActive(path: string): boolean {
   return route.path === path || route.path.startsWith(path + '/')
-}
-
-function resolveNavHref(path: string, externalUrl?: string): string {
-  if (externalUrl) {
-    return buildEmbeddedUrl(externalUrl, authStore.user?.id, authStore.token, detectTheme(), locale.value)
-  }
-  return router.resolve(path).href
 }
 
 function isGroupActive(item: NavItem): boolean {
@@ -1364,15 +1316,7 @@ onBeforeUnmount(() => {
 }
 
 /* Custom SVG icon in sidebar: constrain size without overriding uploaded SVG colors */
-.sidebar-svg-icon {
-  color: currentColor;
-}
 
-.sidebar-svg-icon :deep(svg) {
-  display: block;
-  width: 1.25rem;
-  height: 1.25rem;
-}
 </style>
 
 <style>

@@ -16,6 +16,22 @@ type channelRepository struct {
 	db *sql.DB
 }
 
+// withChannelLock is the common writer protocol for standalone child mutations.
+// Updating a child row alone need not lock its parent and could tear import snapshots.
+func (r *channelRepository) withChannelLock(ctx context.Context, id int64, fn func(*sql.Tx) error) error {
+	return r.runInTx(ctx, func(tx *sql.Tx) error {
+		var locked int64
+		err := tx.QueryRowContext(ctx, "SELECT id FROM channels WHERE id=$1 FOR UPDATE", id).Scan(&locked)
+		if err == sql.ErrNoRows {
+			return service.ErrChannelNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
 // NewChannelRepository 创建渠道数据访问实例
 func NewChannelRepository(db *sql.DB) service.ChannelRepository {
 	return &channelRepository{db: db}
@@ -83,11 +99,19 @@ func (r *channelRepository) Create(ctx context.Context, channel *service.Channel
 }
 
 func (r *channelRepository) GetByID(ctx context.Context, id int64) (*service.Channel, error) {
+	return loadChannelByID(ctx, r.db, id, false)
+}
+
+func loadChannelByID(ctx context.Context, q dbExec, id int64, lock bool) (*service.Channel, error) {
+	clause := ""
+	if lock {
+		clause = " FOR UPDATE"
+	}
 	ch := &service.Channel{}
 	var modelMappingJSON, featuresConfigJSON []byte
-	err := r.db.QueryRowContext(ctx,
+	err := q.QueryRowContext(ctx,
 		`SELECT id, name, description, status, model_mapping, billing_model_source, restrict_models, features, features_config, apply_pricing_to_account_stats, created_at, updated_at
-		 FROM channels WHERE id = $1`, id,
+		 FROM channels WHERE id = $1`+clause, id,
 	).Scan(&ch.ID, &ch.Name, &ch.Description, &ch.Status, &modelMappingJSON, &ch.BillingModelSource, &ch.RestrictModels, &ch.Features, &featuresConfigJSON, &ch.ApplyPricingToAccountStats, &ch.CreatedAt, &ch.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, service.ErrChannelNotFound
@@ -98,23 +122,23 @@ func (r *channelRepository) GetByID(ctx context.Context, id int64) (*service.Cha
 	ch.ModelMapping = unmarshalModelMapping(modelMappingJSON)
 	ch.FeaturesConfig = unmarshalFeaturesConfig(featuresConfigJSON)
 
-	groupIDs, err := r.GetGroupIDs(ctx, id)
+	groupIDs, err := channelGroupIDs(ctx, q, id, clause)
 	if err != nil {
 		return nil, err
 	}
 	ch.GroupIDs = groupIDs
 
-	pricing, err := r.ListModelPricing(ctx, id)
+	pricing, err := listModelPricing(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}
 	ch.ModelPricing = pricing
 
-	statsPricingRules, err := r.loadAccountStatsPricingRules(ctx, id)
+	statsPricingRules, err := batchLoadAccountStatsPricingRules(ctx, q, []int64{id})
 	if err != nil {
 		return nil, err
 	}
-	ch.AccountStatsPricingRules = statsPricingRules
+	ch.AccountStatsPricingRules = statsPricingRules[id]
 
 	return ch, nil
 }
@@ -255,7 +279,7 @@ func (r *channelRepository) List(ctx context.Context, params pagination.Paginati
 		if err != nil {
 			return nil, nil, err
 		}
-		statsRulesMap, err := r.batchLoadAccountStatsPricingRules(ctx, channelIDs)
+		statsRulesMap, err := batchLoadAccountStatsPricingRules(ctx, r.db, channelIDs)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -349,7 +373,7 @@ func (r *channelRepository) ListAll(ctx context.Context) ([]service.Channel, err
 	}
 
 	// 批量加载账号统计定价规则
-	statsRulesMap, err := r.batchLoadAccountStatsPricingRules(ctx, channelIDs)
+	statsRulesMap, err := batchLoadAccountStatsPricingRules(ctx, r.db, channelIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -410,8 +434,12 @@ func (r *channelRepository) ExistsByNameExcluding(ctx context.Context, name stri
 // --- 分组关联 ---
 
 func (r *channelRepository) GetGroupIDs(ctx context.Context, channelID int64) ([]int64, error) {
-	rows, err := r.db.QueryContext(ctx,
-		`SELECT group_id FROM channel_groups WHERE channel_id = $1 ORDER BY group_id`, channelID,
+	return channelGroupIDs(ctx, r.db, channelID, "")
+}
+
+func channelGroupIDs(ctx context.Context, q dbExec, channelID int64, lockClause string) ([]int64, error) {
+	rows, err := q.QueryContext(ctx,
+		`SELECT group_id FROM channel_groups WHERE channel_id = $1 ORDER BY group_id`+lockClause, channelID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("get group ids: %w", err)
@@ -433,7 +461,7 @@ func (r *channelRepository) GetGroupIDs(ctx context.Context, channelID int64) ([
 }
 
 func (r *channelRepository) SetGroupIDs(ctx context.Context, channelID int64, groupIDs []int64) error {
-	return setGroupIDsTx(ctx, r.db, channelID, groupIDs)
+	return r.withChannelLock(ctx, channelID, func(tx *sql.Tx) error { return setGroupIDsTx(ctx, tx, channelID, groupIDs) })
 }
 
 func (r *channelRepository) GetChannelIDByGroupID(ctx context.Context, groupID int64) (int64, error) {
@@ -448,10 +476,14 @@ func (r *channelRepository) GetChannelIDByGroupID(ctx context.Context, groupID i
 }
 
 func (r *channelRepository) GetGroupsInOtherChannels(ctx context.Context, channelID int64, groupIDs []int64) ([]int64, error) {
+	return groupsInOtherChannels(ctx, r.db, channelID, groupIDs)
+}
+
+func groupsInOtherChannels(ctx context.Context, q dbExec, channelID int64, groupIDs []int64) ([]int64, error) {
 	if len(groupIDs) == 0 {
 		return nil, nil
 	}
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := q.QueryContext(ctx,
 		`SELECT group_id FROM channel_groups WHERE group_id = ANY($1) AND channel_id != $2`,
 		pq.Array(groupIDs), channelID,
 	)

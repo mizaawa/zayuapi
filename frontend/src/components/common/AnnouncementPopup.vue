@@ -66,10 +66,10 @@
                 {{ preview ? t('common.close') : t('announcements.confirmRead') }}
               </button>
               <button
-                v-if="!preview"
+                v-if="canMarkAll"
                 type="button"
                 data-testid="announcement-popup-mark-all"
-                class="btn announcement-bulk"
+                class="btn btn-secondary announcement-bulk"
                 :disabled="markingAll"
                 @click="handleMarkAll"
               >
@@ -125,8 +125,11 @@ const category = computed(() => displayedAnnouncement.value?.category ?? 'system
 const markingAll = ref(false)
 const bulkError = ref(false)
 
+const canMarkAll = computed(() => !!displayedAnnouncement.value && !props.preview
+  && !displayedAnnouncement.value.is_pinned && !displayedAnnouncement.value.is_category_pinned)
+
 async function handleMarkAll() {
-  if (props.preview || markingAll.value) return
+  if (!canMarkAll.value || markingAll.value) return
   markingAll.value = true
   bulkError.value = false
   try {
@@ -348,12 +351,6 @@ onBeforeUnmount(restoreBodyOverflow)
   flex-basis: 100%;
   color: #a33220;
   font-size: 0.8125rem;
-}
-
-.announcement-bulk {
-  background: color-mix(in srgb, var(--md-sys-color-secondary) 15%, var(--md-sys-color-surface));
-  color: #365f40;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 20%, transparent);
 }
 
 .announcement-dismiss {

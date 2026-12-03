@@ -409,7 +409,7 @@ const baseSettingsResponse = {
   table_default_page_size: 20,
   table_page_size_options: [10, 20, 50, 100],
   backend_mode_enabled: false,
-  custom_menu_items: [],
+
   custom_endpoints: [],
   frontend_url: "",
   smtp_host: "",
@@ -1689,46 +1689,16 @@ describe("admin SettingsView payment visible method controls", () => {
     );
   });
 
-  it("defaults custom menus to embedded pages and saves the new-tab setting in both states", async () => {
+  it("does not render or save legacy menu configuration", async () => {
     const wrapper = mountView();
     await flushPromises();
-    await openFeaturesTab(wrapper);
-
-    expect(wrapper.text()).toContain("强制自定义菜单新页面打开");
-    const toggle = wrapper.get('[data-testid="custom-menu-force-new-tab-toggle"]');
-    expect((toggle.element as HTMLInputElement).checked).toBe(false);
-
-    await toggle.setValue(true);
-    await wrapper.find("form").trigger("submit.prevent");
+    expect(wrapper.find('[data-testid="custom-menu-force-new-tab-toggle"]').exists()).toBe(false);
+    await wrapper.get("form").trigger("submit.prevent");
     await flushPromises();
-
-    expect(updateSettings).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({ custom_menu_force_new_tab: true }),
-    );
-    expect((toggle.element as HTMLInputElement).checked).toBe(true);
-
-    await toggle.setValue(false);
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-
-    expect(updateSettings).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({ custom_menu_force_new_tab: false }),
-    );
-    expect((toggle.element as HTMLInputElement).checked).toBe(false);
-  });
-
-  it("loads the enabled custom menu new-tab setting", async () => {
-    getSettings.mockResolvedValue({
-      ...baseSettingsResponse,
-      custom_menu_force_new_tab: true,
-    });
-    const wrapper = mountView();
-    await flushPromises();
-
-    const toggle = wrapper.get('[data-testid="custom-menu-force-new-tab-toggle"]');
-    expect((toggle.element as HTMLInputElement).checked).toBe(true);
+    const saved = updateSettings.mock.lastCall?.[0];
+    expect(saved).toBeDefined();
+    expect(saved).not.toHaveProperty("custom_menu_items");
+    expect(saved).not.toHaveProperty("custom_menu_force_new_tab");
   });
 
   it("renders panel rate limit card and saves settings", async () => {

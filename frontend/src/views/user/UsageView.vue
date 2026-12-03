@@ -112,7 +112,7 @@
                     type="button"
                     @click="showColumnDropdown = !showColumnDropdown"
                     :aria-expanded="showColumnDropdown"
-                    class="btn menu-trigger usage-records-button"
+                    class="btn btn-secondary usage-records-button"
                     :title="t('admin.users.columnSettings')"
                   >
                     <Icon name="grid" size="sm" />

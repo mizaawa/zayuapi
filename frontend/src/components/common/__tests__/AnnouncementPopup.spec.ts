@@ -125,13 +125,27 @@ describe('AnnouncementPopup', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    { is_pinned: true, is_category_pinned: false },
+    { is_pinned: false, is_category_pinned: true },
+    { is_pinned: true, is_category_pinned: true },
+  ])('only offers the single receipt for pinned popups: %o', (pins) => {
+    useAnnouncementStore().currentPopup = { ...announcement, ...pins }
+    const wrapper = mount(AnnouncementPopup)
+    expect(document.body.querySelector('[data-testid="announcement-popup-mark-all"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="announcement-popup-dismiss"]')?.textContent).toContain('announcements.confirmRead')
+    wrapper.unmount()
+  })
+
   it('labels the single receipt separately and never exposes the bulk action in preview', async () => {
     const store = useAnnouncementStore()
     store.currentPopup = announcement
     const bulk = vi.spyOn(store, 'markAllAsRead').mockResolvedValue()
     const wrapper = mount(AnnouncementPopup)
     expect(document.body.querySelector('[data-testid="announcement-popup-dismiss"]')?.textContent).toContain('announcements.confirmRead')
-    document.body.querySelector<HTMLButtonElement>('[data-testid="announcement-popup-mark-all"]')!.click()
+    const markAll = document.body.querySelector<HTMLButtonElement>('[data-testid="announcement-popup-mark-all"]')!
+    expect(markAll.classList.contains('btn-secondary')).toBe(true)
+    markAll.click()
     await wrapper.vm.$nextTick()
     expect(bulk).toHaveBeenCalledOnce()
     await wrapper.setProps({ preview: true, announcement })

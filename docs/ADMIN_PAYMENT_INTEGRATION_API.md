@@ -99,18 +99,9 @@ curl -X POST "${BASE}/api/v1/admin/users/123/balance" \
   }'
 ```
 
-### 4) 购买页 / 自定义页面 URL Query 透传（iframe / 新窗口一致）
-当 Sub2API 打开 `purchase_subscription_url` 或用户侧自定义页面 iframe URL 时，会统一追加：
-- `user_id`
-- `token`
-- `theme`（`light` / `dark`）
-- `lang`（例如 `zh` / `en`，用于向嵌入页传递当前界面语言）
-- `ui_mode`（固定 `embedded`）
+### 4) 登录凭证
 
-示例：
-```text
-https://pay.example.com/pay?user_id=123&token=<jwt>&theme=light&lang=zh&ui_mode=embedded
-```
+自定义菜单页面及其 URL 参数透传已移除。支付集成不应依赖 URL 查询参数取得站点登录令牌；管理员凭证仅限服务端使用。
 
 ### 5) 失败处理建议
 - 支付成功与充值成功分状态落库
@@ -219,18 +210,9 @@ curl -X POST "${BASE}/api/v1/admin/users/123/balance" \
   }'
 ```
 
-### 4) Purchase / Custom Page URL query forwarding (iframe and new tab)
-When Sub2API opens `purchase_subscription_url` or a user-facing custom page iframe URL, it appends:
-- `user_id`
-- `token`
-- `theme` (`light` / `dark`)
-- `lang` (for example `zh` / `en`, used to pass the current UI language to the embedded page)
-- `ui_mode` (fixed: `embedded`)
+### 4) Session credentials
 
-Example:
-```text
-https://pay.example.com/pay?user_id=123&token=<jwt>&theme=light&lang=zh&ui_mode=embedded
-```
+Custom menu pages and their URL forwarding have been removed. Payment integrations must not rely on a site login token in a URL query parameter. Keep admin credentials on the server.
 
 ### 5) Failure handling recommendations
 - Persist payment success and recharge success as separate states

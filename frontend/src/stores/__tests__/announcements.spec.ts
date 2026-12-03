@@ -63,21 +63,54 @@ describe('announcement popup delivery', () => {
     store = useAnnouncementStore()
   }
 
-  it('shows only the first pinned announcement and retains all historical announcements', async () => {
-    const history = Array.from({ length: 25 }, (_, index) => announcement(index + 1))
-    history[24].is_pinned = true
-    api.list.mockResolvedValue(history)
-
+  it('displays the entire eligible first visit in tier order, without duplicating pins or losing history', async () => {
+    api.list.mockResolvedValue([
+      announcement(5),
+      announcement(10, { category: 'pricing', is_category_pinned: true, notify_mode: 'silent', read_at: OLD_REVISION }),
+      announcement(90, { category: 'model', is_category_pinned: true }),
+      announcement(99, { notify_mode: 'silent' }),
+      announcement(30, { read_at: OLD_REVISION }),
+      announcement(90, { category: 'model', is_pinned: true }),
+      announcement(6, { category: 'system', is_category_pinned: true }),
+      announcement(9),
+    ])
     await store.fetchAnnouncements()
+    expect(store.currentPopup).toMatchObject({ id: 90, is_pinned: true, is_category_pinned: true })
+    expect(store.announcements.map(a => a.id)).toEqual([5, 10, 90, 99, 30, 6, 9])
+    expect(store.categoryCounts.model).toBe(1)
 
-    expect(store.currentPopup?.id).toBe(25)
-    expect(store.announcements).toHaveLength(25)
-    expect(api.markRead).not.toHaveBeenCalled()
+    const ordered = [90, 10, 6, 5, 9]
+    for (const [index, id] of ordered.entries()) {
+      expect(store.currentPopup?.id).toBe(id)
+      expect(store.queuedPopupCount).toBe(ordered.length - index - 1)
+      await store.dismissPopup()
+      await vi.advanceTimersByTimeAsync(300)
+    }
+    expect(store.unreadCount).toBe(1) // The ordinary silent announcement stays in history.
+    await store.fetchAnnouncements(true)
+    expect(store.currentPopup).toBeNull()
+  })
+
+  it('resumes the pending first-visit tiers after refresh and marks each ID only once', async () => {
+    const both = announcement(4, { is_pinned: true, is_category_pinned: true })
+    api.list.mockResolvedValue([announcement(1), announcement(2, { notify_mode: 'silent' }),
+      announcement(3, { is_category_pinned: true, notify_mode: 'silent' }), both, both, announcement(5)])
+    await store.fetchAnnouncements()
+    expect(store.currentPopup?.id).toBe(4)
+    expect(store.queuedPopupCount).toBe(3)
+    refreshBrowser()
+    await store.fetchAnnouncements()
+    expect(store.currentPopup?.id).toBe(3)
     await store.dismissPopup()
     await vi.advanceTimersByTimeAsync(300)
+    expect(store.currentPopup?.id).toBe(1)
+    await store.markAllAsRead()
+    expect(api.markRead.mock.calls.map(([id]) => id).sort()).toEqual([1, 2, 3, 4, 5])
+    expect(store.unreadCount).toBe(0)
+    refreshBrowser()
+    await store.fetchAnnouncements()
     expect(store.currentPopup).toBeNull()
-    expect(api.markRead).toHaveBeenCalledTimes(1)
-    expect(api.markRead).toHaveBeenCalledWith(25)
+    expect(store.queuedPopupCount).toBe(0)
   })
 
   it('shows the first pinned announcement even if silent and already read', async () => {
@@ -88,10 +121,10 @@ describe('announcement popup delivery', () => {
     expect(store.currentPopup?.id).toBe(1)
   })
 
-  it('initializes without a popup when there is no pin and does not show history after refresh', async () => {
+  it('shows an unread regular popup once when there is no pin', async () => {
     api.list.mockResolvedValue([announcement(1)])
     await store.fetchAnnouncements()
-    expect(store.currentPopup).toBeNull()
+    expect(store.currentPopup?.id).toBe(1)
     expect(localStorage.getItem(CACHE_KEY)).not.toBeNull()
 
     refreshBrowser()
@@ -141,9 +174,38 @@ describe('announcement popup delivery', () => {
   it('detects edits to known announcements even if the client clock is ahead of the server', async () => {
     api.list.mockResolvedValue([announcement(1)])
     await store.fetchAnnouncements()
-    api.list.mockResolvedValue([announcement(1, { updated_at: '2026-09-27T10:00:00.000Z' })])
+    const edited = '2026-09-27T10:00:00.000Z'
+    api.list.mockResolvedValue([announcement(1, { updated_at: edited })])
     await store.fetchAnnouncements(true)
+    expect(store.currentPopup?.updated_at).toBe(OLD_REVISION)
+    await store.dismissPopup()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(store.currentPopup).toMatchObject({ id: 1, updated_at: edited })
+    expect(store.currentPopup?.read_at).toBeUndefined()
+  })
+
+  it('does not requeue an already displayed revision if a newer queued edit disappears', async () => {
+    api.list.mockResolvedValue([announcement(1)])
+    await store.fetchAnnouncements()
+    api.list.mockResolvedValue([announcement(1, { updated_at: NEW_REVISION })])
+    await store.fetchAnnouncements(true)
+    expect(store.queuedPopupCount).toBe(1)
+    api.list.mockResolvedValue([announcement(1)])
+    await store.fetchAnnouncements(true)
+    expect(store.currentPopup?.updated_at).toBe(OLD_REVISION)
+    expect(store.queuedPopupCount).toBe(0)
+  })
+
+  it('does not lose an edited pending revision on reload when its timestamp is behind the visit clock', async () => {
+    api.list.mockResolvedValue([announcement(1), announcement(2)])
+    await store.fetchAnnouncements()
     expect(store.currentPopup?.id).toBe(1)
+    refreshBrowser()
+    const edited = '2026-09-27T10:00:00.000Z'
+    api.list.mockResolvedValue([announcement(1), announcement(2, { updated_at: edited, read_at: OLD_REVISION })])
+    await store.fetchAnnouncements()
+    expect(store.currentPopup).toMatchObject({ id: 2, updated_at: edited })
+    expect(store.queuedPopupCount).toBe(0)
   })
 
   it('uses the server snapshot time to detect new announcements when the browser clock is ahead', async () => {
@@ -157,9 +219,11 @@ describe('announcement popup delivery', () => {
   it('does not automatically show new or edited silent announcements', async () => {
     api.list.mockResolvedValue([announcement(1)])
     await store.fetchAnnouncements()
+    expect(store.currentPopup?.id).toBe(1)
+    await store.dismissPopup()
     api.list.mockResolvedValue([
       announcement(1, { notify_mode: 'silent', updated_at: NEW_REVISION }),
-      announcement(2, { notify_mode: 'silent', updated_at: NEW_REVISION })
+      announcement(2, { is_category_pinned: true, notify_mode: 'silent', updated_at: NEW_REVISION })
     ])
     await store.fetchAnnouncements(true)
     expect(store.currentPopup).toBeNull()
@@ -169,6 +233,8 @@ describe('announcement popup delivery', () => {
   it('keeps newly visible historical announcements and pin-only changes from triggering popups', async () => {
     api.list.mockResolvedValue([announcement(1)])
     await store.fetchAnnouncements()
+    expect(store.currentPopup?.id).toBe(1)
+    await store.dismissPopup()
     api.list.mockResolvedValue([announcement(1, { is_pinned: true }), announcement(2)])
     await store.fetchAnnouncements(true)
     expect(store.currentPopup).toBeNull()
@@ -188,6 +254,34 @@ describe('announcement popup delivery', () => {
     await store.fetchAnnouncements()
     await vi.advanceTimersByTimeAsync(300)
     expect(store.currentPopup).toBeNull()
+  })
+
+  it('closes a superseded popup when mark all acknowledges its replacement', async () => {
+    api.list.mockResolvedValue([announcement(1)])
+    await store.fetchAnnouncements()
+    api.list.mockResolvedValue([announcement(1, { updated_at: NEW_REVISION })])
+    await store.fetchAnnouncements(true)
+    expect(store.currentPopup?.updated_at).toBe(OLD_REVISION)
+    expect(store.queuedPopupCount).toBe(1)
+    await store.markAllAsRead()
+    expect(store.currentPopup).toBeNull()
+    expect(store.queuedPopupCount).toBe(0)
+    expect(api.markRead.mock.calls).toEqual([[1]])
+  })
+
+  it('keeps a new revision that arrived while mark-all receipts were pending', async () => {
+    api.list.mockResolvedValue([announcement(1), announcement(2)])
+    await store.fetchAnnouncements()
+    const receipt = deferred<{ message: string }>()
+    api.markRead.mockReturnValue(receipt.promise)
+    const marking = store.markAllAsRead()
+    api.list.mockResolvedValue([announcement(1), announcement(2, { updated_at: NEW_REVISION })])
+    await store.fetchAnnouncements(true)
+    receipt.resolve({ message: 'ok' })
+    await marking
+    expect(store.currentPopup).toMatchObject({ id: 2, updated_at: NEW_REVISION })
+    expect(store.unreadCount).toBe(1)
+    expect(store.queuedPopupCount).toBe(0)
   })
 
   it('retains unacknowledged receipts and retries only the failed items', async () => {

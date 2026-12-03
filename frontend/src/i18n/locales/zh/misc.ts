@@ -69,19 +69,6 @@ export default {
     notConfiguredDesc: '管理员已开启入口，但尚未配置充值/订阅链接，请联系管理员。'
   },
 
-  // Custom Page (iframe embed)
-  customPage: {
-    title: '自定义页面',
-    openInNewTab: '新窗口打开',
-    notFoundTitle: '页面不存在',
-    notFoundDesc: '该自定义页面不存在或已被删除。',
-    notConfiguredTitle: '页面链接未配置',
-    notConfiguredDesc: '该自定义页面的 URL 未正确配置。',
-    tableOfContents: '目录',
-    copyCode: '复制',
-    copiedCode: '已复制',
-    copyCodeFailed: '失败'
-  },
 
   // Announcements Page
   announcements: {
@@ -92,7 +79,7 @@ export default {
     markRead: '标记已读',
     confirmRead: '确认已读',
     readFailed: '部分公告未能保存已读状态，请重试。',
-    markAllRead: '一键已读',
+    markAllRead: '全部已读',
     viewAll: '查看全部公告',
     markedAsRead: '已标记为已读',
     allMarkedAsRead: '所有公告已标记为已读',

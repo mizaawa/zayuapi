@@ -79,7 +79,7 @@
                   type="button"
                   @click="showColumnDropdown = !showColumnDropdown"
                   :aria-expanded="showColumnDropdown"
-                  class="btn menu-trigger admin-records-columns"
+                  class="btn btn-secondary usage-filters-button"
                   :title="t('admin.users.columnSettings')"
                 >
                   <Icon name="grid" size="sm" />
@@ -118,6 +118,7 @@
             :data="usageLogs"
             :loading="loading"
             :columns="visibleColumns"
+            :show-account-billing="isColumnVisible('channel_original_price')"
             :server-side-sort="true"
             :default-sort-key="'created_at'"
             :default-sort-order="'desc'"
@@ -697,9 +698,12 @@ const allColumns = computed(() => [
 
 const hiddenColumns = reactive<Set<string>>(new Set())
 
-const toggleableColumns = computed(() =>
-  allColumns.value.filter(col => !ALWAYS_VISIBLE.includes(col.key))
-)
+// A display preference inside the cost cell, not a standalone data column.
+const toggleableColumns = computed(() => allColumns.value
+  .filter(col => !ALWAYS_VISIBLE.includes(col.key))
+  .flatMap(col => col.key === 'api_key'
+    ? [{ key: 'channel_original_price', label: t('admin.usage.channelOriginalPrice'), sortable: false }, col]
+    : [col]))
 
 const visibleColumns = computed(() =>
   allColumns.value.filter(col =>
@@ -1004,12 +1008,6 @@ defineExpose({ requestedModelStats, refreshData })
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-on-surface-variant);
-}
-
-.admin-records-columns {
-  padding: 0.5rem 0.75rem;
-  border-radius: 0.875rem;
-  font-size: 0.8125rem;
 }
 
 .admin-column-menu {

@@ -15,7 +15,11 @@ import (
 // --- 模型定价 ---
 
 func (r *channelRepository) ListModelPricing(ctx context.Context, channelID int64) ([]service.ChannelModelPricing, error) {
-	rows, err := r.db.QueryContext(ctx,
+	return listModelPricing(ctx, r.db, channelID)
+}
+
+func listModelPricing(ctx context.Context, q dbExec, channelID int64) ([]service.ChannelModelPricing, error) {
+	rows, err := q.QueryContext(ctx,
 		`SELECT id, channel_id, platform, models, billing_mode, input_price, output_price, cache_write_price, cache_read_price, image_input_price, image_output_price, per_request_price, time_windows, created_at, updated_at
 		 FROM channel_model_pricing WHERE channel_id = $1 ORDER BY id`, channelID,
 	)
@@ -30,7 +34,7 @@ func (r *channelRepository) ListModelPricing(ctx context.Context, channelID int6
 	}
 
 	if len(pricingIDs) > 0 {
-		intervalMap, err := r.batchLoadIntervals(ctx, pricingIDs)
+		intervalMap, err := batchLoadIntervals(ctx, q, pricingIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -43,7 +47,7 @@ func (r *channelRepository) ListModelPricing(ctx context.Context, channelID int6
 }
 
 func (r *channelRepository) CreateModelPricing(ctx context.Context, pricing *service.ChannelModelPricing) error {
-	return createModelPricingExec(ctx, r.db, pricing)
+	return r.withChannelLock(ctx, pricing.ChannelID, func(tx *sql.Tx) error { return createModelPricingExec(ctx, tx, pricing) })
 }
 
 func (r *channelRepository) UpdateModelPricing(ctx context.Context, pricing *service.ChannelModelPricing) error {
@@ -55,33 +59,56 @@ func (r *channelRepository) UpdateModelPricing(ctx context.Context, pricing *ser
 	if billingMode == "" {
 		billingMode = service.BillingModeToken
 	}
-	result, err := r.db.ExecContext(ctx,
-		`UPDATE channel_model_pricing
+	return r.withPricingOwnerLock(ctx, pricing.ID, false, func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx,
+			`UPDATE channel_model_pricing
 		 SET models = $1, billing_mode = $2, input_price = $3, output_price = $4, cache_write_price = $5, cache_read_price = $6, image_input_price = $7, image_output_price = $8, per_request_price = $9, platform = $10, time_windows = $12, updated_at = NOW()
 		 WHERE id = $11`,
-		modelsJSON, billingMode, pricing.InputPrice, pricing.OutputPrice, pricing.CacheWritePrice, pricing.CacheReadPrice,
-		pricing.ImageInputPrice, pricing.ImageOutputPrice, pricing.PerRequestPrice, pricing.Platform, pricing.ID, storedTimeWindows(pricing.TimeWindows),
-	)
-	if err != nil {
-		return fmt.Errorf("update model pricing: %w", err)
-	}
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		return fmt.Errorf("pricing entry not found: %d", pricing.ID)
-	}
-	return nil
+			modelsJSON, billingMode, pricing.InputPrice, pricing.OutputPrice, pricing.CacheWritePrice, pricing.CacheReadPrice,
+			pricing.ImageInputPrice, pricing.ImageOutputPrice, pricing.PerRequestPrice, pricing.Platform, pricing.ID, storedTimeWindows(pricing.TimeWindows),
+		)
+		if err != nil {
+			return fmt.Errorf("update model pricing: %w", err)
+		}
+		rows, _ := result.RowsAffected()
+		if rows == 0 {
+			return fmt.Errorf("pricing entry not found: %d", pricing.ID)
+		}
+		return nil
+	})
 }
 
 func (r *channelRepository) DeleteModelPricing(ctx context.Context, id int64) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM channel_model_pricing WHERE id = $1`, id)
-	if err != nil {
-		return fmt.Errorf("delete model pricing: %w", err)
-	}
-	return nil
+	return r.withPricingOwnerLock(ctx, id, true, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM channel_model_pricing WHERE id = $1`, id)
+		if err != nil {
+			return fmt.Errorf("delete model pricing: %w", err)
+		}
+		return nil
+	})
+}
+
+// Resolve the parent in SQL; do not trust a caller-supplied ChannelID for an
+// existing price. Keep deletion idempotent when the price no longer exists.
+func (r *channelRepository) withPricingOwnerLock(ctx context.Context, id int64, missingOK bool, fn func(*sql.Tx) error) error {
+	return r.runInTx(ctx, func(tx *sql.Tx) error {
+		var owner int64
+		err := tx.QueryRowContext(ctx, "SELECT c.id FROM channels c JOIN channel_model_pricing p ON p.channel_id=c.id WHERE p.id=$1 FOR UPDATE OF c", id).Scan(&owner)
+		if err == sql.ErrNoRows {
+			if missingOK {
+				return nil
+			}
+			return fmt.Errorf("pricing entry not found: %d", id)
+		}
+		if err != nil {
+			return err
+		}
+		return fn(tx)
+	})
 }
 
 func (r *channelRepository) ReplaceModelPricing(ctx context.Context, channelID int64, pricingList []service.ChannelModelPricing) error {
-	return r.runInTx(ctx, func(tx *sql.Tx) error {
+	return r.withChannelLock(ctx, channelID, func(tx *sql.Tx) error {
 		return replaceModelPricingTx(ctx, tx, channelID, pricingList)
 	})
 }
@@ -113,7 +140,7 @@ func (r *channelRepository) batchLoadModelPricing(ctx context.Context, channelID
 
 	// 批量加载所有区间
 	if len(allPricingIDs) > 0 {
-		intervalMap, err := r.batchLoadIntervals(ctx, allPricingIDs)
+		intervalMap, err := batchLoadIntervals(ctx, r.db, allPricingIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -128,8 +155,8 @@ func (r *channelRepository) batchLoadModelPricing(ctx context.Context, channelID
 }
 
 // batchLoadIntervals 批量加载多个定价条目的区间
-func (r *channelRepository) batchLoadIntervals(ctx context.Context, pricingIDs []int64) (map[int64][]service.PricingInterval, error) {
-	rows, err := r.db.QueryContext(ctx,
+func batchLoadIntervals(ctx context.Context, q dbExec, pricingIDs []int64) (map[int64][]service.PricingInterval, error) {
+	rows, err := q.QueryContext(ctx,
 		`SELECT id, pricing_id, min_tokens, max_tokens, tier_label,
 		        input_price, output_price, cache_write_price, cache_read_price,
 		        per_request_price, sort_order, created_at, updated_at
@@ -197,7 +224,19 @@ type dbExec interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func setGroupIDsTx(ctx context.Context, exec dbExec, channelID int64, groupIDs []int64) error {
+func setGroupIDsTx(ctx context.Context, tx *sql.Tx, channelID int64, groupIDs []int64) error {
+	// Acquire the same group locks as importers before contending on the unique
+	// index. Otherwise an older CRUD writer can hold an index entry while its
+	// foreign-key check waits for the importer holding the group row.
+	if len(groupIDs) > 0 {
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM groups WHERE id=ANY($1) ORDER BY id FOR UPDATE`, pq.Array(groupIDs)); err != nil {
+			return err
+		}
+	}
+	return replaceLockedGroupIDs(ctx, tx, channelID, groupIDs)
+}
+
+func replaceLockedGroupIDs(ctx context.Context, exec dbExec, channelID int64, groupIDs []int64) error {
 	if _, err := exec.ExecContext(ctx, `DELETE FROM channel_groups WHERE channel_id = $1`, channelID); err != nil {
 		return fmt.Errorf("delete old group associations: %w", err)
 	}

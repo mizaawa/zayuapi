@@ -17,6 +17,7 @@ import (
 // ---------------------------------------------------------------------------
 
 type mockChannelRepository struct {
+	ChannelRepository          // methods not stubbed below must not be called
 	listAllFn                  func(ctx context.Context) ([]Channel, error)
 	getGroupPlatformsFn        func(ctx context.Context, groupIDs []int64) (map[int64]string, error)
 	createFn                   func(ctx context.Context, channel *Channel) error

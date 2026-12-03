@@ -13,6 +13,29 @@ interface PopupCache {
   pending: Record<string, string>
 }
 
+function popupPriority(a: UserAnnouncement) {
+  return a.is_pinned ? 0 : a.is_category_pinned ? 1 : 2
+}
+
+// History, counters, popup delivery and read receipts all use one row per ID.
+function uniqueAnnouncements(items: UserAnnouncement[]): UserAnnouncement[] {
+  const byId = new Map<number, UserAnnouncement>()
+  for (const item of items) {
+    const previous = byId.get(item.id)
+    if (!previous || Date.parse(item.updated_at) > Date.parse(previous.updated_at)) {
+      byId.set(item.id, item)
+    } else if (item.updated_at === previous.updated_at) {
+      byId.set(item.id, {
+        ...previous,
+        is_pinned: previous.is_pinned || item.is_pinned,
+        is_category_pinned: previous.is_category_pinned || item.is_category_pinned,
+        read_at: previous.read_at ?? item.read_at,
+      })
+    }
+  }
+  return [...byId.values()]
+}
+
 function isRevisionMap(value: unknown): value is Record<string, string> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     && Object.entries(value).every(([id, revision]) => /^\d+$/.test(id) && typeof revision === 'string')
@@ -75,13 +98,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
   const pinnedAnnouncements = computed(() =>
     announcements.value
       .filter((a) => a.is_pinned || a.is_category_pinned)
-      .slice()
-      .sort((a, b) => {
-        const aRank = a.is_pinned ? 2 : a.is_category_pinned ? 1 : 0
-        const bRank = b.is_pinned ? 2 : b.is_category_pinned ? 1 : 0
-        if (aRank !== bRank) return bRank - aRank
-        return b.id - a.id
-      })
+      .sort((a, b) => popupPriority(a) - popupPriority(b) || b.id - a.id)
   )
   // Popups still waiting behind the one on screen.
   const queuedPopupCount = computed(() => popupQueue.value.length)
@@ -125,7 +142,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
       try {
         const snapshot = await announcementsAPI.listSnapshot(false)
         if (!isCurrentSession(generation, userId)) return
-        announcements.value = snapshot.items
+        announcements.value = uniqueAnnouncements(snapshot.items)
         lastFetchTime.value = Date.now()
         enqueueNewPopups(snapshot.fetchedAt)
       } catch (err: unknown) {
@@ -147,20 +164,23 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     if (!popupCache) {
       popupCache = { initializedAt: fetchedAt, handled: {}, pending: {} }
     }
-    const firstPinned = firstVisit ? announcements.value.find((a) => a.is_pinned || a.is_category_pinned) : undefined
     const pending: Record<string, string> = {}
     const nextQueue: UserAnnouncement[] = []
 
-    for (const announcement of announcements.value) {
+    // Stable within each tier; an item with both pins belongs to the global tier only.
+    for (const announcement of [...announcements.value].sort((a, b) => popupPriority(a) - popupPriority(b))) {
       const id = String(announcement.id)
       const revision = announcement.updated_at
       const isPending = popupCache.pending[id] === revision
       // A scheduled or targeted historical announcement may only become visible later.
       const updatedSinceFirstVisit = Date.parse(revision) > popupCache.initializedAt
-      const changedSinceFirstVisit = popupCache.handled[id] === undefined
-        ? updatedSinceFirstVisit : popupCache.handled[id] !== revision
-      const shouldShow = announcement === firstPinned || (isPending && announcement.notify_mode === 'popup')
-        || (!firstVisit && announcement.notify_mode === 'popup' && changedSinceFirstVisit)
+      const knownRevision = popupCache.handled[id] ?? popupCache.pending[id]
+      const changedSinceFirstVisit = knownRevision === undefined ? updatedSinceFirstVisit : knownRevision !== revision
+      const pinned = popupPriority(announcement) < 2
+      const popup = announcement.notify_mode === 'popup'
+      const shouldShow = firstVisit
+        ? pinned || (popup && !announcement.read_at)
+        : (isPending && (pinned || popup)) || (popup && changedSinceFirstVisit)
 
       if (shouldShow) {
         pending[id] = revision
@@ -189,11 +209,11 @@ export const useAnnouncementStore = defineStore('announcements', () => {
 
   async function dismissPopup() {
     if (!currentPopup.value) return
-    const id = currentPopup.value.id
+    const { id, updated_at } = currentPopup.value
     const generation = sessionGeneration
     const userId = activeUserId
     currentPopup.value = null
-    void markAsRead(id)
+    void markAsRead(id, updated_at)
 
     if (popupQueue.value.length > 0 && nextPopupTimer === null) {
       nextPopupTimer = setTimeout(() => {
@@ -203,7 +223,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     }
   }
 
-  async function markAsRead(id: number, revision?: string) {
+  async function markAsRead(id: number, revision = announcements.value.find(a => a.id === id)?.updated_at) {
     const generation = sessionGeneration
     const userId = activeUserId
     if (!isCurrentSession(generation, userId)) return false
@@ -211,7 +231,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
       await announcementsAPI.markRead(id)
       if (!isCurrentSession(generation, userId)) return false
       const ann = announcements.value.find((a) => a.id === id)
-      if (ann && (!revision || ann.updated_at === revision)) ann.read_at = new Date().toISOString()
+      if (ann && ann.updated_at === revision) ann.read_at = new Date().toISOString()
       return true
     } catch (err: unknown) {
       console.error('Failed to mark announcement as read:', err)
@@ -223,6 +243,7 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     const generation = sessionGeneration
     const userId = activeUserId
     if (!isCurrentSession(generation, userId)) return
+    const displayedAtStart = currentPopup.value
     const targets = announcements.value.filter(a => !category || (a.category ?? 'system') === category)
     const acknowledged = new Map<number, string>()
     // Bound the number of authenticated writes on first login. A retry only
@@ -245,7 +266,12 @@ export const useAnnouncementStore = defineStore('announcements', () => {
     }
     persistPopupCache()
     if (acknowledged.size !== targets.length) throw new Error('Incomplete announcement receipts')
-    if (currentPopup.value && handled(currentPopup.value)) currentPopup.value = null
+    // An older revision can still be on screen when the bulk action acknowledges
+    // its replacement. Never dismiss a different popup shown during the writes.
+    const displayed = currentPopup.value
+    if (displayed && (handled(displayed) || (displayed === displayedAtStart && acknowledged.has(displayed.id)))) {
+      currentPopup.value = null
+    }
     if (!currentPopup.value) {
       if (nextPopupTimer !== null) clearTimeout(nextPopupTimer)
       nextPopupTimer = null

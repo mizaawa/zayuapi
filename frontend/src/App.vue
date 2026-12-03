@@ -8,7 +8,7 @@ import { resolveDocumentTitle, resolveRouteDocumentTitle } from '@/router/title'
 import { notFoundLocation } from '@/router/notFound'
 import NotFoundView from '@/views/NotFoundView.vue'
 import AnnouncementPopup from '@/components/common/AnnouncementPopup.vue'
-import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore, useAdminSettingsStore } from '@/stores'
+import { useAppStore, useAuthStore, useSubscriptionStore, useAnnouncementStore, useAdminComplianceStore } from '@/stores'
 import { getSetupStatus } from '@/api/setup'
 import { updateFavicon } from '@/utils/branding'
 import { isUserPaymentPath, usePaymentAccessStore } from '@/stores/paymentAccess'
@@ -20,7 +20,6 @@ const authStore = useAuthStore()
 const subscriptionStore = useSubscriptionStore()
 const announcementStore = useAnnouncementStore()
 const adminComplianceStore = useAdminComplianceStore()
-const adminSettingsStore = useAdminSettingsStore()
 const paymentAccess = usePaymentAccessStore()
 const paymentPageHidden = computed(() => route.name !== 'NotFound' && isUserPaymentPath(route.path) && (
   authStore.isAuthenticated
@@ -90,11 +89,7 @@ function updateDocumentTitle() {
     document.title = resolveDocumentTitle('404 Not Found', appStore.siteName)
     return
   }
-  const customMenuItems = [
-    ...(appStore.cachedPublicSettings?.custom_menu_items ?? []),
-    ...(authStore.isAdmin ? adminSettingsStore.customMenuItems : []),
-  ]
-  document.title = resolveRouteDocumentTitle(route, appStore.siteName, customMenuItems)
+  document.title = resolveRouteDocumentTitle(route, appStore.siteName)
 }
 
 // Watch for site settings changes and update favicon/title
@@ -115,9 +110,7 @@ watch(
     () => route.meta.titleKey,
     () => paymentPageHidden.value,
     () => appStore.siteName,
-    () => appStore.cachedPublicSettings?.custom_menu_items,
     () => authStore.isAdmin,
-    () => adminSettingsStore.customMenuItems,
   ],
   updateDocumentTitle,
   { deep: true }

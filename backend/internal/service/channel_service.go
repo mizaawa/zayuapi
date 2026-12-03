@@ -30,6 +30,8 @@ type ChannelRepository interface {
 	Create(ctx context.Context, channel *Channel) error
 	GetByID(ctx context.Context, id int64) (*Channel, error)
 	Update(ctx context.Context, channel *Channel) error
+	// ReplacePricingConfig validates live references and returns committed snapshots; changed is false for a no-op.
+	ReplacePricingConfig(ctx context.Context, id int64, config *Channel) (before, after *Channel, changed bool, err error)
 	Delete(ctx context.Context, id int64) error
 	List(ctx context.Context, params pagination.PaginationParams, status, search string) ([]Channel, *pagination.PaginationResult, error)
 	ListAll(ctx context.Context) ([]Channel, error)
@@ -942,20 +944,33 @@ func (s *ChannelService) getOldGroupIDs(ctx context.Context, channelID int64) []
 	return oldGroupIDs
 }
 
-// invalidateAuthCacheForGroups 对新旧分组去重后逐个失效 auth 缓存。
+// invalidateAuthCacheForGroups invalidates the deduplicated union of old and new bindings.
 func (s *ChannelService) invalidateAuthCacheForGroups(ctx context.Context, groupIDSets ...[]int64) {
 	if s.authCacheInvalidator == nil {
 		return
 	}
 	seen := make(map[int64]struct{})
+	var affected []int64
 	for _, ids := range groupIDSets {
 		for _, gid := range ids {
 			if _, ok := seen[gid]; ok {
 				continue
 			}
 			seen[gid] = struct{}{}
-			s.authCacheInvalidator.InvalidateAuthCacheByGroupID(ctx, gid)
+			affected = append(affected, gid)
 		}
+	}
+	if len(affected) == 0 {
+		return
+	}
+	if batch, ok := s.authCacheInvalidator.(interface {
+		InvalidateAuthCacheByGroupIDs(context.Context, []int64)
+	}); ok {
+		batch.InvalidateAuthCacheByGroupIDs(ctx, affected)
+		return
+	}
+	for _, gid := range affected {
+		s.authCacheInvalidator.InvalidateAuthCacheByGroupID(ctx, gid)
 	}
 }
 

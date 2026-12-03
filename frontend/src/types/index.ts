@@ -186,15 +186,6 @@ export interface SendVerifyCodeResponse {
   countdown: number
 }
 
-export interface CustomMenuItem {
-  id: string
-  label: string
-  icon_svg: string
-  url: string
-  page_slug?: string
-  visibility: 'user' | 'admin'
-  sort_order: number
-}
 
 export interface CustomEndpoint {
   name: string
@@ -261,8 +252,6 @@ export interface PublicSettings {
   risk_control_enabled: boolean
   table_default_page_size: number
   table_page_size_options: number[]
-  custom_menu_force_new_tab?: boolean
-  custom_menu_items: CustomMenuItem[]
   // Private relay endpoints are intentionally omitted from the public settings
   // response. Authenticated/admin surfaces may still provide them separately.
   custom_endpoints?: CustomEndpoint[]

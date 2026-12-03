@@ -97,8 +97,6 @@ func (h *SettingHandler) GetPublicSettings(c *gin.Context) {
 		PurchaseSubscriptionURL:          settings.PurchaseSubscriptionURL,
 		TableDefaultPageSize:             settings.TableDefaultPageSize,
 		TablePageSizeOptions:             settings.TablePageSizeOptions,
-		CustomMenuItems:                  dto.ParseUserVisibleMenuItems(settings.CustomMenuItems),
-		CustomMenuForceNewTab:            settings.CustomMenuForceNewTab,
 		// Custom endpoints may point at private relay infrastructure. They are
 		// available from the authenticated settings surface only.
 		CustomEndpoints:             nil,

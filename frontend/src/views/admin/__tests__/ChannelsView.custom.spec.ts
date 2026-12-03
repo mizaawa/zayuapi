@@ -2,17 +2,21 @@ import { defineComponent, nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Channel } from '@/api/admin/channels'
+import type { Channel, ChannelPricingConfig } from '@/api/admin/channels'
+import zhChannelMessages from '@/i18n/locales/zh/admin/channels'
 import type { AdminGroup } from '@/types'
 
 const {
-  listChannels,
+  listChannels, getChannel, exportPricingConfig, importPricingConfig,
   getAllGroups,
   getWebSearchConfig,
   syncPricingModels,
   updateChannel,
 } = vi.hoisted(() => ({
   listChannels: vi.fn(),
+  getChannel: vi.fn(),
+  exportPricingConfig: vi.fn(),
+  importPricingConfig: vi.fn(),
   getAllGroups: vi.fn(),
   getWebSearchConfig: vi.fn(),
   syncPricingModels: vi.fn(),
@@ -23,6 +27,8 @@ vi.mock('@/api/admin', () => ({
   adminAPI: {
     channels: {
       list: listChannels,
+      getById: getChannel,
+      exportPricingConfig, importPricingConfig,
       create: vi.fn(),
       update: updateChannel,
       remove: vi.fn(),
@@ -45,6 +51,7 @@ vi.mock('vue-i18n', async () => {
     useI18n: () => ({
       t: (key: string) => ({
         'admin.channels.createChannel': 'Create Channel',
+        'admin.channels.transfer.heading': zhChannelMessages.channels.transfer.heading,
         'admin.groups.platforms.anthropic': 'Anthropic',
         'admin.groups.platforms.openai': 'OpenAI',
         'admin.groups.platforms.gemini': 'Gemini',
@@ -58,6 +65,7 @@ vi.mock('vue-i18n', async () => {
 
 import ChannelsView from '@/views/admin/ChannelsView.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
+import PricingConfigTransfer from '@/components/admin/channel/PricingConfigTransfer.vue'
 
 const groups = [
   { id: 12, name: 'Custom group', platform: 'composite', rate_multiplier: 1, account_count: 2 },
@@ -180,13 +188,171 @@ async function enableOpenAIPlatform(wrapper: ReturnType<typeof mountView>) {
   await nextTick()
 }
 
-describe('ChannelsView Custom pricing', () => {
+function mockSavedChannel(channel: Channel) {
+  listChannels.mockResolvedValue({ items: [channel], total: 1 })
+  getChannel.mockResolvedValue(channel)
+}
+
+function button(wrapper: Pick<ReturnType<typeof mountView>, 'findAll'>, label: string) {
+  const found = wrapper.findAll('button').find(b => b.text() === label)
+  if (!found) throw new Error('Button not found: ' + label)
+  return found
+}
+
+async function openSavedEditor() {
+  mockSavedChannel(customChannel)
+  const wrapper = mountView()
+  await flushPromises()
+  await button(wrapper, 'common.edit').trigger('click')
+  await flushPromises()
+  return wrapper
+}
+
+describe('ChannelsView pricing', () => {
   beforeEach(() => {
     listChannels.mockReset().mockResolvedValue({ items: [], total: 0 })
+    getChannel.mockReset()
+    exportPricingConfig.mockReset()
+    importPricingConfig.mockReset()
     getAllGroups.mockReset().mockResolvedValue(groups)
     getWebSearchConfig.mockReset().mockResolvedValue({ enabled: false, providers: [] })
     syncPricingModels.mockReset().mockResolvedValue({ models: [] })
     updateChannel.mockReset().mockResolvedValue(customChannel)
+  })
+
+  it('shows why a new channel cannot transfer pricing before saving', async () => {
+    const wrapper = await openCreateDialog()
+    expect(wrapper.text()).toContain('admin.channels.transfer.saveFirst')
+    for (const label of ['common.import', 'common.export']) {
+      const transfer = button(wrapper, label)
+      expect(transfer.attributes('disabled')).toBeDefined()
+      await transfer.trigger('click')
+    }
+    expect(wrapper.findComponent(PricingConfigTransfer).exists()).toBe(false)
+    expect(getChannel).not.toHaveBeenCalled()
+    expect(exportPricingConfig).not.toHaveBeenCalled()
+    expect(importPricingConfig).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('exports by saved channel ID even when every platform has been unchecked in the draft', async () => {
+    const wrapper = await openSavedEditor()
+    await wrapper.findAll('label').find(label => label.text() === 'Custom')!.get('input').setValue(false)
+    await wrapper.get('input[required]').setValue('Unsaved name')
+    const saved: ChannelPricingConfig = {
+      version: 1, billing_model_source: 'channel_mapped', restrict_models: true, apply_pricing_to_account_stats: false,
+      features_config: {}, group_ids: [12], model_mapping: { openai: { alias: 'gpt' } },
+      model_pricing: customChannel.model_pricing, account_stats_pricing_rules: [],
+    }
+    exportPricingConfig.mockResolvedValueOnce(saved)
+    const transfer = button(wrapper, 'common.export')
+    const row = transfer.element.parentElement?.parentElement
+    expect(row?.querySelector('p')?.textContent).toBe('批量管理账号渠道定价')
+    expect(row?.previousElementSibling?.textContent).toContain('admin.channels.form.applyPricingToAccountStats')
+    expect(transfer.element.previousElementSibling).toBe(button(wrapper, 'common.import').element)
+    await transfer.trigger('click')
+    const modal = wrapper.getComponent(PricingConfigTransfer)
+    expect(modal.props()).toEqual({ mode: 'export', channelId: 77, channelName: customChannel.name })
+    await flushPromises()
+    expect(exportPricingConfig).toHaveBeenCalledExactlyOnceWith(77)
+    expect(modal.findAll('dd').map(dd => dd.text())).toEqual(['custom, openai', '1', '0'])
+    await button(wrapper, 'common.close').trigger('click')
+    expect((wrapper.get('input[required]').element as HTMLInputElement).value).toBe('Unsaved name')
+    expect(updateChannel).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('never submits the stale draft after import, including while reload is pending or has failed', async () => {
+    const wrapper = await openSavedEditor()
+    await wrapper.get('input[required]').setValue('Draft name to keep')
+    await wrapper.get('textarea').setValue('Draft description to keep')
+    await button(wrapper, 'common.import').trigger('click')
+    await wrapper.get('#channel-form').trigger('submit') // e.g. implicit submit while the modal is open
+    expect(updateChannel).not.toHaveBeenCalled()
+
+    let failReload!: (reason: Error) => void
+    getChannel.mockReturnValueOnce(new Promise((_, reject) => { failReload = reject }))
+    importPricingConfig.mockResolvedValue({ added: 1, modified: 0, removed: 2 })
+    const modal = wrapper.getComponent(PricingConfigTransfer)
+    const input = modal.get('input[type=file]')
+    const raw = '\n{"version": 1}\n'
+    Object.defineProperty(input.element, 'files', { value: [new File([raw], 'config.json')] })
+    await input.trigger('change')
+    await button(modal, 'common.import').trigger('click')
+    await vi.waitFor(() => expect(wrapper.findAll('dd')).toHaveLength(3))
+    expect(importPricingConfig).toHaveBeenCalledExactlyOnceWith(77, raw)
+    await button(wrapper, 'common.close').trigger('click')
+    await wrapper.get('#channel-form').trigger('submit')
+    expect(updateChannel).not.toHaveBeenCalled()
+
+    failReload(new Error('detail request failed'))
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.channels.transfer.reloadFailed')
+    expect(wrapper.get('button[form=channel-form]').attributes('disabled')).toBeDefined()
+    await wrapper.get('#channel-form').trigger('submit')
+    expect(updateChannel).not.toHaveBeenCalled()
+
+    const importedPricing = { ...customChannel.model_pricing[0], models: ['imported-clip'], per_request_price: 3 }
+    getChannel.mockResolvedValueOnce({ ...customChannel, status: 'disabled', model_pricing: [importedPricing],
+      apply_pricing_to_account_stats: true, model_mapping: { custom: { clip: 'imported-clip' } },
+      account_stats_pricing_rules: [{ name: 'Imported rule', group_ids: [12], account_ids: [], pricing: [importedPricing] }],
+      features_config: { pricing_currency: { custom: { official_cny: true, discounted_cny: false } } },
+    })
+    await button(wrapper, 'admin.channels.transfer.retryReload').trigger('click')
+    await flushPromises()
+    expect(getChannel.mock.calls).toEqual([[77], [77], [77]])
+    expect(importPricingConfig).toHaveBeenCalledOnce() // retry is a GET, not another PUT
+    expect((wrapper.get('input[required]').element as HTMLInputElement).value).toBe('Draft name to keep')
+    expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('Draft description to keep')
+    expect(wrapper.findAll('[data-testid=pricing-entry]').map(x => x.text())).toEqual(['imported-clip', 'imported-clip'])
+    expect(updateChannel).not.toHaveBeenCalled()
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    // Saving the preserved basic edits must not re-serialize the imported snapshot.
+    expect(updateChannel).toHaveBeenCalledExactlyOnceWith(77, {
+      name: 'Draft name to keep', description: 'Draft description to keep', status: 'disabled',
+    })
+    wrapper.unmount()
+  })
+
+  it('bases subsequent pricing edits on the imported configuration and keeps a dirty status', async () => {
+    const wrapper = await openSavedEditor()
+    wrapper.get('#channel-form').getComponent(SelectStub).vm.$emit('update:modelValue', 'disabled')
+    await button(wrapper, 'common.import').trigger('click')
+    const pricing = { ...customChannel.model_pricing[0], models: ['new-model'] }
+    getChannel.mockResolvedValueOnce({ ...customChannel, restrict_models: false, model_pricing: [pricing] })
+    const modal = wrapper.getComponent(PricingConfigTransfer)
+    modal.vm.$emit('imported', 77)
+    modal.vm.$emit('close')
+    await flushPromises()
+    const restrict = wrapper.findAll('label').find(label => label.text() === 'admin.channels.form.restrictModels')!
+    await restrict.get('input').setValue(true)
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(updateChannel).toHaveBeenCalledExactlyOnceWith(77, expect.objectContaining({
+      status: 'disabled', restrict_models: true, model_pricing: [expect.objectContaining(pricing)],
+    }))
+    wrapper.unmount()
+  })
+
+  it('ignores a late import reload after closing and reopening even the same channel', async () => {
+    const wrapper = await openSavedEditor()
+    await button(wrapper, 'common.import').trigger('click')
+    let finishReload!: (channel: Channel) => void
+    getChannel.mockReturnValueOnce(new Promise(resolve => { finishReload = resolve }))
+    const modal = wrapper.getComponent(PricingConfigTransfer)
+    modal.vm.$emit('imported', 77)
+    modal.vm.$emit('close')
+    await nextTick()
+    await button(wrapper, 'common.cancel').trigger('click')
+    getChannel.mockResolvedValueOnce({ ...customChannel, name: 'New edit session' })
+    await button(wrapper, 'common.edit').trigger('click')
+    await flushPromises()
+    finishReload({ ...customChannel, name: 'Late reload from old session' })
+    await flushPromises()
+    expect((wrapper.get('input[required]').element as HTMLInputElement).value).toBe('New edit session')
+    expect(updateChannel).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('offers Custom and binds it only to composite-backed Custom groups', async () => {
@@ -260,7 +426,7 @@ describe('ChannelsView Custom pricing', () => {
   })
 
   it('round-trips Custom group mapping and video pricing when editing', async () => {
-    listChannels.mockResolvedValue({ items: [customChannel], total: 1 })
+    mockSavedChannel(customChannel)
     const wrapper = mountView()
     await flushPromises()
 
@@ -296,7 +462,7 @@ describe('ChannelsView Custom pricing', () => {
       cache_read_price: null, cache_write_price: null, sort_order: 0, tier_label: '720p', per_request_price: 3.5 }
     const pricing = { ...customChannel.model_pricing[0], billing_mode: 'video_per_request' as const,
       per_request_price: 2, intervals: [tier, { ...tier, tier_label: '4k', per_request_price: 0, sort_order: 1 }] }
-    listChannels.mockResolvedValue({ items: [{ ...customChannel, model_pricing: [pricing] }], total: 1 })
+    mockSavedChannel({ ...customChannel, model_pricing: [pricing] })
     const wrapper = mountView(false)
     await flushPromises()
     await wrapper.findAll('button').find(button => button.text().includes('common.edit'))!.trigger('click')
@@ -317,7 +483,7 @@ describe('ChannelsView Custom pricing', () => {
       ...customChannel,
       features_config: { pricing_currency: { custom: { official_cny: false, discounted_cny: false } } },
     }
-    listChannels.mockResolvedValue({ items: [channel], total: 1 })
+    mockSavedChannel(channel)
     const wrapper = mountView()
     await flushPromises()
     await wrapper.findAll('button').find(button => button.text().includes('common.edit'))!.trigger('click')
@@ -353,7 +519,7 @@ describe('ChannelsView Custom pricing', () => {
       model_mapping: { ...customChannel.model_mapping, antigravity: { 'ag-alias': 'ag-model' } },
       account_stats_pricing_rules: [agRule] as Channel['account_stats_pricing_rules'],
     }
-    listChannels.mockResolvedValue({ items: [mixedChannel], total: 1 })
+    mockSavedChannel(mixedChannel)
     const wrapper = mountView()
     await flushPromises()
     await wrapper.findAll('button').find(button => button.text().includes('common.edit'))!.trigger('click')
@@ -375,7 +541,7 @@ describe('ChannelsView Custom pricing', () => {
   })
 
   it('prepends expanded pricing entries and preserves existing card state when editing', async () => {
-    listChannels.mockResolvedValue({ items: [customChannel], total: 1 })
+    mockSavedChannel(customChannel)
     const wrapper = mountView(false)
     await flushPromises()
 

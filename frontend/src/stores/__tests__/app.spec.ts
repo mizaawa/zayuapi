@@ -39,7 +39,7 @@ function createPublicSettings(overrides: Partial<PublicSettings> = {}): PublicSe
     risk_control_enabled: false,
     table_default_page_size: 20,
     table_page_size_options: [10, 20, 50, 100],
-    custom_menu_items: [],
+
     custom_endpoints: [],
     linuxdo_oauth_enabled: false,
     wechat_oauth_enabled: false,
@@ -522,7 +522,7 @@ describe('useAppStore', () => {
         purchase_subscription_url: '',
         table_default_page_size: 1000,
         table_page_size_options: [20, 100, 1000],
-        custom_menu_items: [],
+
         custom_endpoints: [],
         linuxdo_oauth_enabled: false,
         backend_mode_enabled: false,

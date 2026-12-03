@@ -6,12 +6,6 @@ import UsageView from '../UsageView.vue'
 import Pagination from '@/components/common/Pagination.vue'
 
 const { list, exportList, getStats, getSnapshotV2, getById, getModelStats, listErrorLogs, routeQuery, aoaToSheet, sheetAddAoa, saveAs, xlsxWrite, showError, showSuccess } = vi.hoisted(() => {
-  vi.stubGlobal('localStorage', {
-    getItem: vi.fn(() => null),
-    setItem: vi.fn(),
-    removeItem: vi.fn(),
-  })
-
   return {
     list: vi.fn(),
 		exportList: vi.fn(),
@@ -62,6 +56,7 @@ vi.mock('@/api/admin', () => ({
       getSnapshotV2,
       getModelStats,
     },
+    groups: { list: async () => ({ items: [] }) },
     users: {
       getById,
     },
@@ -166,9 +161,9 @@ const GroupDistributionChartStub = {
   `,
 }
 
-const mountRouteFilteredUsageView = () => mount(UsageView, {
+const mountRouteFilteredUsageView = ({ realFilters = false } = {}) => mount(UsageView, {
   global: { stubs: {
-    AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: UsageFiltersStub,
+    AppLayout: AppLayoutStub, UsageStatsCards: true, UsageFilters: realFilters ? false : UsageFiltersStub,
     UsageTable: true, UsageExportProgress: true, UsageCleanupDialog: true,
     UserBalanceHistoryModal: true, Pagination: true, Select: true,
     DateRangePicker: true, Icon: true, TokenUsageTrend: true,
@@ -592,6 +587,7 @@ describe('admin UsageView ranking tab', () => {
 
 describe('admin UsageView columns and export', () => {
 	beforeEach(() => {
+		localStorage.clear()
 		vi.useFakeTimers()
 		list.mockReset().mockResolvedValue({ items: [], total: 0, pages: 0 })
 		exportList.mockReset().mockResolvedValue({
@@ -716,6 +712,41 @@ describe('admin UsageView columns and export', () => {
     wrapper.unmount()
   })
 
+  it('places the default-on upstream cost before API key and restores only the admin display preference', async () => {
+    localStorage.setItem('user-usage-hidden-columns', '["model"]')
+    let wrapper = mountRouteFilteredUsageView({ realFilters: true })
+    await flushPromises()
+    const columnsButton = () => wrapper.get('button[title="admin.users.columnSettings"]')
+    const options = () => wrapper.findAll('.admin-column-option')
+    const table = () => wrapper.getComponent({ name: 'UsageTable' })
+    for (const label of ['common.refresh', 'common.reset']) {
+      const neighbor = wrapper.findAll('.usage-filters-buttons button').find(b => b.text() === label)!
+      expect(columnsButton().classes()).toEqual(neighbor.classes())
+    }
+    await columnsButton().trigger('click')
+    expect(options().slice(0, 2).map(b => b.text())).toEqual(['admin.usage.channelOriginalPrice', 'usage.apiKeyFilter'])
+    expect(options()[0].attributes('aria-pressed')).toBe('true')
+    expect(table().props('showAccountBilling')).toBe(true)
+    const listCalls = list.mock.calls.length
+    await options()[0].trigger('click')
+    expect(options()[0].attributes('aria-pressed')).toBe('false')
+    expect(table().props('showAccountBilling')).toBe(false)
+    expect(list).toHaveBeenCalledTimes(listCalls)
+    expect(JSON.parse(localStorage.getItem('usage-hidden-columns')!)).toContain('channel_original_price')
+    expect(localStorage.getItem('user-usage-hidden-columns')).toBe('["model"]')
+    wrapper.unmount()
+
+    wrapper = mountRouteFilteredUsageView()
+    await flushPromises()
+    expect(table().props('showAccountBilling')).toBe(false)
+    await columnsButton().trigger('click')
+    expect(options()[0].attributes('aria-pressed')).toBe('false')
+    await options()[0].trigger('click')
+    expect(table().props('showAccountBilling')).toBe(true)
+    expect(JSON.parse(localStorage.getItem('usage-hidden-columns')!)).not.toContain('channel_original_price')
+    wrapper.unmount()
+  })
+
   it('shows the cache hit rate between tokens and cost and allows toggling it', async () => {
     const wrapper = mountRouteFilteredUsageView()
     await flushPromises()
@@ -730,7 +761,7 @@ describe('admin UsageView columns and export', () => {
 
     await cacheHitRateToggle.trigger('click')
     expect(columnKeys()).not.toContain('cache_hit_rate')
-    expect(localStorage.setItem).toHaveBeenCalledWith('usage-hidden-columns', expect.stringContaining('cache_hit_rate'))
+    expect(JSON.parse(localStorage.getItem('usage-hidden-columns')!)).toContain('cache_hit_rate')
 
     await cacheHitRateToggle.trigger('click')
     expect(columnKeys()).toContain('cache_hit_rate')

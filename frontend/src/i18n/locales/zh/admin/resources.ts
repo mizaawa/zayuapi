@@ -621,6 +621,7 @@ export default {
 	  allUpstreamModelAudit: '全部响应模型状态',
 	  upstreamModelMismatchOnly: '仅不一致',
 	  upstreamModelMatchedOnly: '仅一致',
+      channelOriginalPrice: '渠道原价',
       ipAddress: 'IP',
       clickToViewBalance: '点击查看充值记录',
       failedToLoadUser: '加载用户信息失败',

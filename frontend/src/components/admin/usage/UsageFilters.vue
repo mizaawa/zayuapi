@@ -593,7 +593,7 @@ defineExpose({ getUserSearchRevision, setUserKeyword })
   gap: 0.5rem;
 }
 
-.usage-filters-button {
+.usage-filters-actions :deep(.usage-filters-button) {
   padding: 0.5rem 0.875rem;
   border-radius: 0.875rem;
   font-size: 0.8125rem;

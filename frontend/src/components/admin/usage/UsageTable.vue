@@ -257,7 +257,7 @@
               <span v-if="hasRateAdjustment(row)" class="usage-rate-chip" :class="rateChipClass(row)" :title="t('usage.rate')">×{{ formatMultiplier(row.rate_multiplier) }}</span>
               <s v-if="showsDiscountedOriginal(row)" class="tabular-nums text-gray-400" :title="t('usage.original')">{{ billingAmount(row, row.total_cost) }}</s>
             </div>
-            <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
+            <div v-if="props.showAccountBilling" :title="t('admin.usage.channelOriginalPrice')" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
               A {{ billingAmount(row, accountBilled(row)) }}
             </div>
             <ol v-if="row.billing_events?.length" class="mt-1.5 grid w-44 max-w-full gap-1 text-[11px]" data-testid="media-payment-events">
@@ -379,6 +379,9 @@
                   <span v-if="row.long_context_billing_applied" class="usage-rate-chip bg-amber-100 text-amber-700" :title="t('admin.usage.longContextPricingTooltip')">{{ t('admin.usage.longContext') }}</span>
                   <span v-if="hasRateAdjustment(row)" class="usage-rate-chip" :class="rateChipClass(row)">×{{ formatMultiplier(row.rate_multiplier) }}</span>
                   <s v-if="showsDiscountedOriginal(row)" class="tabular-nums text-gray-400">{{ billingAmount(row, row.total_cost) }}</s>
+                </div>
+                <div v-if="props.showAccountBilling" :title="t('admin.usage.channelOriginalPrice')" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
+                  A {{ billingAmount(row, accountBilled(row)) }}
                 </div>
               </div>
             </header>
@@ -726,7 +729,7 @@
             <span class="font-semibold text-green-400">{{ billingAmount(tooltipData, tooltipData?.actual_cost) }}</span>
           </div>
           <!-- Account billing (separated from user billing) -->
-          <template v-if="showAccountBilling">
+          <template v-if="props.showAccountBilling && tooltipData">
             <div class="flex items-center justify-between gap-6 border-t border-gray-700 pt-1.5">
               <span class="text-gray-400">{{ t('usage.accountMultiplier') }}</span>
               <span class="font-semibold text-blue-400">{{ formatMultiplier(tooltipData?.account_rate_multiplier ?? 1) }}x</span>
@@ -734,11 +737,7 @@
             <div class="flex items-center justify-between gap-6">
               <span class="text-gray-400">{{ t('usage.accountBilled') }}</span>
               <span class="font-semibold text-green-400">
-                {{ billingAmount(tooltipData, accountBilled({
-                  total_cost: tooltipData?.total_cost,
-                  account_stats_cost: tooltipData?.account_stats_cost,
-                  account_rate_multiplier: tooltipData?.account_rate_multiplier,
-                })) }}
+                {{ billingAmount(tooltipData, accountBilled(tooltipData)) }}
               </span>
             </div>
           </template>
@@ -848,7 +847,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const appStore = useAppStore()
 const copiedRequestId = ref<string | null>(null)
-const showAccountBilling = props.showAccountBilling
 const showUpstreamEndpoint = props.showUpstreamEndpoint
 const ipGeoBatchLoading = ref(false)
 

@@ -122,6 +122,7 @@ vi.mock('vue-i18n', async () => {
 
 const simpleStub = { template: '<div><slot /></div>' }
 const chartStub = { template: '<div />' }
+const usageTableStub = { props: ['showAccountBilling'], template: '<div />' }
 
 const usageLog = {
   id: 1,
@@ -175,7 +176,7 @@ function mountUsageView({ renderTrend = false } = {}) {
         DateRangePicker: true,
         Icon: true,
         UsageStatsCards: chartStub,
-        UsageTable: chartStub,
+        UsageTable: usageTableStub,
         ModelDistributionChart: chartStub,
         GroupDistributionChart: chartStub,
         EndpointDistributionChart: chartStub,
@@ -261,6 +262,23 @@ describe('user UsageView', () => {
     expect(vm.lifetimeStats.total_requests).toBe(100)
     expect(vm.paginationTotal).toBe(0)
     expect(getDashboardStats).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('never offers upstream cost or enables it on the user table, even when the admin preference is on', async () => {
+    localStorage.setItem('usage-hidden-columns', '[]')
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const columns = wrapper.get('button[title="Columns"]')
+    for (const label of ['Refresh', 'Reset']) {
+      const neighbor = wrapper.findAll('.usage-records-actions button').find(b => b.text() === label)!
+      expect(columns.classes()).toEqual(neighbor.classes())
+    }
+    await columns.trigger('click')
+    const labels = wrapper.findAll('.usage-column-option').map(b => b.text())
+    expect(labels).toContain('API Key')
+    expect(labels).not.toContain('admin.usage.channelOriginalPrice')
+    expect(wrapper.getComponent(usageTableStub).props('showAccountBilling')).toBe(false)
     wrapper.unmount()
   })
 

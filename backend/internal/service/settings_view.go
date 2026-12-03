@@ -169,8 +169,6 @@ type SystemSettings struct {
 	PurchaseSubscriptionURL     string
 	TableDefaultPageSize        int
 	TablePageSizeOptions        []int
-	CustomMenuItems             string // JSON array of custom menu items
-	CustomMenuForceNewTab       bool
 	CustomEndpoints             string // JSON array of custom endpoints
 
 	DefaultConcurrency          int
@@ -375,8 +373,6 @@ type PublicSettings struct {
 	PurchaseSubscriptionURL     string
 	TableDefaultPageSize        int
 	TablePageSizeOptions        []int
-	CustomMenuItems             string // JSON array of custom menu items
-	CustomMenuForceNewTab       bool
 	CustomEndpoints             string // JSON array of custom endpoints
 
 	LinuxDoOAuthEnabled      bool

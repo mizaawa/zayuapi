@@ -443,12 +443,6 @@ func diffSettings(before *service.SystemSettings, after *service.SystemSettings,
 	if !equalIntSlice(before.TablePageSizeOptions, after.TablePageSizeOptions) {
 		changed = append(changed, "table_page_size_options")
 	}
-	if before.CustomMenuItems != after.CustomMenuItems {
-		changed = append(changed, "custom_menu_items")
-	}
-	if before.CustomMenuForceNewTab != after.CustomMenuForceNewTab {
-		changed = append(changed, "custom_menu_force_new_tab")
-	}
 	if before.CustomEndpoints != after.CustomEndpoints {
 		changed = append(changed, "custom_endpoints")
 	}

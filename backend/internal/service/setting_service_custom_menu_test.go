@@ -4,63 +4,28 @@ package service
 
 import (
 	"context"
-	"strconv"
+	"encoding/json"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
 )
 
-func TestSettingService_CustomMenuForceNewTabDefaultsDisabled(t *testing.T) {
-	repo := &forwardedIPMigrationRepoStub{values: map[string]string{}}
+func TestRetiredMenuCannotReachBootstrapOrFramePolicy(t *testing.T) {
+	ctx := context.Background()
+	const retiredOrigin = "https://retired.example"
+	repo := &settingPublicRepoStub{values: map[string]string{
+		"custom_menu_items":         `[{"label":"Legacy","url":"https://retired.example"}]`,
+		"custom_menu_force_new_tab": "true",
+	}}
 	svc := NewSettingService(repo, &config.Config{})
-
-	require.False(t, svc.parseSettings(map[string]string{}).CustomMenuForceNewTab)
-	require.NoError(t, svc.InitializeDefaultSettings(context.Background()))
-	require.Equal(t, "false", repo.values[SettingKeyCustomMenuForceNewTab])
-}
-
-func TestSettingService_CustomMenuForceNewTabPersistsAndParses(t *testing.T) {
-	for _, enabled := range []bool{true, false} {
-		t.Run(strconv.FormatBool(enabled), func(t *testing.T) {
-			repo := &settingUpdateRepoStub{}
-			svc := NewSettingService(repo, &config.Config{})
-
-			require.NoError(t, svc.UpdateSettings(context.Background(), &SystemSettings{
-				CustomMenuForceNewTab: enabled,
-			}))
-			require.Equal(t, strconv.FormatBool(enabled), repo.updates[SettingKeyCustomMenuForceNewTab])
-			require.Equal(t, enabled, svc.parseSettings(repo.updates).CustomMenuForceNewTab)
-		})
-	}
-}
-
-func TestSettingService_CustomMenuForceNewTabPublicAndInjection(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		stored  string
-		enabled bool
-	}{
-		{name: "missing"},
-		{name: "enabled", stored: "true", enabled: true},
-		{name: "disabled", stored: "false"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			repo := &settingPublicRepoStub{values: map[string]string{}}
-			if tc.stored != "" {
-				repo.values[SettingKeyCustomMenuForceNewTab] = tc.stored
-			}
-			svc := NewSettingService(repo, &config.Config{})
-
-			settings, err := svc.GetPublicSettings(context.Background())
-			require.NoError(t, err)
-			require.Equal(t, tc.enabled, settings.CustomMenuForceNewTab)
-
-			injected, err := svc.GetPublicSettingsForInjection(context.Background())
-			require.NoError(t, err)
-			payload, ok := injected.(*PublicSettingsInjectionPayload)
-			require.True(t, ok)
-			require.Equal(t, tc.enabled, payload.CustomMenuForceNewTab)
-		})
-	}
+	boot, err := svc.GetPublicSettingsForInjection(ctx)
+	require.NoError(t, err)
+	raw, err := json.Marshal(boot)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "custom_menu_")
+	require.NotContains(t, string(raw), retiredOrigin)
+	origins, err := svc.GetFrameSrcOrigins(ctx)
+	require.NoError(t, err)
+	require.NotContains(t, origins, retiredOrigin)
 }

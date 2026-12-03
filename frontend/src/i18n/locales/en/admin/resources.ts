@@ -624,6 +624,7 @@ export default {
 	  allUpstreamModelAudit: 'All response model states',
 	  upstreamModelMismatchOnly: 'Mismatched only',
 	  upstreamModelMatchedOnly: 'Matched only',
+      channelOriginalPrice: 'Upstream channel cost',
       ipAddress: 'IP',
       clickToViewBalance: 'Click to view balance history',
       failedToLoadUser: 'Failed to load user info',

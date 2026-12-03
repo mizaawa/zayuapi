@@ -7,17 +7,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// CustomMenuItem represents a user-configured custom menu entry.
-type CustomMenuItem struct {
-	ID         string `json:"id"`
-	Label      string `json:"label"`
-	IconSVG    string `json:"icon_svg"`
-	URL        string `json:"url"`
-	PageSlug   string `json:"page_slug,omitempty"`
-	Visibility string `json:"visibility"` // "user" or "admin"
-	SortOrder  int    `json:"sort_order"`
-}
-
 // CustomEndpoint represents an admin-configured API endpoint for quick copy.
 type CustomEndpoint struct {
 	Name        string `json:"name"`
@@ -192,8 +181,6 @@ type SystemSettings struct {
 	PurchaseSubscriptionURL     string           `json:"purchase_subscription_url"`
 	TableDefaultPageSize        int              `json:"table_default_page_size"`
 	TablePageSizeOptions        []int            `json:"table_page_size_options"`
-	CustomMenuItems             []CustomMenuItem `json:"custom_menu_items"`
-	CustomMenuForceNewTab       bool             `json:"custom_menu_force_new_tab"`
 	CustomEndpoints             []CustomEndpoint `json:"custom_endpoints"`
 
 	DefaultConcurrency           int                          `json:"default_concurrency"`
@@ -431,8 +418,6 @@ type PublicSettings struct {
 	PurchaseSubscriptionURL          string                   `json:"purchase_subscription_url"`
 	TableDefaultPageSize             int                      `json:"table_default_page_size"`
 	TablePageSizeOptions             []int                    `json:"table_page_size_options"`
-	CustomMenuItems                  []CustomMenuItem         `json:"custom_menu_items"`
-	CustomMenuForceNewTab            bool                     `json:"custom_menu_force_new_tab"`
 	CustomEndpoints                  []CustomEndpoint         `json:"custom_endpoints,omitempty"`
 	DingTalkOAuthEnabled             bool                     `json:"dingtalk_oauth_enabled"`
 	LinuxDoOAuthEnabled              bool                     `json:"linuxdo_oauth_enabled"`
@@ -634,32 +619,6 @@ type PreviewEmailTemplateRequest struct {
 type EmailTemplatePreviewResponse struct {
 	Subject string `json:"subject"`
 	HTML    string `json:"html"`
-}
-
-// ParseCustomMenuItems parses a JSON string into a slice of CustomMenuItem.
-// Returns empty slice on empty/invalid input.
-func ParseCustomMenuItems(raw string) []CustomMenuItem {
-	raw = strings.TrimSpace(raw)
-	if raw == "" || raw == "[]" {
-		return []CustomMenuItem{}
-	}
-	var items []CustomMenuItem
-	if err := json.Unmarshal([]byte(raw), &items); err != nil {
-		return []CustomMenuItem{}
-	}
-	return items
-}
-
-// ParseUserVisibleMenuItems parses custom menu items and filters out admin-only entries.
-func ParseUserVisibleMenuItems(raw string) []CustomMenuItem {
-	items := ParseCustomMenuItems(raw)
-	filtered := make([]CustomMenuItem, 0, len(items))
-	for _, item := range items {
-		if item.Visibility != "admin" {
-			filtered = append(filtered, item)
-		}
-	}
-	return filtered
 }
 
 // ParseCustomEndpoints parses a JSON string into a slice of CustomEndpoint.

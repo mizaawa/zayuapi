@@ -635,27 +635,6 @@ export default {
         enabled: 'Enable Sora Client',
         enabledHint: 'When enabled, the Sora entry will be shown in the sidebar for users to access Sora features'
       },
-      customMenu: {
-        title: 'Custom Menu Pages',
-        description: 'Add custom iframe pages to the sidebar navigation. Each page can be visible to regular users or administrators.',
-        itemLabel: 'Menu Item #{n}',
-        name: 'Menu Name',
-        namePlaceholder: 'e.g. Help Center',
-        url: 'Page URL',
-        urlPlaceholder: 'https://example.com/page',
-        iconSvg: 'SVG Icon',
-        iconSvgPlaceholder: '<svg>...</svg>',
-        iconPreview: 'Icon Preview',
-        uploadSvg: 'Upload SVG',
-        removeSvg: 'Remove',
-        visibility: 'Visible To',
-        visibilityUser: 'Regular Users',
-        visibilityAdmin: 'Administrators',
-        add: 'Add Menu Item',
-        remove: 'Remove',
-        moveUp: 'Move Up',
-        moveDown: 'Move Down',
-      },
       payment: {
         title: 'Payment Settings',
         permissions: {

@@ -306,6 +306,43 @@ describe('admin UsageTable tooltip', () => {
     wrapper.unmount()
   })
 
+  it.each(['desktop', 'mobile'] as const)('updates the %s price and an already-open tooltip without remounting', async (layout) => {
+    const mediaQuery = window.matchMedia('(min-width: 768px)')
+    const media = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...mediaQuery, matches: layout === 'desktop' })
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [{ ...baseImageRow, id: 1, created_at: '2026-10-12T00:00:00Z', account_rate_multiplier: 2, account_stats_cost: 0.123 }],
+        columns: [{ key: 'cost', label: 'Cost' }],
+      },
+      global: { stubs: { Icon: true, ModelIcon: true, Teleport: true } },
+    })
+    try {
+      const billed = wrapper.get(layout === 'mobile' ? '.usage-card-cost' : '.usage-cost')
+      const price = () => wrapper.find('[title="admin.usage.channelOriginalPrice"]')
+      expect(billed.text()).toBe('$0.400000')
+      expect(price().text()).toContain('$0.246000')
+      await wrapper.get('button[aria-label="Cost Breakdown"]').trigger('click')
+      const tooltip = () => wrapper.get('.usage-tooltip-panel').text()
+      expect(tooltip()).toContain('Account rate')
+      expect(tooltip()).toContain('$0.246000')
+
+      await wrapper.setProps({ showAccountBilling: false })
+      expect(price().exists()).toBe(false)
+      expect(tooltip()).not.toContain('Account rate')
+      expect(tooltip()).not.toContain('Account billed')
+      expect(wrapper.text()).not.toContain('$0.246000')
+      expect(tooltip()).toContain('User billed')
+      expect(billed.text()).toBe('$0.400000')
+
+      await wrapper.setProps({ showAccountBilling: true })
+      expect(price().text()).toContain('$0.246000')
+      expect(tooltip()).toContain('Account billed')
+    } finally {
+      wrapper.unmount()
+      media.mockRestore()
+    }
+  })
+
   it('shows service tier and billing breakdown in cost tooltip', async () => {
     const row = {
       request_id: 'req-admin-1',

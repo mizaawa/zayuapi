@@ -63,6 +63,29 @@ export interface Channel {
   updated_at: string
 }
 
+// Portable pricing rows keep references (group_ids/account_ids), not database row IDs.
+type ConfigPricing = Omit<ChannelModelPricing, 'id' | 'intervals'> & {
+  intervals: Omit<PricingInterval, 'id'>[]
+}
+
+export interface ChannelPricingConfig {
+  version: 1
+  billing_model_source: BillingModelSource
+  restrict_models: boolean
+  apply_pricing_to_account_stats: boolean
+  features_config: Record<string, unknown>
+  group_ids: number[]
+  model_mapping: Channel['model_mapping']
+  model_pricing: ConfigPricing[]
+  account_stats_pricing_rules: (Omit<AccountStatsPricingRule, 'id' | 'pricing'> & { pricing: ConfigPricing[] })[]
+}
+
+export interface PricingConfigImportResult {
+  added: number
+  modified: number
+  removed: number
+}
+
 export interface CreateChannelRequest {
   name: string
   description?: string
@@ -128,6 +151,33 @@ export async function getById(id: number): Promise<Channel> {
   return data
 }
 
+/** Fetch the saved pricing snapshot, independent of the platform tabs in the editor. */
+export async function exportPricingConfig(id: number): Promise<ChannelPricingConfig> {
+  const { data } = await apiClient.get<ChannelPricingConfig>(`/admin/channels/${id}/pricing-config`)
+  // Keep unrelated top-level channel metadata out of the v1 download.
+  return {
+    version: data.version,
+    billing_model_source: data.billing_model_source,
+    restrict_models: data.restrict_models,
+    apply_pricing_to_account_stats: data.apply_pricing_to_account_stats,
+    features_config: data.features_config,
+    group_ids: data.group_ids,
+    model_mapping: data.model_mapping,
+    model_pricing: data.model_pricing,
+    account_stats_pricing_rules: data.account_stats_pricing_rules,
+  }
+}
+
+export async function importPricingConfig(id: number, rawJSON: string): Promise<PricingConfigImportResult> {
+  const { data } = await apiClient.put<PricingConfigImportResult>(`/admin/channels/${id}/pricing-config`, rawJSON, {
+    headers: { 'Content-Type': 'application/json' },
+    // The backend reports locations in the uploaded file. Axios's default JSON
+    // transform trims valid JSON strings and quotes invalid ones.
+    transformRequest: [(text: string) => text],
+  })
+  return data
+}
+
 /**
  * Create a new channel
  */
@@ -182,5 +232,5 @@ export async function syncPricingModels(platform: string): Promise<SyncPricingMo
   return data
 }
 
-const channelsAPI = { list, getById, create, update, remove, getModelDefaultPricing, syncPricingModels }
+const channelsAPI = { list, getById, create, update, remove, exportPricingConfig, importPricingConfig, getModelDefaultPricing, syncPricingModels }
 export default channelsAPI

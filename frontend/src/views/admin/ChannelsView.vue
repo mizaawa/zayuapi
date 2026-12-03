@@ -39,7 +39,7 @@
             >
               <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
             </button>
-            <button @click="openCreateDialog" class="btn btn-primary">
+            <button @click="openEditor()" class="btn btn-primary">
               <Icon name="plus" size="md" class="mr-2" />
               {{ t('admin.channels.createChannel', 'Create Channel') }}
             </button>
@@ -99,7 +99,7 @@
           <template #cell-actions="{ row }">
             <div class="flex items-center gap-1">
               <button
-                @click="openEditDialog(row)"
+                @click="openEditor(row.id)"
                 class="control-quiet flex flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors text-gray-500 hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
               >
                 <Icon name="edit" size="sm" />
@@ -120,7 +120,7 @@
               :title="t('admin.channels.noChannelsYet', 'No Channels Yet')"
               :description="t('admin.channels.createFirstChannel', 'Create your first channel to manage model pricing')"
               :action-text="t('admin.channels.createChannel', 'Create Channel')"
-              @action="openCreateDialog"
+              @action="openEditor()"
             />
           </template>
         </DataTable>
@@ -143,9 +143,11 @@
       :show="showDialog"
       :title="editingChannel ? t('admin.channels.editChannel', 'Edit Channel') : t('admin.channels.createChannel', 'Create Channel')"
       width="extra-wide"
-      @close="closeDialog"
+      :show-close-button="!pricingTransferMode && !submitting"
+      :close-on-escape="!pricingTransferMode && !submitting"
+      @close="!pricingTransferMode && !submitting && closeDialog()"
     >
-      <div class="channel-dialog-body">
+      <div class="channel-dialog-body" :inert="formLocked">
         <!-- Tab Bar -->
         <div class="channel-tabs flex items-center border-b border-gray-200 dark:border-dark-700 flex-shrink-0 -mx-4 sm:-mx-6 px-4 sm:px-6 -mt-3 sm:-mt-4">
           <!-- Basic Settings Tab -->
@@ -172,7 +174,7 @@
         </div>
 
         <!-- Tab Content -->
-        <form id="channel-form" @submit.prevent="handleSubmit" class="flex-1 overflow-y-auto pt-4">
+        <form id="channel-form" :key="formRevision" @submit.prevent="handleSubmit" class="flex-1 overflow-y-auto pt-4">
           <!-- Basic Settings Tab -->
           <div v-show="activeTab === 'basic'" class="space-y-5">
             <!-- Name -->
@@ -269,6 +271,23 @@
                 />
               </div>
             </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-dark-700">
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-medium">{{ t('admin.channels.transfer.heading') }}</p>
+                <p class="input-hint">{{ editingChannel ? t('admin.channels.transfer.exportHint') : t('admin.channels.transfer.saveFirst') }}</p>
+              </div>
+              <div class="ml-auto flex shrink-0 items-center justify-end gap-2">
+                <button type="button" class="btn btn-secondary btn-sm gap-1.5"
+                  :disabled="!editingChannel || formLocked" @click="pricingTransferMode = 'import'">
+                  <Icon name="upload" size="sm" />{{ t('common.import') }}
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm gap-1.5"
+                  :disabled="!editingChannel || formLocked" @click="pricingTransferMode = 'export'">
+                  <Icon name="download" size="sm" />{{ t('common.export') }}
+                </button>
+              </div>
+            </div>
           </div>
 
           <!-- Platform Tab Content -->
@@ -287,10 +306,7 @@
                 </span>
               </label>
               <div class="max-h-40 overflow-auto rounded-lg border border-gray-200 bg-gray-50 p-2 dark:border-dark-600 dark:bg-dark-900">
-                <div v-if="groupsLoading" class="py-2 text-center text-xs text-gray-500">
-                  {{ t('common.loading', 'Loading...') }}
-                </div>
-                <div v-else-if="getGroupsForPlatform(section.platform).length === 0" class="py-2 text-center text-xs text-gray-500">
+                <div v-if="getGroupsForPlatform(section.platform).length === 0" class="py-2 text-center text-xs text-gray-500">
                   {{ t('admin.channels.form.noGroupsAvailable', 'No groups available') }}
                 </div>
                 <div v-else class="flex flex-wrap gap-1">
@@ -602,14 +618,21 @@
       </div>
 
       <template #footer>
-        <div class="flex flex-wrap items-center justify-end gap-3">
-          <button @click="closeDialog" type="button" class="btn btn-secondary">
+        <div class="flex flex-wrap items-center justify-end gap-3" :inert="pricingTransferMode !== null">
+          <p v-if="pricingReload === 'loading'" role="status" class="mr-auto text-sm">{{ t('admin.channels.transfer.reloading') }}</p>
+          <template v-if="pricingReload === 'failed' && editingChannel">
+            <p role="alert" class="mr-auto text-sm text-amber-700 dark:text-amber-400">{{ t('admin.channels.transfer.reloadFailed') }}</p>
+            <button type="button" class="btn btn-secondary" @click="reloadImportedChannel(editingChannel.id)">
+              {{ t('admin.channels.transfer.retryReload') }}
+            </button>
+          </template>
+          <button @click="closeDialog" :disabled="submitting || pricingTransferMode !== null" type="button" class="btn btn-secondary">
             {{ t('common.cancel', 'Cancel') }}
           </button>
           <button
             type="submit"
             form="channel-form"
-            :disabled="submitting"
+            :disabled="formLocked"
             class="btn btn-primary"
           >
             {{ submitting
@@ -622,6 +645,12 @@
         </div>
       </template>
     </BaseDialog>
+
+    <PricingConfigTransfer
+      v-if="pricingTransferMode && editingChannel"
+      :key="pricingTransferMode" :mode="pricingTransferMode" :channel-id="editingChannel.id" :channel-name="editingChannel.name"
+      @close="pricingTransferMode = null" @imported="reloadImportedChannel"
+    />
 
     <!-- Delete Confirmation -->
     <ConfirmDialog
@@ -644,7 +673,7 @@ import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'
-import type { Channel, ChannelModelPricing, CreateChannelRequest, UpdateChannelRequest, AccountStatsPricingRule } from '@/api/admin/channels'
+import type { Channel, ChannelModelPricing, CreateChannelRequest, AccountStatsPricingRule } from '@/api/admin/channels'
 import { isVideoMode } from '@/constants/channel'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
 import { mTokToPerToken, perTokenToMTok, apiIntervalsToForm, formIntervalsToAPI, findModelConflict, validateIntervals } from '@/components/admin/channel/types'
@@ -665,6 +694,7 @@ import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import Toggle from '@/components/common/Toggle.vue'
 import PricingEntryCard from '@/components/admin/channel/PricingEntryCard.vue'
+import PricingConfigTransfer from '@/components/admin/channel/PricingConfigTransfer.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useKeyedDebouncedSearch } from '@/composables/useKeyedDebouncedSearch'
 
@@ -762,13 +792,18 @@ const sortState = reactive({
 const showDialog = ref(false)
 const editingChannel = ref<Channel | null>(null)
 const submitting = ref(false)
+const pricingTransferMode = ref<'import' | 'export' | null>(null)
+const pricingReload = ref<'idle' | 'loading' | 'failed'>('idle')
+const formLocked = computed(() => submitting.value || pricingTransferMode.value !== null || pricingReload.value !== 'idle')
+const formRevision = ref(0)
+let editorSession = 0
+let importedPricingDraft: string | null = null
 const showDeleteDialog = ref(false)
 const deletingChannel = ref<Channel | null>(null)
 const activeTab = ref<string>('basic')
 
 // Groups
 const allGroups = ref<AdminGroup[]>([])
-const groupsLoading = ref(false)
 
 // All channels for group-conflict detection (independent of current page)
 const allChannelsForConflict = ref<Channel[]>([])
@@ -1381,24 +1416,13 @@ async function loadChannels() {
   }
 }
 
-async function loadGroups() {
-  groupsLoading.value = true
-  try {
-    allGroups.value = await adminAPI.groups.getAll()
-  } catch (error) {
-    console.error('Error loading groups:', error)
-  } finally {
-    groupsLoading.value = false
-  }
-}
-
-async function loadAllChannelsForConflict() {
+async function loadAllChannelsForConflict(session: number) {
   try {
     const response = await adminAPI.channels.list(1, 1000)
-    allChannelsForConflict.value = response.items || []
+    if (session === editorSession) allChannelsForConflict.value = response.items || []
   } catch (error) {
     // Fallback to current page data
-    allChannelsForConflict.value = channels.value
+    if (session === editorSession) allChannelsForConflict.value = channels.value
   }
 }
 
@@ -1431,6 +1455,9 @@ function handleSort(key: string, order: 'asc' | 'desc') {
 
 // ── Dialog ──
 function resetForm() {
+  // Remount pricing cards too: their draft inputs and pending lookups belong to the old form.
+  formRevision.value++
+  importedPricingDraft = null
   form.name = ''
   form.description = ''
   form.status = 'active'
@@ -1444,32 +1471,68 @@ function resetForm() {
   ruleAccountNameCache.value = {}
 }
 
-async function openCreateDialog() {
-  editingChannel.value = null
-  resetForm()
-  await Promise.all([loadGroups(), loadAllChannelsForConflict()])
-  showDialog.value = true
+async function openEditor(id?: number) {
+  if (showDialog.value) return
+  const session = ++editorSession
+  try {
+    await Promise.all([loadEditorForm(id, session), loadAllChannelsForConflict(session)])
+    if (session === editorSession) showDialog.value = true
+  } catch (error) {
+    if (session === editorSession) appStore.showError(extractApiErrorMessage(error, t('admin.channels.loadError')))
+  }
 }
 
-async function openEditDialog(channel: Channel) {
+// Both opening and reloading use the saved channel, never a possibly stale table row.
+async function loadEditorForm(id: number | undefined, session: number, keepBasicDraft = false) {
+  const [channel, groups] = await Promise.all([
+    id === undefined ? null : adminAPI.channels.getById(id),
+    adminAPI.groups.getAll(),
+  ])
+  if (session !== editorSession) return
+  if (id !== undefined && channel?.id !== id) throw new Error(t('admin.channels.loadError'))
+  // Preserve only dirty non-pricing fields. Untouched fields should reflect
+  // the freshly loaded channel, including edits made by another administrator.
+  const previous = keepBasicDraft ? editingChannel.value : null
+  const draft = {
+    ...(previous && form.name !== previous.name ? { name: form.name } : {}),
+    ...(previous && form.description !== (previous.description || '') ? { description: form.description } : {}),
+    ...(previous && form.status !== previous.status ? { status: form.status } : {}),
+  }
+  resetForm()
+  allGroups.value = groups
   editingChannel.value = channel
+  if (!channel) return
   form.name = channel.name
   form.description = channel.description || ''
   form.status = channel.status
+  Object.assign(form, draft)
   form.restrict_models = channel.restrict_models || false
   form.billing_model_source = channel.billing_model_source || 'channel_mapped'
   form.apply_pricing_to_account_stats = channel.apply_pricing_to_account_stats || false
-  // Must load groups first so apiToForm can map groupID → platform
-  await Promise.all([loadGroups(), loadAllChannelsForConflict()])
   form.platforms = apiToForm(channel)
 
   // Distribute channel-level rules into per-platform sections
   distributeRulesToPlatforms(channel.account_stats_pricing_rules || [])
 
   // Populate ruleAccountNameCache for existing rule accounts
-  await populateRuleAccountNameCache()
+  void populateRuleAccountNameCache()
+  if (keepBasicDraft) importedPricingDraft = pricingDraftSignature()
+}
 
-  showDialog.value = true
+async function reloadImportedChannel(id: number) {
+  if (!showDialog.value || editingChannel.value?.id !== id || pricingReload.value === 'loading') return
+  const session = editorSession
+  pricingReload.value = 'loading'
+  void loadChannels()
+  try {
+    await loadEditorForm(id, session, true)
+    if (session === editorSession) pricingReload.value = 'idle'
+  } catch (error) {
+    if (session !== editorSession) return
+    // The PUT committed. Never allow saving the pre-import draft, even if the GET failed.
+    pricingReload.value = 'failed'
+    appStore.showError(extractApiErrorMessage(error, t('admin.channels.transfer.reloadFailed')))
+  }
 }
 
 /** Distribute flat channel-level rules into the matching platform section based on group_ids */
@@ -1534,6 +1597,7 @@ async function populateRuleAccountNameCache() {
   if (allAccountIds.size === 0) return
 
   // Fetch account details in parallel (batch of individual getById calls)
+  const cache = ruleAccountNameCache.value
   const ids = [...allAccountIds]
   const results = await Promise.allSettled(
     ids.map(id => adminAPI.accounts.getById(id))
@@ -1541,30 +1605,35 @@ async function populateRuleAccountNameCache() {
   for (let i = 0; i < ids.length; i++) {
     const result = results[i]
     if (result.status === 'fulfilled') {
-      ruleAccountNameCache.value[ids[i]] = result.value.name
+      cache[ids[i]] = result.value.name
     }
     // If rejected, the cache won't have the name, so it'll show "#ID" which is acceptable
   }
 }
 
 function closeDialog() {
+  ++editorSession
+  pricingReload.value = 'idle'
+  pricingTransferMode.value = null
   showDialog.value = false
   editingChannel.value = null
   resetForm()
 }
 
-async function handleSubmit() {
-  if (submitting.value) return
-  if (!form.name.trim()) {
-    appStore.showError(t('admin.channels.nameRequired', 'Please enter a channel name'))
-    return
-  }
+function pricingDraftSignature() {
+  return JSON.stringify([form.billing_model_source, form.restrict_models, form.apply_pricing_to_account_stats, form.platforms])
+}
+
+function pricingChanges(): Omit<CreateChannelRequest, 'name' | 'description'> | null {
+  // A metadata-only save after import must not rewrite hidden platforms or
+  // reorder account stats rules through the editor's per-platform projection.
+  if (importedPricingDraft !== null && pricingDraftSignature() === importedPricingDraft) return {}
 
   for (const section of form.platforms.filter(s => s.enabled)) {
     for (const entry of [...section.model_pricing, ...section.account_stats_pricing_rules.flatMap(rule => rule.pricing)]) {
       if (entry.billing_mode === 'token_peak') {
         const error = validateTokenWindows(entry)
-        if (error) { activeTab.value = section.platform; appStore.showError(t(`admin.channels.form.${error}`)); return }
+        if (error) { activeTab.value = section.platform; appStore.showError(t(`admin.channels.form.${error}`)); return null }
       }
       const values = [...pricingFields.map(field => [field, entry[field]] as const),
         ...entry.intervals.flatMap((iv, index) => intervalPriceFields.map(field => [`intervals[${index}].${field}`, iv[field]] as const))]
@@ -1574,7 +1643,7 @@ async function handleSubmit() {
         if (!Number.isFinite(numeric) || numeric < 0 || numeric > 1e9) {
           appStore.showError(`${section.platform} ${entry.models.join(', ')} ${field}: ${t('admin.channels.form.invalidPrice')}`)
           activeTab.value = section.platform
-          return
+          return null
         }
       }
     }
@@ -1586,14 +1655,14 @@ async function handleSubmit() {
       const platformLabel = t('admin.groups.platforms.' + section.platform, section.platform)
       appStore.showError(t('admin.channels.noGroupsSelected', { platform: platformLabel }))
       activeTab.value = section.platform
-      return
+      return null
     }
     for (const entry of section.model_pricing) {
       if (entry.models.length === 0) {
         const platformLabel = t('admin.groups.platforms.' + section.platform, section.platform)
         appStore.showError(t('admin.channels.emptyModelsInPricing', { platform: platformLabel }))
         activeTab.value = section.platform
-        return
+        return null
       }
     }
   }
@@ -1612,7 +1681,7 @@ async function handleSubmit() {
           { model1: pricingConflict[0], model2: pricingConflict[1] })
       )
       activeTab.value = section.platform
-      return
+      return null
     }
     // Check model mapping source pattern conflicts
     const mappingKeys = Object.keys(section.model_mapping)
@@ -1624,7 +1693,7 @@ async function handleSubmit() {
             { model1: mappingConflict[0], model2: mappingConflict[1] })
         )
         activeTab.value = section.platform
-        return
+        return null
       }
     }
   }
@@ -1640,7 +1709,7 @@ async function handleSubmit() {
       if ((entry.billing_mode === 'per_request' || entry.billing_mode === 'image' || isVideoMode(entry.billing_mode)) &&
           !hasDefaultRequestPrice && !hasTierRequestPrice) {
         appStore.showError(t('admin.channels.form.perRequestPriceRequired'))
-        return
+        return null
       }
     }
   }
@@ -1655,44 +1724,40 @@ async function handleSubmit() {
         const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')
         appStore.showError(`${platformLabel} - ${modelLabel}: ${intervalErr}`)
         activeTab.value = section.platform
-        return
+        return null
       }
     }
   }
 
-  const { group_ids, model_pricing, model_mapping, features_config } = formToAPI()
+  return {
+    ...formToAPI(),
+    billing_model_source: form.billing_model_source,
+    restrict_models: form.restrict_models,
+    apply_pricing_to_account_stats: form.apply_pricing_to_account_stats,
+    account_stats_pricing_rules: accountStatsRulesToAPI(),
+  }
+}
 
+async function handleSubmit() {
+  if (!showDialog.value || formLocked.value) return
+  if (!form.name.trim()) {
+    appStore.showError(t('admin.channels.nameRequired', 'Please enter a channel name'))
+    return
+  }
+
+  const pricing = pricingChanges()
+  if (!pricing) return
+  const req: CreateChannelRequest = {
+    name: form.name.trim(),
+    description: form.description.trim() || undefined,
+    ...pricing,
+  }
   submitting.value = true
   try {
     if (editingChannel.value) {
-      const req: UpdateChannelRequest = {
-        name: form.name.trim(),
-        description: form.description.trim() || undefined,
-        status: form.status,
-        group_ids,
-        model_pricing,
-        model_mapping: Object.keys(model_mapping).length > 0 ? model_mapping : {},
-        billing_model_source: form.billing_model_source,
-        restrict_models: form.restrict_models,
-        features_config,
-        apply_pricing_to_account_stats: form.apply_pricing_to_account_stats,
-        account_stats_pricing_rules: accountStatsRulesToAPI()
-      }
-      await adminAPI.channels.update(editingChannel.value.id, req)
+      await adminAPI.channels.update(editingChannel.value.id, { ...req, status: form.status })
       appStore.showSuccess(t('admin.channels.updateSuccess', 'Channel updated'))
     } else {
-      const req: CreateChannelRequest = {
-        name: form.name.trim(),
-        description: form.description.trim() || undefined,
-        group_ids,
-        model_pricing,
-        model_mapping: Object.keys(model_mapping).length > 0 ? model_mapping : {},
-        billing_model_source: form.billing_model_source,
-        restrict_models: form.restrict_models,
-        features_config,
-        apply_pricing_to_account_stats: form.apply_pricing_to_account_stats,
-        account_stats_pricing_rules: accountStatsRulesToAPI()
-      }
       await adminAPI.channels.create(req)
       appStore.showSuccess(t('admin.channels.createSuccess', 'Channel created'))
     }
@@ -1747,12 +1812,12 @@ async function confirmDelete() {
 // ── Lifecycle ──
 onMounted(() => {
   loadChannels()
-  loadGroups()
   loadWebSearchGlobalState()
   document.addEventListener('click', handleRuleAccountClickOutside)
 })
 
 onUnmounted(() => {
+  ++editorSession
   clearTimeout(searchTimeout)
   abortController?.abort()
   document.removeEventListener('click', handleRuleAccountClickOutside)
