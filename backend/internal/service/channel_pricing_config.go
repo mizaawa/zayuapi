@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -128,6 +129,20 @@ func validateConfigIDs(path string, ids []int64) error {
 	return nil
 }
 
+// ComparePricingConfigIntervals orders tiers independently of generated row IDs. Duration
+// distinguishes otherwise identical resolution/sort-order keys; valid bounds are positive.
+func ComparePricingConfigIntervals(a, b PricingInterval) int {
+	bound := func(v *int) int {
+		if v == nil {
+			return 0
+		}
+		return *v
+	}
+	return cmp.Or(cmp.Compare(a.SortOrder, b.SortOrder), cmp.Compare(a.MinTokens, b.MinTokens),
+		strings.Compare(strings.ToLower(a.TierLabel), strings.ToLower(b.TierLabel)),
+		cmp.Compare(bound(a.StartSeconds), bound(b.StartSeconds)), cmp.Compare(bound(a.EndSeconds), bound(b.EndSeconds)))
+}
+
 func validateConfigPrices(path string, cards []ChannelModelPricing) error {
 	if err := validateNoConflictingModels(cards); err != nil {
 		return infraerrors.FromError(err).WithMetadata(map[string]string{"path": path})
@@ -145,8 +160,8 @@ func validateConfigPrices(path string, cards []ChannelModelPricing) error {
 				return pricingConfigError(fmt.Sprintf("%s.models[%d]", entry, j), "model must not be blank")
 			}
 		}
-		if err := validatePricingIntervals(cards[i : i+1]); err != nil {
-			return infraerrors.FromError(err).WithMetadata(map[string]string{"path": entry + ".intervals"})
+		if err := ValidateIntervals(c.Intervals, c.BillingMode); err != nil {
+			return infraerrors.BadRequest("INVALID_PRICING_INTERVALS", err.Error()).WithMetadata(map[string]string{"path": PricingIntervalErrorPath(entry+".intervals", err)})
 		}
 		if err := validatePricingBillingMode(cards[i : i+1]); err != nil {
 			return infraerrors.FromError(err).WithMetadata(map[string]string{"path": entry})

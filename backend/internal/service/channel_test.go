@@ -3,6 +3,7 @@
 package service
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -755,4 +756,49 @@ func TestSupportedModels_ExactMappingTargetMissingFromPricing(t *testing.T) {
 	require.Nil(t, got[0].Pricing, "target 在渠道定价中缺失时不虚假填充，留给 ListAvailable 走 LiteLLM 回落")
 	require.Equal(t, "some-priced-model", got[1].Name)
 	require.NotNil(t, got[1].Pricing)
+}
+
+func TestValidateIntervalsVideoPerRequestDuration(t *testing.T) {
+	tier := func(label string, start, end *int) PricingInterval {
+		return PricingInterval{TierLabel: label, StartSeconds: start, EndSeconds: end, PerRequestPrice: new(0.0)}
+	}
+	all := tier("720p", nil, nil)
+	short := tier("720p", new(1), new(5))
+	for _, tc := range []struct {
+		name    string
+		tiers   []PricingInterval
+		badPath string
+	}{
+		{"legacy all durations", []PricingInterval{all}, ""},
+		{"adjacent, gap, singleton and different resolutions", []PricingInterval{tier("720P", new(8), new(8)), tier("1080p", nil, nil), tier("720p", new(6), new(6)), short, tier("480p", new(1), new(5))}, ""},
+		{"missing start", []PricingInterval{tier("720p", nil, new(5))}, "tiers[0].start_seconds"},
+		{"missing end", []PricingInterval{tier("720p", new(1), nil)}, "tiers[0].end_seconds"},
+		{"zero start", []PricingInterval{tier("720p", new(0), new(5))}, "tiers[0].start_seconds"},
+		{"negative end", []PricingInterval{tier("720p", new(1), new(-1))}, "tiers[0].end_seconds"},
+		{"reversed", []PricingInterval{tier("720p", new(6), new(5))}, "tiers[0].end_seconds"},
+		{"touching inclusive endpoints", []PricingInterval{tier("720P", new(5), new(8)), short}, "tiers[1].start_seconds"},
+		{"contained", []PricingInterval{short, tier("720p", new(2), new(2))}, "tiers[1].start_seconds"},
+		{"range after all", []PricingInterval{all, short}, "tiers[1].start_seconds"},
+		{"all after range", []PricingInterval{short, all}, "tiers[1].tier_label"},
+		{"duplicate all", []PricingInterval{all, all}, "tiers[1].tier_label"},
+		{"alias not a canonical label", []PricingInterval{tier("hd", new(1), new(1))}, "tiers[0].tier_label"},
+		{"tier price required", []PricingInterval{{TierLabel: "720p", StartSeconds: new(5), EndSeconds: new(5)}}, "tiers[0].per_request_price"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := slices.Clone(tc.tiers)
+			err := ValidateIntervals(tc.tiers, BillingModeVideoPerRequest)
+			if tc.badPath == "" {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+				require.Equal(t, tc.badPath, PricingIntervalErrorPath("tiers", err))
+			}
+			require.Equal(t, before, tc.tiers)
+		})
+	}
+	for _, mode := range []BillingMode{"", BillingModeToken, BillingModeTokenPeak, BillingModeImage, BillingModeVideo, BillingModePerRequest} {
+		for _, invalid := range []PricingInterval{short, tier("720p", nil, new(1))} {
+			require.ErrorContains(t, ValidateIntervals([]PricingInterval{invalid}, mode), "requires video_per_request")
+		}
+	}
 }

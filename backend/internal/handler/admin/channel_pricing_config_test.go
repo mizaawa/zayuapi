@@ -269,6 +269,17 @@ func TestChannelPricingConfigNestedRangeDiagnostics(t *testing.T) {
 		{"unbounded tier not last", "token", `"intervals":[{"max_tokens":@null,"min_tokens":0,"input_price":0},{"min_tokens":7,"input_price":0}]`, "intervals[0].max_tokens"},
 		{"media tier labels", "image", `"intervals":[{"min_tokens":0,"tier_label":"HD","per_request_price":1},{"min_tokens":0,"tier_label":@"hd","per_request_price":2}]`, "intervals[1].tier_label"},
 		{"invalid resolution", "video_per_request", `"intervals":[{"min_tokens":0,"tier_label":@"100p","per_request_price":1}]`, "intervals[0].tier_label"},
+		{"range outside video-per-request", "video", `"intervals":[{"min_tokens":0,"tier_label":"720p","per_request_price":0,"start_seconds":@1,"end_seconds":2}]`, "intervals[0].start_seconds"},
+		{"duration in token peak", "token_peak", `"intervals":[{"min_tokens":0,"input_price":0,"end_seconds":@1}]`, "intervals[0].end_seconds"},
+		{"omitted start", "video_per_request", `"intervals":[@{"min_tokens":0,"tier_label":"720p","per_request_price":0,"end_seconds":5}]`, "intervals[0].start_seconds"},
+		{"explicit null end", "video_per_request", `"intervals":[{"min_tokens":0,"tier_label":"720p","per_request_price":0,"start_seconds":1,"end_seconds":@null}]`, "intervals[0].end_seconds"},
+		{"zero start", "video_per_request", `"intervals":[{"min_tokens":0,"tier_label":"720p","per_request_price":0,"start_seconds":@0,"end_seconds":1}]`, "intervals[0].start_seconds"},
+		{"end before start", "video_per_request", `"intervals":[{"min_tokens":0,"tier_label":"720p","per_request_price":0,"start_seconds":5,"end_seconds":@4}]`, "intervals[0].end_seconds"},
+		{"end overflows postgres", "video_per_request", `"intervals":[{"min_tokens":0,"tier_label":"720p","per_request_price":0,"start_seconds":1,"end_seconds":@2147483648}]`, "intervals[0].end_seconds"},
+		{"fractional duration", "video_per_request", `"intervals":[{"min_tokens":0,"tier_label":"720p","per_request_price":0,"start_seconds":@1.5,"end_seconds":2}]`, "intervals[0].start_seconds"},
+		{"overlap reversed order", "video_per_request", `"intervals":[{"min_tokens":0,"per_request_price":0,"tier_label":"720p","start_seconds":5,"end_seconds":8},{"min_tokens":0,"per_request_price":0,"tier_label":"720P","start_seconds":@1,"end_seconds":5}]`, "intervals[1].start_seconds"},
+		{"range after unbounded", "video_per_request", `"intervals":[{"min_tokens":0,"per_request_price":0,"tier_label":"720p"},{"min_tokens":0,"per_request_price":0,"tier_label":"720P","start_seconds":@1,"end_seconds":5}]`, "intervals[1].start_seconds"},
+		{"unbounded after range", "video_per_request", `"intervals":[{"min_tokens":0,"per_request_price":0,"tier_label":"720p","start_seconds":1,"end_seconds":5},{"min_tokens":0,"per_request_price":0,"tier_label":@"720P"}]`, "intervals[1].tier_label"},
 		{"wrong window mode", "token", `"time_windows":@[{"start":"08:00","end":"09:00","input_price":1}]`, "time_windows"},
 		{"missing fallback", "token_peak", `"input_price":1,"output_price":@null`, "output_price"},
 		{"bad clock", "token_peak", `"input_price":0,"output_price":0,"time_windows":[{"start":@"24:30","end":"00:30","input_price":0}]`, "time_windows[0].start"},
@@ -312,4 +323,53 @@ func TestChannelPricingConfigRespectsDistinctPriceColumnScales(t *testing.T) {
 	require.Equal(t, "model_pricing[0].input_price", e.Metadata["path"])
 	stats := strings.Replace(emptyPricingFile, `"account_stats_pricing_rules": []`, `"account_stats_pricing_rules":[{"account_ids":[3],"pricing":[`+card+`]}]`, 1)
 	pricingResponse(t, pricingHTTP(r, "PUT", transferURL, stats), 200)
+}
+
+func TestChannelPricingConfigVideoDurationRoundTripAndDiff(t *testing.T) {
+	cards := []service.ChannelModelPricing{{Platform: "custom", Models: []string{"clip"}, BillingMode: service.BillingModeVideoPerRequest, Intervals: []service.PricingInterval{
+		{TierLabel: "720p", StartSeconds: new(1), EndSeconds: new(5), PerRequestPrice: new(0.0)},
+		{TierLabel: "720p", StartSeconds: new(6), EndSeconds: new(6), PerRequestPrice: new(2.0)},
+		{TierLabel: "1080p", PerRequestPrice: new(3.0)},
+	}}}
+	repo := &pricingConfigTestRepo{channel: &service.Channel{ID: 73, ModelPricing: cards, AccountStatsPricingRules: []service.AccountStatsPricingRule{{AccountIDs: []int64{3}, Pricing: cards}}}}
+	router := pricingRouter(repo)
+	exported := pricingResponse(t, pricingHTTP(router, "GET", transferURL, ""), 200)
+	var doc channelPricingConfig
+	require.NoError(t, json.Unmarshal(exported.Data, &doc))
+	for _, card := range []channelModelPricingRequest{doc.ModelPricing[0], doc.AccountStatsPricingRules[0].Pricing[0]} {
+		require.Len(t, card.Intervals, 3)
+		require.Equal(t, new(1), card.Intervals[0].StartSeconds)
+		require.Equal(t, new(5), card.Intervals[0].EndSeconds)
+		require.Equal(t, new(6), card.Intervals[1].StartSeconds)
+		require.Equal(t, new(6), card.Intervals[1].EndSeconds)
+		legacy, err := json.Marshal(card.Intervals[2])
+		require.NoError(t, err)
+		require.NotContains(t, string(legacy), "start_seconds")
+		require.NotContains(t, string(legacy), "end_seconds")
+		card.Intervals[0], card.Intervals[1] = card.Intervals[1], card.Intervals[0]
+	}
+	put := func(want string) {
+		t.Helper()
+		body, err := json.Marshal(doc)
+		require.NoError(t, err)
+		result := pricingResponse(t, pricingHTTP(router, "PUT", transferURL, string(body)), 200)
+		require.JSONEq(t, want, string(result.Data))
+	}
+	put(`{"added":0,"modified":0,"removed":0}`)
+	doc.ModelPricing[0].Intervals[1].StartSeconds = new(2)
+	doc.AccountStatsPricingRules[0].Pricing[0].Intervals[1].EndSeconds = new(4)
+	put(`{"added":0,"modified":2,"removed":0}`)
+	// Ordinary admin responses use another DTO for both channel and stats tiers.
+	for _, tc := range []struct {
+		iv         service.PricingInterval
+		start, end int
+	}{
+		{repo.submitted.ModelPricing[0].Intervals[1], 2, 5},
+		{repo.submitted.AccountStatsPricingRules[0].Pricing[0].Intervals[1], 1, 4},
+	} {
+		response := intervalToResponse(tc.iv)
+		require.Equal(t, &tc.start, response.StartSeconds)
+		require.Equal(t, &tc.end, response.EndSeconds)
+	}
+	put(`{"added":0,"modified":0,"removed":0}`)
 }

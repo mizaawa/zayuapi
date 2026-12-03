@@ -58,12 +58,15 @@ type ModelPricing struct {
 }
 
 // PricingInterval describes a context interval (min, max] or a named media tier.
+// Video-per-request tiers can optionally cover a closed duration range in seconds.
 type PricingInterval struct {
 	ID              int64     `json:"id"`
 	PricingID       int64     `json:"pricing_id"`
 	MinTokens       int       `json:"min_tokens"`
 	MaxTokens       *int      `json:"max_tokens"`
 	TierLabel       string    `json:"tier_label"`
+	StartSeconds    *int      `json:"start_seconds,omitempty"`
+	EndSeconds      *int      `json:"end_seconds,omitempty"`
 	InputPrice      *float64  `json:"input_price"`
 	OutputPrice     *float64  `json:"output_price"`
 	CacheWritePrice *float64  `json:"cache_write_price"`

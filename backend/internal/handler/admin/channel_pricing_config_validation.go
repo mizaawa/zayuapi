@@ -239,10 +239,10 @@ func (s *pricingSource) cards(path string, cards []service.ChannelModelPricing, 
 				return err
 			}
 		}
-		if err := s.windows(p, card); err != nil {
+		if err := s.intervals(p, card); err != nil {
 			return err
 		}
-		if err := s.intervals(p, card); err != nil {
+		if err := s.windows(p, card); err != nil {
 			return err
 		}
 		if card.BillingMode.IsRequestBased() && card.PerRequestPrice == nil && len(card.Intervals) == 0 {
@@ -356,10 +356,8 @@ func (s *pricingSource) windows(p string, card service.ChannelModelPricing) erro
 func (s *pricingSource) intervals(p string, card service.ChannelModelPricing) error {
 	ivpath := p + ".intervals"
 	tiers := map[string]bool{}
-	order := make([]int, len(card.Intervals))
 	for i, iv := range card.Intervals {
 		path := pricingIndex(ivpath, i)
-		order[i] = i
 		if err := s.require(path, "min_tokens"); err != nil {
 			return err
 		}
@@ -383,7 +381,7 @@ func (s *pricingSource) intervals(p string, card service.ChannelModelPricing) er
 		if iv.InputPrice == nil && iv.OutputPrice == nil && iv.CacheWritePrice == nil && iv.CacheReadPrice == nil && iv.PerRequestPrice == nil {
 			return s.invalid(path, "interval requires at least one price")
 		}
-		if card.BillingMode.IsRequestBased() {
+		if card.BillingMode.IsRequestBased() && card.BillingMode != service.BillingModeVideoPerRequest {
 			label := strings.ToLower(strings.TrimSpace(iv.TierLabel))
 			if label == "" || tiers[label] {
 				return s.invalid(path+".tier_label", "expected a unique nonempty tier label")
@@ -392,26 +390,10 @@ func (s *pricingSource) intervals(p string, card service.ChannelModelPricing) er
 			if iv.PerRequestPrice == nil {
 				return s.invalid(path+".per_request_price", "request/media tiers require a price")
 			}
-			if card.BillingMode == service.BillingModeVideoPerRequest {
-				if err := service.ValidateIntervals([]service.PricingInterval{iv}, card.BillingMode); err != nil {
-					return s.invalid(path+".tier_label", err.Error())
-				}
-			}
 		}
 	}
-	if card.BillingMode.IsRequestBased() {
-		return nil
-	} // media tiers match by label, not token boundaries
-	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(card.Intervals[a].MinTokens, card.Intervals[b].MinTokens) })
-	for j := 1; j < len(order); j++ {
-		prev, curr := order[j-1], order[j]
-		upper := card.Intervals[prev].MaxTokens
-		if upper == nil {
-			return s.invalid(pricingIndex(ivpath, prev)+".max_tokens", "unbounded interval must be last")
-		}
-		if *upper > card.Intervals[curr].MinTokens {
-			return s.invalid(pricingIndex(ivpath, curr)+".min_tokens", "token intervals overlap")
-		}
+	if err := service.ValidateIntervals(card.Intervals, card.BillingMode); err != nil {
+		return s.invalid(service.PricingIntervalErrorPath(ivpath, err), err.Error())
 	}
 	return nil
 }

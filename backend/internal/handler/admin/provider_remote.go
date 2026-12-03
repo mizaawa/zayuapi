@@ -7,10 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
-	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -107,6 +105,10 @@ func decodeProviderToken(secret string) (providerToken, error) {
 func providerPublicError(err error) string {
 	var scope *providerScopeError
 	switch {
+	case errors.Is(err, errProviderUnsafeAddress):
+		return errProviderUnsafeAddress.Error()
+	case errors.Is(err, errProviderDNS):
+		return errProviderDNS.Error()
 	case errors.Is(err, errProviderTurnstile):
 		return errProviderTurnstile.Error()
 	case errors.Is(err, errProviderTwoFactor):
@@ -169,63 +171,19 @@ func providerHTTPClient() (*http.Client, error) {
 	}
 	transport := &http.Transport{
 		Proxy:                 nil,
-		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 12 * time.Second,
 		MaxIdleConnsPerHost:   2,
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, err
-			}
-			addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if err != nil || len(addresses) == 0 {
-				return nil, errors.New("provider DNS lookup failed")
-			}
-			for _, address := range addresses {
-				ip, ok := netip.AddrFromSlice(address.IP)
-				if !ok || !allowedProviderIP(ip.Unmap()) {
-					return nil, errors.New("provider resolves to a non-public address")
-				}
-			}
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, net.JoinHostPort(addresses[0].IP.String(), port))
-		},
+		IdleConnTimeout:       30 * time.Second,
+		ForceAttemptHTTP2:     true,
+		DialContext:           dialPublicProvider,
 	}
 	return &http.Client{
-		Timeout:       15 * time.Second,
+		Timeout:       22 * time.Second,
 		Jar:           jar,
 		Transport:     transport,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}, nil
-}
-
-// providerBlockedPrefixes covers special-purpose ranges that IsGlobalUnicast
-// accepts. Translation prefixes (NAT64, 6to4, Teredo) are blocked because they
-// can embed a private IPv4 address that a gateway would then reach.
-var providerBlockedPrefixes = func() []netip.Prefix {
-	blocks := []string{
-		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24",
-		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/32", "2001:10::/28",
-		"2001:20::/28", "2001:db8::/32", "2002::/16", "fc00::/7",
-	}
-	prefixes := make([]netip.Prefix, 0, len(blocks))
-	for _, block := range blocks {
-		prefixes = append(prefixes, netip.MustParsePrefix(block))
-	}
-	return prefixes
-}()
-
-func allowedProviderIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsValid() || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
-		return false
-	}
-	for _, prefix := range providerBlockedPrefixes {
-		if prefix.Contains(ip) {
-			return false
-		}
-	}
-	return true
 }
 
 // validProviderCredential rejects values that would be unsafe or invalid

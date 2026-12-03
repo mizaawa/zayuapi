@@ -756,6 +756,15 @@ export default {
     }
   },
 
+  videoClipPricing: {
+    secondsRange: '{start}–{end} 秒',
+    anyDuration: '所有时长',
+    unknownDuration: '时长未知',
+    unknownResolution: '分辨率未知',
+    priceUnavailable: '暂无价格',
+    unmatched: '未列出的分辨率或时长没有报价。'
+  },
+
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
     title: '模型广场',

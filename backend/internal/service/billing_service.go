@@ -1048,6 +1048,7 @@ type CostInput struct {
 	Group                       *Group // authenticated billing group pricing snapshot
 	Tokens                      UsageTokens
 	RequestCount                int    // 按次计费时使用
+	VideoDurationSeconds        int    // Per-clip duration; never a multiplier in video_per_request.
 	SizeTier                    string // 按次/图片模式的层级标签（"1K","2K","4K","HD" 等）
 	RateMultiplier              float64
 	ServiceTier                 string                // "priority","flex","" 等
@@ -1300,29 +1301,28 @@ func (s *BillingService) calculatePerRequestCost(resolved *ResolvedPricing, inpu
 		return nil, fmt.Errorf("%w: request_count=%d", ErrInvalidUsageTokens, input.RequestCount)
 	}
 
-	// 命中顺序：层级标签 → 上下文区间 → 默认单价 → 最贵的层级。
-	// 层级里显式填的 0 也算命中（免费层），只有"没命中任何价"才继续往下找；
-	// 一个价都没有时按无价报错，不能静默记 $0。
-	unitPrice, priced := requestTierPriceByLabel(resolved.RequestTiers, input.SizeTier)
-	// Video-per-request tiers are resolutions, never token ranges. A miss may
-	// use the configured default, not another resolution's price.
-	allowOtherTiers := resolved.Mode != BillingModeVideoPerRequest
-	if !priced && allowOtherTiers {
-		totalContext, ok := sumNonNegativeInts(
-			input.Tokens.InputTokens,
-			input.Tokens.CacheCreationTokens,
-			input.Tokens.CacheReadTokens,
-		)
-		if !ok {
-			return nil, fmt.Errorf("%w: context token total", ErrInvalidUsageTokens)
+	var unitPrice float64
+	var priced bool
+	if resolved.Mode == BillingModeVideoPerRequest {
+		unitPrice, priced = videoClipUnitPrice(resolved.RequestTiers, input.SizeTier, input.VideoDurationSeconds, resolved.DefaultPerRequestPrice, resolved.hasDefaultPerRequestPrice())
+		if !priced {
+			return nil, fmt.Errorf("%w: model %s, resolution %q, duration %ds", ErrVideoClipTierUnavailable, input.Model, input.SizeTier, input.VideoDurationSeconds)
 		}
-		unitPrice, priced = requestTierPriceByContext(resolved.RequestTiers, totalContext)
-	}
-	if !priced && resolved.hasDefaultPerRequestPrice() {
-		unitPrice, priced = resolved.DefaultPerRequestPrice, true
-	}
-	if !priced && allowOtherTiers {
-		unitPrice, priced = highestRequestTierPrice(resolved.RequestTiers)
+	} else {
+		unitPrice, priced = requestTierPriceByLabel(resolved.RequestTiers, input.SizeTier)
+		if !priced {
+			totalContext, ok := sumNonNegativeInts(input.Tokens.InputTokens, input.Tokens.CacheCreationTokens, input.Tokens.CacheReadTokens)
+			if !ok {
+				return nil, fmt.Errorf("%w: context token total", ErrInvalidUsageTokens)
+			}
+			unitPrice, priced = requestTierPriceByContext(resolved.RequestTiers, totalContext)
+		}
+		if !priced && resolved.hasDefaultPerRequestPrice() {
+			unitPrice, priced = resolved.DefaultPerRequestPrice, true
+		}
+		if !priced {
+			unitPrice, priced = highestRequestTierPrice(resolved.RequestTiers)
+		}
 	}
 	if !priced {
 		return nil, fmt.Errorf("no per-request price configured for model: %s: %w", input.Model, ErrModelPricingUnavailable)
@@ -1330,6 +1330,9 @@ func (s *BillingService) calculatePerRequestCost(resolved *ResolvedPricing, inpu
 
 	totalCost := unitPrice * float64(count)
 	actualCost := totalCost * input.RateMultiplier
+	if resolved.Mode == BillingModeVideoPerRequest && (!validClipAmount(actualCost) || !validClipAmount(totalCost)) {
+		return nil, fmt.Errorf("%w: non-finite video clip charge", ErrVideoClipTierUnavailable)
+	}
 
 	return &CostBreakdown{
 		TotalCost:  totalCost,

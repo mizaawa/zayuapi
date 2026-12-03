@@ -176,29 +176,6 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "request_id is required")
 		return
 	}
-	if (targetPlatform == service.PlatformCustom || targetPlatform == service.PlatformComposite) &&
-		endpoint.IsVideoGenerationRequest() && !endpoint.IsSeedance() {
-		validationResolution := requestInfo.Resolution
-		if !requestInfo.ResolutionValid {
-			// ParseGrokMediaRequest retains Grok's historical model/480p
-			// fallback in Resolution. Custom pricing diagnostics must instead
-			// reflect the absence/invalidity of a client-supplied resolution.
-			validationResolution = ""
-		}
-		if err := h.gatewayService.ValidateCustomVideoPricing(
-			c.Request.Context(), apiKey, requestModel, validationResolution,
-		); err != nil {
-			// Custom/Composite video creation must reach the upstream even when
-			// local pricing is not configured. Pricing is resolved again after a
-			// successful task response; this check is diagnostic only and must not
-			// turn an upstream-compatible request into a local 400.
-			reqLog.Warn("custom_video.pricing_unavailable",
-				zap.Error(err),
-				zap.String("resolution", validationResolution),
-			)
-		}
-	}
-
 	reqLog = reqLog.With(zap.String("model", requestModel))
 	setOpsRequestContext(c, requestModel, false)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeSync))
@@ -459,13 +436,16 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			return
 		}
 		if endpoint.IsVideoGenerationRequest() {
-			if err := h.prechargeVideo(c, apiKey, subscription, account, endpoint, requestInfo, channelMapping, body); err != nil {
+			units, err := service.VideoGenerationBillingResult(c.Request.Context(), account, endpoint, body, contentType)
+			if err == nil {
+				err = h.prechargeVideo(c, apiKey, subscription, account, requestModel, channelMapping, body, units)
+			}
+			if err != nil {
 				if accountReleaseFunc != nil {
 					accountReleaseFunc()
 				}
-				var validationErr *service.MediaRequestValidationError
-				if errors.As(err, &validationErr) {
-					h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", validationErr.Error())
+				if isVideoAdmissionRequestError(err) {
+					h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 					return
 				}
 				status, code, message, _ := billingErrorDetails(err)

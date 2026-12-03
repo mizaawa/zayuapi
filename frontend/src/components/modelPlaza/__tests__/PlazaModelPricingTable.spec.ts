@@ -9,7 +9,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key
+      t: (key: string, bounds?: { start: number; end: number }) => key === 'videoClipPricing.secondsRange' && bounds ? `${bounds.start}–${bounds.end} s` : key
     })
   }
 })
@@ -306,6 +306,21 @@ describe('PlazaModelPricingTable', () => {
     expect(row.text()).toContain('$1.50')
     expect(row.text()).toContain('modelPlaza.table.perUnitRequest')
     expect(row.text()).not.toContain('modelPlaza.table.perUnitSecond')
+  })
+
+  it('lists every clip range separately for paid and original cards without applying a default to gaps', () => {
+    const m = tokenModel({ pricing_currency: { official_cny: false, discounted_cny: true } })
+    const tier = { min_tokens: 0, max_tokens: null, tier_label: '720p', input_price: null, output_price: null,
+      cache_write_price: null, cache_read_price: null, per_request_price: 4 }
+    m.pricing = { ...m.pricing!, billing_mode: 'video_per_request', per_request_price: 90,
+      intervals: [{ ...tier, start_seconds: 1, end_seconds: 4 }, { ...tier, start_seconds: 6, end_seconds: 8, per_request_price: 0 }] }
+    m.official_pricing = { ...m.pricing, per_request_price: 91, intervals: [{ ...tier, start_seconds: 2, end_seconds: 3 }, { ...tier, tier_label: '4k' }] }
+    const [, paid, original] = mountTable([m], 3, null, { videoRateIndependent: true, videoRateMultiplier: 0.5 }).findAll('tbody td')
+    expect(paid.findAll('dt').map(dt => dt.text())).toEqual(['720p · 1–4 s', '720p · 6–8 s'])
+    expect(paid.findAll('dd').map(dd => dd.text())).toEqual(['¥2.00 modelPlaza.table.perUnitRequest', '¥0.00 modelPlaza.table.perUnitRequest'])
+    expect(original.findAll('dt').map(dt => dt.text())).toEqual(['720p · 2–3 s', '4k · videoClipPricing.anyDuration'])
+    expect(original.findAll('dd').map(dd => dd.text())).toEqual(Array(2).fill('$4.00 modelPlaza.table.perUnitRequest'))
+    for (const cell of [paid, original]) expect(cell.text()).toContain('videoClipPricing.unmatched')
   })
 
   it('preserves resolution tiers and per-second units for video prices', () => {

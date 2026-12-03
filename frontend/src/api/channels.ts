@@ -1,3 +1,4 @@
+import type { VideoClipDuration } from '@/utils/videoClipPricing'
 import type { TokenWindow } from '@/utils/tokenPriceWindows'
 /**
  * User Channels API endpoints (non-admin)
@@ -24,7 +25,7 @@ export interface UserAvailableGroup {
   is_exclusive: boolean
 }
 
-export interface UserPricingInterval {
+export interface UserPricingInterval extends VideoClipDuration {
   image_input_price?: number | null
   image_output_price?: number | null
   min_tokens: number

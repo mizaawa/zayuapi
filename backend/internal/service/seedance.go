@@ -38,7 +38,7 @@ func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 	media := ParseGrokMediaRequest("application/json", body)
 	info.DurationSeconds, info.RawDurationSeconds = media.DurationSeconds, media.RawDurationSeconds
 	info.Resolution, info.ResolutionValid = media.Resolution, media.ResolutionValid
-	info.N = 1
+	info.N = media.N
 	var texts []string
 	for _, item := range content.Array() {
 		switch strings.TrimSpace(item.Get("type").String()) {
@@ -77,6 +77,33 @@ func buildSeedanceURL(base string, endpoint GrokMediaEndpoint, taskID string) (s
 	return base, nil
 }
 
+// Native Ark sends the supplied seconds without Grok's 15-second cap.
+func prepareSeedanceCreate(account *Account, body []byte) (*preparedMediaRequest, error) {
+	if err := validateVideoBillingFieldsForEndpoint(body, "application/json", true); err != nil {
+		return nil, err
+	}
+	info, err := ParseSeedanceRequest(body)
+	if err != nil {
+		return nil, err
+	}
+	if info.N != 1 {
+		return nil, fmt.Errorf("video creation accepts one task per request")
+	}
+	model := info.Model
+	info.Model = account.GetMappedModel(model)
+	info.DurationSeconds = max(0, info.RawDurationSeconds)
+	if account.Platform == PlatformCustom {
+		info = normalizeCustomVideoRequestInfo(info)
+	} else if info.ResolutionValid {
+		info.GrokResolution = info.Resolution
+	}
+	body, err = sjson.SetBytes(body, "model", info.Model)
+	if err != nil {
+		return nil, err
+	}
+	return &preparedMediaRequest{body: body, contentType: "application/json", requestModel: model, upstreamModel: info.Model, info: info}, nil
+}
+
 // ForwardSeedance preserves the native Ark response and only rewrites model
 // for an account-level model mapping. Async creation is buffered so the handler
 // can bind the task before exposing success.
@@ -111,17 +138,13 @@ func (s *OpenAIGatewayService) ForwardSeedance(
 	requestBody := []byte(nil)
 	requestModel := ""
 	upstreamModel := ""
+	var prepared *preparedMediaRequest
 	if endpoint == SeedanceEndpointCreate {
-		info, parseErr := ParseSeedanceRequest(body)
-		if parseErr != nil {
-			return nil, parseErr
-		}
-		requestModel = info.Model
-		upstreamModel = account.GetMappedModel(requestModel)
-		requestBody, err = sjson.SetBytes(body, "model", upstreamModel)
+		prepared, err = prepareSeedanceCreate(account, body)
 		if err != nil {
-			return nil, fmt.Errorf("rewrite seedance model: %w", err)
+			return nil, err
 		}
+		requestModel, upstreamModel, requestBody = prepared.requestModel, prepared.upstreamModel, prepared.body
 	}
 
 	token, _, err := s.getRequestCredential(ctx, c, account)
@@ -183,6 +206,8 @@ func (s *OpenAIGatewayService) ForwardSeedance(
 			return nil, fmt.Errorf("seedance create response missing task ID")
 		}
 		result.ResponseID = SeedanceTaskKey(id)
+		units := prepared.videoBillingResult()
+		result.VideoCount, result.VideoDurationSeconds, result.VideoResolution, result.VideoPriceMultiplier = units.VideoCount, units.VideoDurationSeconds, units.VideoResolution, units.VideoPriceMultiplier
 	} else {
 		result.ResponseID = SeedanceTaskKey(strings.TrimPrefix(strings.TrimSpace(taskID), "seedance:"))
 		result.UpstreamModel = strings.TrimSpace(gjson.GetBytes(responseBody, "model").String())

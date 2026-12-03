@@ -12,6 +12,7 @@
       @mouseleave="onLeave"
       @focusin="onEnter"
       @focusout="onLeave"
+      @keydown.down="focusClipPrices"
       tabindex="0"
     >
       <PlatformIcon
@@ -36,8 +37,11 @@
         v-show="show"
         ref="popoverEl"
         role="tooltip"
-        class="pointer-events-none fixed z-[99999] w-80 max-w-[min(22rem,calc(100vw-1rem))] rounded-lg border bg-white text-xs shadow-xl dark:bg-dark-800"
-        :class="[popoverBorderClass]"
+        class="fixed z-[99999] w-80 max-w-[min(22rem,calc(100vw-1rem))] rounded-lg border bg-white text-xs shadow-xl dark:bg-dark-800"
+        :class="[popoverBorderClass, perClip ? 'max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain' : 'pointer-events-none']"
+        :tabindex="perClip ? -1 : undefined"
+        @mouseleave="onLeave"
+        @focusout="onLeave"
         :style="popoverStyle"
       >
         <!-- Header：平台主题色背景，含模型名 + 平台徽章 -->
@@ -112,10 +116,12 @@
               />
             </template>
 
+            <VideoClipPrices v-if="perClip"
+              :pricing="model.pricing" :symbol="priceSymbol" :unit="t(prefixKey('unitPerRequest'))" :min-fraction-digits="0" />
             <PricingRow
               :currency-symbol="priceSymbol"
               v-if="
-                (model.pricing.billing_mode === BILLING_MODE_PER_REQUEST || model.pricing.billing_mode === BILLING_MODE_VIDEO_PER_REQUEST) &&
+                model.pricing.billing_mode === BILLING_MODE_PER_REQUEST &&
                 model.pricing.per_request_price != null
               "
               :label="t(prefixKey('perRequestPrice'))"
@@ -145,7 +151,7 @@
               </div>
             </div>
             <div
-              v-if="model.pricing.intervals && model.pricing.intervals.length > 0"
+              v-if="!perClip && model.pricing.intervals?.length"
               class="mt-2 border-t pt-2"
               :class="[popoverBorderClass]"
             >
@@ -177,6 +183,7 @@
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { tokenFields } from '@/utils/tokenPriceWindows'
+import VideoClipPrices from './VideoClipPrices.vue'
 import PricingRow from './PricingRow.vue'
 import { formatScaled } from '@/utils/pricing'
 import type { PlatformPricingCurrency } from '@/utils/channelPricingCurrency'
@@ -285,6 +292,7 @@ function formatInterval(iv: UserPricingInterval, mode: BillingMode): string {
 // hover enter, scroll, and resize. Pinning to the trigger's top-center
 // with a flip when the viewport edge is near keeps it aligned without a
 // full-blown positioning lib.
+const perClip = computed(() => props.model.pricing?.billing_mode === BILLING_MODE_VIDEO_PER_REQUEST)
 const show = ref(false)
 const triggerEl = ref<HTMLElement | null>(null)
 const popoverEl = ref<HTMLElement | null>(null)
@@ -301,10 +309,12 @@ function updatePosition() {
   const vw = window.innerWidth
   const vh = window.innerHeight
 
-  let top = rect.bottom + margin
+  // A long clip price list is scrollable. Leave no hover gap between it and its trigger.
+  const gap = perClip.value ? 0 : margin
+  let top = rect.bottom + gap
   // Flip upward if it would overflow below.
   if (top + popHeight > vh - margin) {
-    top = Math.max(margin, rect.top - popHeight - margin)
+    top = Math.max(margin, rect.top - popHeight - gap)
   }
 
   let left = rect.left + rect.width / 2 - popWidth / 2
@@ -326,7 +336,16 @@ function onEnter() {
   })
 }
 
-function onLeave() {
+function focusClipPrices(event: KeyboardEvent) {
+  if (!perClip.value) return
+  event.preventDefault()
+  onEnter()
+  nextTick(() => popoverEl.value?.focus())
+}
+
+function onLeave(event: FocusEvent | MouseEvent) {
+  const next = event.relatedTarget
+  if (perClip.value && next instanceof Node && (triggerEl.value?.contains(next) || popoverEl.value?.contains(next))) return
   show.value = false
   window.removeEventListener('scroll', updatePosition, true)
   window.removeEventListener('resize', updatePosition)

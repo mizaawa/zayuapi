@@ -28,6 +28,9 @@
       <span v-else>-</span>
     </td>
   </template>
+  <td v-else-if="mode === 'video_per_request'" colspan="3" class="border-l border-gray-100 px-3 py-2.5 align-middle dark:border-dark-700/60">
+    <VideoClipPrices :pricing="pricing" :symbol="currency.symbol" :unit="unit" />
+  </td>
   <td v-else colspan="3" class="border-l border-gray-100 px-3 py-2.5 align-middle font-mono text-xs text-gray-500 dark:border-dark-700/60 dark:text-dark-400">
     <div v-if="pricing.per_request_price != null">
       <span v-if="pricing.intervals?.length" class="font-sans">{{ t('modelPlaza.table.defaultPrice') }} </span>
@@ -45,6 +48,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PlazaOfficialPricing } from '@/api/modelPlaza'
+import VideoClipPrices from '@/components/channels/VideoClipPrices.vue'
 import { formatScaled } from '@/utils/pricing'
 import { pricingTierLabel, tokenPricingIntervals } from './plazaPricing'
 

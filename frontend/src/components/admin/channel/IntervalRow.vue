@@ -39,27 +39,40 @@
 
       <!-- Per-request / Image mode: tier label + context range + price -->
       <template v-else>
-        <label class="interval-field">
-          <span class="interval-label">
-            {{ mode === 'image' || isVideoMode(mode) ? t('admin.channels.form.resolution') : t('admin.channels.form.tierLabel') }}
-          </span>
-          <select v-if="mode === BILLING_MODE_VIDEO_PER_REQUEST" class="input text-xs"
-            :value="interval.tier_label.trim().toLowerCase()" @change="emitField('tier_label', ($event.target as HTMLSelectElement).value)">
-            <option v-for="resolution in VIDEO_RESOLUTIONS" :key="resolution" :value="resolution">{{ resolution }}</option>
-          </select>
-          <input v-else :value="interval.tier_label" @input="emitField('tier_label', ($event.target as HTMLInputElement).value)"
-            type="text" class="input text-xs" :placeholder="mode === 'image' ? '1K / 2K / 4K' : mode === 'video' ? '480p / 720p / 1080p / 4k' : ''" />
-        </label>
-        <label v-if="mode !== BILLING_MODE_VIDEO_PER_REQUEST" class="interval-field">
-          <span class="interval-label">{{ t('admin.channels.form.minTokens') }}</span>
-          <input :value="interval.min_tokens" @input="emitField('min_tokens', toInt(($event.target as HTMLInputElement).value))"
-            type="number" min="0" class="input text-xs" />
-        </label>
-        <label v-if="mode !== BILLING_MODE_VIDEO_PER_REQUEST" class="interval-field">
-          <span class="interval-label">{{ t('admin.channels.form.maxTokens') }} <span class="interval-unit">{{ t('admin.channels.form.inclusive') }}</span></span>
-          <input :value="interval.max_tokens ?? ''" @input="emitField('max_tokens', toIntOrNull(($event.target as HTMLInputElement).value))"
-            type="number" min="0" class="input text-xs" :placeholder="'∞'" />
-        </label>
+        <template v-if="mode === BILLING_MODE_VIDEO_PER_REQUEST">
+          <div class="interval-field">
+            <span class="interval-label">{{ t('admin.channels.form.resolution') }}</span>
+            <Select :model-value="interval.tier_label.trim().toLowerCase()" :options="resolutionOptions"
+              :aria-label="t('admin.channels.form.resolution')" @update:model-value="emitField('tier_label', String($event))" />
+          </div>
+          <label class="interval-field">
+            <span class="interval-label">{{ t('admin.channels.form.startSeconds') }}</span>
+            <input :value="interval.start_seconds ?? ''" @input="emitSeconds('start_seconds', $event)"
+              type="number" min="1" :max="MAX_CLIP_SECONDS" step="1" class="input text-xs" />
+          </label>
+          <label class="interval-field">
+            <span class="interval-label">{{ t('admin.channels.form.endSeconds') }}</span>
+            <input :value="interval.end_seconds ?? ''" @input="emitSeconds('end_seconds', $event)"
+              type="number" min="1" :max="MAX_CLIP_SECONDS" step="1" class="input text-xs" />
+          </label>
+        </template>
+        <template v-else>
+          <label class="interval-field">
+            <span class="interval-label">{{ mode === 'image' || mode === 'video' ? t('admin.channels.form.resolution') : t('admin.channels.form.tierLabel') }}</span>
+            <input :value="interval.tier_label" @input="emitField('tier_label', ($event.target as HTMLInputElement).value)"
+              type="text" class="input text-xs" :placeholder="mode === 'image' ? '1K / 2K / 4K' : mode === 'video' ? '480p / 720p / 1080p / 4k' : ''" />
+          </label>
+          <label class="interval-field">
+            <span class="interval-label">{{ t('admin.channels.form.minTokens') }}</span>
+            <input :value="interval.min_tokens" @input="emitField('min_tokens', toInt(($event.target as HTMLInputElement).value))"
+              type="number" min="0" class="input text-xs" />
+          </label>
+          <label class="interval-field">
+            <span class="interval-label">{{ t('admin.channels.form.maxTokens') }} <span class="interval-unit">{{ t('admin.channels.form.inclusive') }}</span></span>
+            <input :value="interval.max_tokens ?? ''" @input="emitField('max_tokens', toIntOrNull(($event.target as HTMLInputElement).value))"
+              type="number" min="0" class="input text-xs" :placeholder="'∞'" />
+          </label>
+        </template>
         <label class="interval-field">
           <span class="interval-label">{{ mode === 'video' ? t('admin.channels.form.perSecondPrice') : t('admin.channels.form.perRequestPrice') }} <span v-if="isEmpty" class="text-red-500">*</span> <span class="interval-unit">{{ priceSymbol }}</span></span>
           <input :value="interval.per_request_price" @input="emitField('per_request_price', ($event.target as HTMLInputElement).value)"
@@ -77,13 +90,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS, isVideoMode } from '@/constants/channel'
+import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS } from '@/constants/channel'
+import { MAX_CLIP_SECONDS } from '@/utils/videoClipPricing'
 import type { IntervalFormEntry } from './types'
 import type { BillingMode } from '@/api/admin/channels'
 import type { PlatformPricingCurrency } from '@/utils/channelPricingCurrency'
 
 const { t } = useI18n()
+const resolutionOptions = VIDEO_RESOLUTIONS.map(value => ({ value, label: value }))
 
 const props = defineProps<{
   interval: IntervalFormEntry
@@ -109,6 +125,11 @@ const isEmpty = computed(() => {
 
 function emitField(field: keyof IntervalFormEntry, value: string | number | null) {
   emit('update', { ...props.interval, [field]: value === '' ? null : value })
+}
+
+function emitSeconds(field: 'start_seconds' | 'end_seconds', event: Event) {
+  const input = event.target as HTMLInputElement
+  emitField(field, input.value === '' && !input.validity.badInput ? null : input.valueAsNumber)
 }
 
 function toInt(val: string): number {

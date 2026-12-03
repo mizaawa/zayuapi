@@ -49,3 +49,26 @@ func TestToModelPlazaGroupDTO_ChannelOriginalPricingIncludesModeAndTiers(t *test
 	require.NotContains(t, string(raw), "channel_id")
 	require.NotContains(t, string(raw), "pricing_id")
 }
+
+func TestToModelPlazaGroupDTOVideoDurationTiers(t *testing.T) {
+	p := &service.ChannelModelPricing{BillingMode: service.BillingModeVideoPerRequest, Intervals: []service.PricingInterval{
+		{TierLabel: "720p", StartSeconds: new(1), EndSeconds: new(5), PerRequestPrice: new(0.0)},
+		{TierLabel: "720p", StartSeconds: new(6), EndSeconds: new(6), PerRequestPrice: new(1.5)},
+		{TierLabel: "1080p", PerRequestPrice: new(2.0)},
+	}}
+	public := toUserSupportedModels([]service.SupportedModel{{Name: "clip", Pricing: p}}, nil)[0]
+	plaza := toModelPlazaGroupDTO(&service.PlazaGroup{Models: []service.PlazaModel{{Name: "clip", Pricing: p, OfficialPricing: p, ReferencePricing: p}}}, nil).Models[0]
+	for _, card := range []*userSupportedModelPricing{public.Pricing, plaza.Pricing, plaza.OfficialPricing, plaza.ReferencePricing} {
+		require.NotNil(t, card)
+		require.Len(t, card.Intervals, 3)
+		for i, iv := range card.Intervals {
+			require.Equal(t, p.Intervals[i].StartSeconds, iv.StartSeconds)
+			require.Equal(t, p.Intervals[i].EndSeconds, iv.EndSeconds)
+			require.Equal(t, p.Intervals[i].PerRequestPrice, iv.PerRequestPrice)
+		}
+		raw, err := json.Marshal(card.Intervals[2])
+		require.NoError(t, err)
+		require.NotContains(t, string(raw), "start_seconds")
+		require.NotContains(t, string(raw), "end_seconds")
+	}
+}

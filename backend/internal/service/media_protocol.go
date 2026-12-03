@@ -47,52 +47,33 @@ func mediaProtocolValidationMessage() string {
 	return "unsupported media protocol; select default, sora or 8yes in account settings"
 }
 
-func VideoPrechargeRequestInfo(ctx context.Context, account *Account, body []byte, contentType string) (_ GrokMediaRequestInfo, err error) {
-	defer func() {
-		if err != nil && (IsSoraVideoBridge(ctx) || (account.Platform == PlatformCustom && account.MediaProtocol() == "sora")) {
-			err = &MediaRequestValidationError{Err: err}
-		}
-	}()
-	if err := validateVideoBillingFields(body, contentType); err != nil {
-		return GrokMediaRequestInfo{}, err
-	}
-	if !validMediaProtocol(account.MediaProtocol()) {
-		return GrokMediaRequestInfo{}, fmt.Errorf("%s", mediaProtocolValidationMessage())
-	}
-	if account.Platform == PlatformCustom && account.MediaProtocol() == "sora" {
-		if err := rejectSoraVideoAudioReferences(body, contentType); err != nil {
-			return GrokMediaRequestInfo{}, err
-		}
-	}
-	if IsSoraVideoBridge(ctx) {
-		var err error
-		body, contentType, err = normalizeSoraBridgeVideoRequest(account, body, contentType)
-		if err != nil {
-			return GrokMediaRequestInfo{}, err
-		}
-	}
-	if account.MediaProtocol() == "8yes" {
-		adapted, adaptedType, err := normalizeEightYesVideoRequest(body, contentType)
-		if err != nil {
-			return GrokMediaRequestInfo{}, err
-		}
-		return normalizeEightYesVideoRequestInfo(ParseGrokMediaRequest(adaptedType, adapted)), nil
-	}
-	adapted, err := normalizeVideoProtocolBody(ctx, account, body)
+func VideoPrechargeRequestInfo(ctx context.Context, account *Account, body []byte, contentType string) (GrokMediaRequestInfo, error) {
+	prepared, err := prepareCompatibleMediaRequest(ctx, account, GrokMediaEndpointVideosGenerations, body, contentType)
 	if err != nil {
-		return GrokMediaRequestInfo{}, err
+		return GrokMediaRequestInfo{}, &MediaRequestValidationError{Err: err}
 	}
-	if account.Platform == PlatformCustom && account.MediaProtocol() != "sora" {
-		adapted, contentType, err = normalizeCustomVideoForwardBody(GrokMediaEndpointVideosGenerations, adapted, contentType)
-		if err != nil {
-			return GrokMediaRequestInfo{}, err
-		}
+	return prepared.info, nil
+}
+
+// VideoGenerationBillingResult describes the paid request, not the client's
+// pre-adaptation fields. In particular a Custom account does not map its model.
+func VideoGenerationBillingResult(ctx context.Context, account *Account, endpoint GrokMediaEndpoint, body []byte, contentType string) (*OpenAIForwardResult, error) {
+	var prepared *preparedMediaRequest
+	var err error
+	if endpoint == SeedanceEndpointCreate {
+		prepared, err = prepareSeedanceCreate(account, body)
+	} else {
+		prepared, err = prepareCompatibleMediaRequest(ctx, account, endpoint, body, contentType)
 	}
-	info := ParseGrokMediaRequest(contentType, adapted)
-	if account.MediaProtocol() == "sora" {
-		info = normalizeSoraVideoRequestInfo(info)
+	if err != nil {
+		return nil, &MediaRequestValidationError{Err: err}
 	}
-	return info, nil
+	return prepared.videoBillingResult(), nil
+}
+
+func (p *preparedMediaRequest) videoBillingResult() *OpenAIForwardResult {
+	return &OpenAIForwardResult{Model: p.requestModel, BillingModel: p.requestModel, UpstreamModel: p.upstreamModel, VideoCount: p.info.N,
+		VideoResolution: p.info.GrokResolution, VideoDurationSeconds: p.info.DurationSeconds, VideoPriceMultiplier: VideoReferencePriceMultiplier(p.info.Model, p.info.HasReferenceVideo)}
 }
 
 func normalizeSoraVideoRequestInfo(info GrokMediaRequestInfo) GrokMediaRequestInfo {

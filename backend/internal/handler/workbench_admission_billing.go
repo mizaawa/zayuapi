@@ -23,14 +23,6 @@ func (h *OpenAIGatewayHandler) prechargeWorkbench(c *gin.Context, body []byte, p
 	}
 	subscription, _ := middleware.GetSubscriptionFromContext(c)
 	c.Set(workbenchPrechargeKindContextKey, kind)
-	if kind == "video" {
-		info := service.ParseGrokMediaRequest("application/json", body)
-		account, err := h.gatewayService.SelectMediaPrechargeAccount(c.Request.Context(), key.GroupID, platform, info.Model, mediaRequiredCapability(service.GrokMediaEndpointVideosGenerations, platform), "")
-		if err != nil {
-			return err
-		}
-		return h.prechargeVideo(c, key, subscription, account, service.GrokMediaEndpointVideosGenerations, info, service.ChannelMappingResult{MappedModel: info.Model}, body)
-	}
 	var model, size string
 	var count int
 	capability := service.OpenAIImagesCapability("")
@@ -63,6 +55,27 @@ func (h *OpenAIGatewayHandler) prechargeWorkbench(c *gin.Context, body []byte, p
 	}
 	billing := newImageWorkbenchFailureBilling(h, c, key, subscription, model, size, count, mapping, body)
 	return billing.attempt(account)
+}
+
+// Admit the exact dimensions that the selected Custom protocol will send (8yes
+// may encode its resolution in the model rather than the submitted UI field).
+func (h *OpenAIGatewayHandler) prechargeWorkbenchVideo(c *gin.Context, key *service.APIKey, body []byte, model string) (*service.OpenAIForwardResult, error) {
+	if h == nil || h.gatewayService == nil {
+		return nil, service.ErrBillingServiceUnavailable
+	}
+	const endpoint = service.GrokMediaEndpointVideosGenerations
+	c.Set(workbenchPrechargeKindContextKey, "video")
+	ctx := c.Request.Context()
+	account, err := h.gatewayService.SelectMediaPrechargeAccount(ctx, key.GroupID, service.PlatformCustom, model, mediaRequiredCapability(endpoint, service.PlatformCustom), "")
+	if err != nil {
+		return nil, err
+	}
+	units, err := service.VideoGenerationBillingResult(ctx, account, endpoint, body, "application/json")
+	if err != nil {
+		return nil, err
+	}
+	subscription, _ := middleware.GetSubscriptionFromContext(c)
+	return units, h.prechargeVideo(c, key, subscription, account, model, service.ChannelMappingResult{MappedModel: model}, body, units)
 }
 
 func (h *OpenAIGatewayHandler) keepWorkbenchPrepayment(c *gin.Context) func() {
@@ -122,7 +135,15 @@ func (h *OpenAIGatewayHandler) checkMediaBillingEligibility(c *gin.Context, key 
 	return h.billingCacheService.CheckBillingEligibility(c.Request.Context(), key.User, key, key.Group, subscription, service.QuotaPlatform(c.Request.Context(), key))
 }
 
+func isVideoAdmissionRequestError(err error) bool {
+	var validation *service.MediaRequestValidationError
+	return errors.Is(err, service.ErrVideoClipTierUnavailable) || errors.Is(err, service.ErrCustomVideoPricingUnavailable) || errors.As(err, &validation)
+}
+
 func workbenchBillingErrorDetails(err error) (int, string, string) {
+	if isVideoAdmissionRequestError(err) {
+		return http.StatusBadRequest, "invalid_parameters", err.Error()
+	}
 	if errors.Is(err, service.ErrNoAvailableAccounts) {
 		return http.StatusServiceUnavailable, "channel_unavailable", "No eligible media channel is currently available"
 	}

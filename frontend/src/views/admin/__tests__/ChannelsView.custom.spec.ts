@@ -457,24 +457,41 @@ describe('ChannelsView pricing', () => {
     }))
   })
 
-  it('loads and saves a default plus resolution-specific per-clip prices without rescaling them', async () => {
+  it('keeps per-clip ranges distinct across channel and account pricing after editing and reloading', async () => {
     const tier = { min_tokens: 0, max_tokens: null, input_price: null, output_price: null,
       cache_read_price: null, cache_write_price: null, sort_order: 0, tier_label: '720p', per_request_price: 3.5 }
-    const pricing = { ...customChannel.model_pricing[0], billing_mode: 'video_per_request' as const,
-      per_request_price: 2, intervals: [tier, { ...tier, tier_label: '4k', per_request_price: 0, sort_order: 1 }] }
-    mockSavedChannel({ ...customChannel, model_pricing: [pricing] })
+    const pricing = { ...customChannel.model_pricing[0], billing_mode: 'video_per_request' as const, per_request_price: 2,
+      intervals: [{ ...tier, start_seconds: 1, end_seconds: 5 }, { ...tier, start_seconds: 6, end_seconds: 10, per_request_price: 0, sort_order: 1 }] }
+    const accountPrice = { ...pricing, intervals: [{ ...tier, start_seconds: 1, end_seconds: 3 }, { ...tier, tier_label: '4k' }] }
+    const rule = { name: 'Account prices', group_ids: [12], account_ids: [], pricing: [accountPrice] }
+    mockSavedChannel({ ...customChannel, model_pricing: [pricing], account_stats_pricing_rules: [rule] })
     const wrapper = mountView(false)
+    const open = async () => {
+      await button(wrapper, 'common.edit').trigger('click')
+      await flushPromises()
+      await wrapper.findAll('button.channel-tab').find(tab => tab.text().includes('Custom'))!.trigger('click')
+    }
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text().includes('common.edit'))!.trigger('click')
-    await flushPromises()
-    await wrapper.findAll('button.channel-tab').find(button => button.text().includes('Custom'))!.trigger('click')
-    expect(wrapper.text()).toContain('admin.channels.billingMode.videoPerRequest')
-    expect(wrapper.findAll('.interval-row select').map(select => (select.element as HTMLSelectElement).value)).toEqual(['720p', '4k'])
+    await open()
+    const rows = () => wrapper.findAll('.interval-row')
+    expect(rows().map(row => row.getComponent(SelectStub).props('modelValue'))).toEqual(['720p', '720p', '720p', '4k'])
+    const bounds = (index: number) => rows()[index].findAll<HTMLInputElement>('input[type="number"]')
+    expect(bounds(1).map(field => field.element.value)).toEqual(['6', '10', '0'])
+    await bounds(2)[1].setValue('') // an incomplete account tier must block the entire save
+    await wrapper.get('#channel-form').trigger('submit')
+    expect(updateChannel).not.toHaveBeenCalled()
+    await bounds(2)[1].setValue('4')
     await wrapper.get('#channel-form').trigger('submit')
     await flushPromises()
-    expect(updateChannel.mock.calls.at(-1)?.[1].model_pricing).toEqual([expect.objectContaining({
-      billing_mode: 'video_per_request', per_request_price: 2, intervals: pricing.intervals.map(iv => expect.objectContaining(iv)),
-    })])
+    const payload = updateChannel.mock.calls[0][1]
+    expect(payload.model_pricing).toEqual([expect.objectContaining(pricing)])
+    expect(payload.account_stats_pricing_rules[0].pricing[0].intervals).toEqual([
+      { ...accountPrice.intervals[0], end_seconds: 4 }, accountPrice.intervals[1],
+    ])
+    getChannel.mockResolvedValue({ ...customChannel, ...JSON.parse(JSON.stringify(payload)) })
+    await open()
+    expect(bounds(2).map(field => field.element.value)).toEqual(['1', '4', '3.5'])
+    expect(bounds(3).map(field => field.element.value)).toEqual(['', '', '3.5'])
     wrapper.unmount()
   })
 

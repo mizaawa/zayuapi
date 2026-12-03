@@ -68,12 +68,31 @@
 
 - 价格卡必填 `platform`、`models`（1–100 个模型名或末尾带 `*` 的模式）、`billing_mode`。同一平台的定价模式不能重复或相互覆盖；映射源也不能互相冲突。
 - `token`、`token_peak` 的六个单 token 价格是 `input_price`、`output_price`、`cache_write_price`、`cache_read_price`、`image_input_price`、`image_output_price`。`per_request`、`image`、`video`、`video_per_request` 使用 `per_request_price`，单位分别是**每次请求、每张图、每生成一秒视频、每条完成的视频**；须有默认价或已定价的层级。
-- `intervals` 是阶梯数组。每项必填 `min_tokens`，可填 `max_tokens`、`tier_label`、`sort_order` 和至少一个价格（输入、输出、缓存写、缓存读或 `per_request_price`）。token 区间为 `(min_tokens, max_tokens]`，不能重叠；`max_tokens: null` 表示最后一档无上限。按次或媒体计费则按唯一、非空的 `tier_label` 匹配，每档须填 `per_request_price`；`video_per_request` 的档名为 `480p`、`720p`、`768p`、`1080p`、`2k` 或 `4k`。
+- `intervals` 是阶梯数组。每项必填 `min_tokens`，可填 `max_tokens`、`tier_label`、`sort_order` 和至少一个价格（输入、输出、缓存写、缓存读或 `per_request_price`）。token 区间为 `(min_tokens, max_tokens]`，不能重叠；`max_tokens: null` 表示最后一档无上限。按次或媒体计费每档须填非空的 `tier_label` 和 `per_request_price`。`per_request`、`image`、`video` 的档名不能重复；`video_per_request` 可按下述规则在同一分辨率下分档。
 - `time_windows` 仅用于 `token_peak`。每项含 `start`、`end` 和上述六个 token 价格中的至少一个。时间用上海时区 `HH:MM`，包含开始、不含结束，可跨午夜，不能重叠。卡上必须有兜底 `input_price` 和 `output_price`，且不能同时设阶梯。
+
+### 视频按次：同一分辨率按成片时长分档
+
+仅 `video_per_request` 支持区间字段 `start_seconds` / `end_seconds`，渠道价格卡和账号统计规则内的价格卡写法相同。档名可用 `480p`、`720p`、`768p`、`1080p`、`2k` 或 `4k`，比较时不区分大小写。
+
+- 两端都不填或都为 `null`：该分辨率沿用旧的全时长价。导出时省略空端点；旧配置无需修改。
+- 分段时两端都要填正整数（不超过 2147483647），且起点不大于终点。两端都包含，`[5,5]` 只表示 5 秒。同一分辨率的区间可以不连续，不能重叠，也不能和全时长档混用。不同分辨率互不冲突。
+- 例如下列三档合法：720p 的 1–5 秒与 6–10 秒分别按条定价，1080p 则不限时长。若将第二档起点改成 5，两档都包含第 5 秒，导入会报错。这里的 `min_tokens: 0` 是配置必填字段，不代表视频时长。
+
+```json
+{
+  "platform": "custom", "models": ["example-video"], "billing_mode": "video_per_request",
+  "intervals": [
+    {"min_tokens": 0, "tier_label": "720p", "start_seconds": 1, "end_seconds": 5, "per_request_price": 0.20},
+    {"min_tokens": 0, "tier_label": "720p", "start_seconds": 6, "end_seconds": 10, "per_request_price": 0.35},
+    {"min_tokens": 0, "tier_label": "1080p", "per_request_price": 0.50}
+  ]
+}
+```
 
 ## 怎么看导入结果
 
-成功响应的 `data` 给出 `added`、`modified`、`removed`（新增、修改、移除）。它们数的是配置项，不是 SQL 行：每个基础开关或设置、功能开关、分组绑定、平台映射源、平台/模型价格或整条统计规则各算一项。一张卡共用在两个模型上，改价可算两项修改。同一目标未再改动时，原样再次导入得到 `{"added":0,"modified":0,"removed":0}`。
+成功响应的 `data` 给出 `added`、`modified`、`removed`（新增、修改、移除）。它们数的是配置项，不是 SQL 行：每个基础开关或设置、功能开关、分组绑定、平台映射源、平台/模型价格或整条统计规则各算一项。一张卡共用在两个模型上，改价可算两项修改。只调整时长端点也计为修改；仅调换同一价格卡内同排序值的视频分段在文件中的先后，不计修改。同一目标未再改动时，原样再次导入得到 `{"added":0,"modified":0,"removed":0}`。
 
 导入先检查整份 JSON 语法，再检查字段、取值和数据库引用。遇到文件错误，看 `reason`、`message` 和 `metadata.path` / `metadata.line`：**行号从 1 起，取自上传原文；数组下标从 0 起**。例如把上例第 8 行的 `discounted_cny` 改为字符串 `"false"`，会指向 `features_config.pricing_currency.custom.discounted_cny` 第 8 行；应改回布尔值 `false`。
 

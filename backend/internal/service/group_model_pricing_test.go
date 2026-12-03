@@ -119,3 +119,23 @@ func TestDuplicateGroupModelPricingIsIndependent(t *testing.T) {
 	require.Equal(t, 3e-6, *source.ModelPricing[0].Intervals[0].InputPrice)
 	require.Equal(t, 1000, *source.ModelPricing[0].Intervals[0].MaxTokens)
 }
+
+func TestGroupModelPricingVideoDurationValidationAndClone(t *testing.T) {
+	cards := []ChannelModelPricing{{Models: []string{"clip"}, BillingMode: BillingModeVideoPerRequest, Intervals: []PricingInterval{
+		{TierLabel: "720p", StartSeconds: new(1), EndSeconds: new(5), PerRequestPrice: new(0.0)},
+		{TierLabel: "720p", StartSeconds: new(6), EndSeconds: new(6), PerRequestPrice: new(2.0)},
+	}}}
+	normalized, err := normalizeGroupModelPricing(PlatformComposite, cards)
+	require.NoError(t, err)
+	require.Equal(t, PlatformCustom, normalized[0].Platform)
+	require.Equal(t, cards[0].Intervals, normalized[0].Intervals)
+	*normalized[0].Intervals[1].StartSeconds = 5
+	*normalized[0].Intervals[0].EndSeconds = 6
+	require.Equal(t, new(6), cards[0].Intervals[1].StartSeconds)
+	require.Equal(t, new(5), cards[0].Intervals[0].EndSeconds)
+	_, err = normalizeGroupModelPricing(PlatformCustom, normalized)
+	require.ErrorContains(t, err, "overlap")
+	cards[0].BillingMode = BillingModeVideo
+	_, err = normalizeGroupModelPricing(PlatformCustom, cards)
+	require.ErrorContains(t, err, "video_per_request")
+}

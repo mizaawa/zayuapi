@@ -160,8 +160,10 @@
           <!-- Media and per-request prices retain their billing units. -->
           <template v-else>
             <td colspan="3" class="pz-cell px-3 py-2.5 align-middle">
+              <VideoClipPrices v-if="m.pricing?.billing_mode === BILLING_MODE_VIDEO_PER_REQUEST"
+                :pricing="m.pricing" :symbol="displayCurrency(m, false).symbol" :multiplier="requestRate(m)" :unit="perUnitSuffix(m)" />
               <div
-                v-if="requestIntervals(m).length"
+                v-else-if="requestIntervals(m).length"
                 class="flex flex-wrap items-center gap-1.5"
               >
                 <span
@@ -213,6 +215,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatScaled } from '@/utils/pricing'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import VideoClipPrices from '@/components/channels/VideoClipPrices.vue'
 import PlazaOriginalPriceCells from './PlazaOriginalPriceCells.vue'
 import { isTokenMode } from '@/constants/channel'
 import { pricingTierLabel as tierLabel, tokenPricingIntervals } from './plazaPricing'

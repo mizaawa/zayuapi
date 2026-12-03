@@ -10,6 +10,7 @@ import (
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -230,5 +231,80 @@ func TestReplacePricingConfigPostgresExclusiveGroupRace(t *testing.T) {
 		require.Equal(t, left, unchanged)
 	} else {
 		require.Equal(t, right, unchanged)
+	}
+}
+
+func TestVideoDurationPricingPostgres(t *testing.T) {
+	ctx := context.Background()
+	r := NewChannelRepository(integrationDB)
+	accountID := importTestAccount(t, "custom")
+	ch := importTestChannel(t, r)
+	cards := func(end int) []service.ChannelModelPricing {
+		one, ten, price := 1, 10, 0.0
+		return []service.ChannelModelPricing{{Platform: "custom", Models: []string{"clip"}, BillingMode: service.BillingModeVideoPerRequest,
+			Intervals: []service.PricingInterval{
+				{TierLabel: "720p", StartSeconds: &one, EndSeconds: &end, PerRequestPrice: &price},
+				{TierLabel: "720p", StartSeconds: &ten, EndSeconds: &ten, PerRequestPrice: &price},
+				{TierLabel: "1080p", PerRequestPrice: &price},
+			},
+		}}
+	}
+	assertStored := func(channel *service.Channel, regularEnd, statsEnd int) {
+		t.Helper()
+		require.Len(t, channel.ModelPricing, 1)
+		require.Len(t, channel.AccountStatsPricingRules, 1)
+		require.Len(t, channel.AccountStatsPricingRules[0].Pricing, 1)
+		for _, want := range []struct {
+			card service.ChannelModelPricing
+			end  int
+		}{{channel.ModelPricing[0], regularEnd}, {channel.AccountStatsPricingRules[0].Pricing[0], statsEnd}} {
+			tiers := want.card.Intervals
+			require.Len(t, tiers, 3)
+			require.Equal(t, new(1), tiers[0].StartSeconds)
+			require.Equal(t, &want.end, tiers[0].EndSeconds)
+			require.Equal(t, new(10), tiers[1].StartSeconds)
+			require.Equal(t, new(10), tiers[1].EndSeconds)
+			require.Nil(t, tiers[2].StartSeconds)
+			require.Nil(t, tiers[2].EndSeconds)
+		}
+	}
+	// Ordinary admin write path (individual INSERTs) and read-back from both tables.
+	ch.ModelPricing = cards(3)
+	ch.AccountStatsPricingRules = []service.AccountStatsPricingRule{{AccountIDs: []int64{accountID}, Pricing: cards(5)}}
+	require.NoError(t, r.Update(ctx, ch))
+	stored, err := r.GetByID(ctx, ch.ID)
+	require.NoError(t, err)
+	assertStored(stored, 3, 5)
+
+	// Config import uses separate, set-based INSERTs. A duration-only edit must persist.
+	config := importTestConfig()
+	config.ModelPricing = cards(4)
+	config.AccountStatsPricingRules = []service.AccountStatsPricingRule{{AccountIDs: []int64{accountID}, Pricing: cards(6)}}
+	before, after, changed, err := r.ReplacePricingConfig(ctx, ch.ID, config)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assertStored(before, 3, 5)
+	assertStored(after, 4, 6)
+	for _, card := range []service.ChannelModelPricing{config.ModelPricing[0], config.AccountStatsPricingRules[0].Pricing[0]} {
+		card.Intervals[0], card.Intervals[1] = card.Intervals[1], card.Intervals[0]
+	}
+	_, repeated, changed, err := r.ReplacePricingConfig(ctx, ch.ID, config)
+	require.NoError(t, err)
+	require.False(t, changed)
+	require.Equal(t, after, repeated) // No new row IDs or timestamps on semantic no-op.
+
+	for _, target := range []struct {
+		table string
+		id    int64
+	}{
+		{"channel_pricing_intervals", after.ModelPricing[0].Intervals[0].ID},
+		{"channel_account_stats_pricing_intervals", after.AccountStatsPricingRules[0].Pricing[0].Intervals[0].ID},
+	} {
+		for _, bounds := range [][2]any{{nil, 5}, {1, nil}, {0, 2}, {5, 4}} {
+			_, err := integrationDB.ExecContext(ctx, "UPDATE "+target.table+" SET start_seconds=$1, end_seconds=$2 WHERE id=$3", bounds[0], bounds[1], target.id)
+			var pgErr *pq.Error
+			require.ErrorAs(t, err, &pgErr)
+			require.Equal(t, pq.ErrorCode("23514"), pgErr.Code)
+		}
 	}
 }

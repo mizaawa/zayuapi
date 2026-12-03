@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -89,9 +89,17 @@ func mediaRequestFieldsUnambiguous(contentType string, body []byte) bool {
 	return err == io.EOF
 }
 
-func (h *OpenAIGatewayHandler) prechargeVideo(c *gin.Context, key *service.APIKey, subscription *service.UserSubscription, account *service.Account, endpoint service.GrokMediaEndpoint, info service.GrokMediaRequestInfo, mapping service.ChannelMappingResult, body []byte) error {
+func (h *OpenAIGatewayHandler) prechargeVideo(c *gin.Context, key *service.APIKey, subscription *service.UserSubscription, account *service.Account, requestModel string, mapping service.ChannelMappingResult, body []byte, result *service.OpenAIForwardResult) error {
 	if existing := mediaPrecharge(c); existing != nil {
 		if existing.Quote.Command.AccountID == account.ID {
+			// A queued job must still produce the clip for which admission was paid,
+			// even if an account's protocol or mapping changed while it waited.
+			if existing.VideoClipQuoteLocked {
+				u := existing.Quote.Usage
+				if u.Model != result.Model || valueOrEmpty(u.VideoResolution) != result.VideoResolution || u.VideoDurationSeconds == nil || *u.VideoDurationSeconds != result.VideoDurationSeconds || valueOrEmpty(u.UpstreamModel) != result.UpstreamModel || u.VideoCount != result.VideoCount {
+					return &service.MediaRequestValidationError{Err: errors.New("video parameters no longer match the prepaid clip")}
+				}
+			}
 			return nil
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 15*time.Second)
@@ -101,37 +109,23 @@ func (h *OpenAIGatewayHandler) prechargeVideo(c *gin.Context, key *service.APIKe
 		}
 		c.Set(mediaPrechargeContextKey, nil)
 	}
-	if !endpoint.IsSeedance() {
-		adapted, err := service.VideoPrechargeRequestInfo(c.Request.Context(), account, body, c.GetHeader("Content-Type"))
-		if err != nil {
-			return err
-		}
-		info = adapted
-	}
-	if info.N > 1 {
-		return fmt.Errorf("video creation accepts one task per request")
-	}
-	resolution, duration := info.Resolution, info.DurationSeconds
-	if account.Platform == service.PlatformCustom {
-		if !info.ResolutionValid {
-			resolution = ""
-		}
-		duration = service.NormalizeCustomVideoDurationSeconds(info.RawDurationSeconds)
-		if err := h.gatewayService.ValidateCustomVideoPricing(c.Request.Context(), key, info.Model, resolution); err != nil {
-			return err
-		}
-	}
-	result := &service.OpenAIForwardResult{Model: info.Model, UpstreamModel: account.GetMappedModel(info.Model), VideoCount: 1, VideoResolution: resolution, VideoDurationSeconds: duration, VideoPriceMultiplier: service.VideoReferencePriceMultiplier(info.Model, info.HasReferenceVideo)}
 	reservation, err := h.gatewayService.PrechargeMedia(c.Request.Context(), &service.OpenAIRecordUsageInput{
 		WorkbenchKind: c.GetString(workbenchPrechargeKindContextKey),
 		Result:        result, APIKey: key, User: key.User, Account: account, Subscription: subscription,
 		InboundEndpoint: GetInboundEndpoint(c), UpstreamEndpoint: GetUpstreamEndpoint(c, account.Platform),
 		RequestPayloadHash: service.HashUsageRequestPayload(body), APIKeyService: h.apiKeyService,
 		QuotaPlatform:      service.QuotaPlatform(c.Request.Context(), key),
-		ChannelUsageFields: clientRequestedUsageFields(c, mapping, info.Model, result.UpstreamModel),
+		ChannelUsageFields: clientRequestedUsageFields(c, mapping, requestModel, result.UpstreamModel),
 	})
 	if err == nil && reservation != nil {
 		c.Set(mediaPrechargeContextKey, reservation)
 	}
 	return err
+}
+
+func valueOrEmpty(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

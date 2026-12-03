@@ -1,3 +1,4 @@
+import type { VideoClipDuration } from '@/utils/videoClipPricing'
 import type { TokenWindow } from '@/utils/tokenPriceWindows'
 /**
  * Admin Channels API endpoints
@@ -9,7 +10,7 @@ import type { BillingMode, ChannelStatus, BillingModelSource } from '@/constants
 
 export type { BillingMode } from '@/constants/channel'
 
-export interface PricingInterval {
+export interface PricingInterval extends VideoClipDuration {
   id?: number
   min_tokens: number
   max_tokens: number | null

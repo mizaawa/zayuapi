@@ -22,6 +22,8 @@ func CloneGroupModelPricing(pricing []ChannelModelPricing) []ChannelModelPricing
 		for j := range cloned[i].Intervals {
 			interval := &cloned[i].Intervals[j]
 			interval.MaxTokens = cloneGroupValuePointer(interval.MaxTokens)
+			interval.StartSeconds = cloneGroupValuePointer(interval.StartSeconds)
+			interval.EndSeconds = cloneGroupValuePointer(interval.EndSeconds)
 			interval.InputPrice = cloneGroupValuePointer(interval.InputPrice)
 			interval.OutputPrice = cloneGroupValuePointer(interval.OutputPrice)
 			interval.CacheWritePrice = cloneGroupValuePointer(interval.CacheWritePrice)

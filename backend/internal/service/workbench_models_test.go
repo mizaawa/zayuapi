@@ -223,12 +223,12 @@ func TestWorkbenchVideoSubmissionRejectsOtherGroupModelOnSharedChannel(t *testin
 	}{{42, "video-a", "video-b"}, {43, "video-b", "video-a"}} {
 		group := &Group{ID: tc.groupID, Platform: PlatformComposite, VideoPrice720P: &price}
 		key := &APIKey{GroupID: &group.ID, Group: group}
-		require.NoError(t, s.ValidateCustomVideoPricing(ctx, key, tc.allowed, VideoBillingResolution720P))
-		require.ErrorIs(t, s.ValidateCustomVideoPricing(ctx, key, tc.denied, VideoBillingResolution720P), ErrCustomVideoPricingUnavailable)
+		require.NoError(t, s.ValidateCustomVideoPricing(ctx, key, tc.allowed, VideoBillingResolution720P, 8))
+		require.ErrorIs(t, s.ValidateCustomVideoPricing(ctx, key, tc.denied, VideoBillingResolution720P, 8), ErrCustomVideoPricingUnavailable)
 	}
 	group := &Group{ID: 42, Platform: PlatformComposite, VideoPrice720P: &price,
 		ModelsListConfig: GroupModelsListConfig{Enabled: true}}
-	require.ErrorIs(t, s.ValidateCustomVideoPricing(ctx, &APIKey{GroupID: &group.ID, Group: group}, "video-a", VideoBillingResolution720P), ErrCustomVideoPricingUnavailable)
+	require.ErrorIs(t, s.ValidateCustomVideoPricing(ctx, &APIKey{GroupID: &group.ID, Group: group}, "video-a", VideoBillingResolution720P, 8), ErrCustomVideoPricingUnavailable)
 }
 
 func TestWorkbenchVideoSharedOrWildcardAccountsDoNotDeclareGroupModels(t *testing.T) {
@@ -270,7 +270,7 @@ func TestWorkbenchVideoSharedOrWildcardAccountsDoNotDeclareGroupModels(t *testin
 				require.Empty(t, catalog.GetWorkbenchPricedModels(ctx, group, PlatformComposite, "video"))
 				key := &APIKey{GroupID: &group.ID, Group: group}
 				for _, model := range []string{"video-a", "video-b"} {
-					require.ErrorIs(t, gateway.ValidateCustomVideoPricing(WithVideoWorkbenchContext(ctx), key, model, VideoBillingResolution720P), ErrCustomVideoPricingUnavailable)
+					require.ErrorIs(t, gateway.ValidateCustomVideoPricing(WithVideoWorkbenchContext(ctx), key, model, VideoBillingResolution720P, 8), ErrCustomVideoPricingUnavailable)
 				}
 			}
 		})

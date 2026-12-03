@@ -40,6 +40,7 @@ type OpenAIRecordUsageInput struct {
 	MediaQuote          **MediaBillingQuote
 	MediaReservationID  string
 	MediaReservation    *MediaBillingReservation
+	videoCard           *videoAdmissionCard
 	captureImagePricing **MediaImagePricing
 	WorkbenchKind       string
 	// PricingAt 是请求级定价时刻（请求开始捕获，与利润门的 D 同源）：高峰因子
@@ -209,24 +210,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 
 	var cost *CostBreakdown
 	var err error
-	billingModel := forwardResultBillingModel(result.Model, result.UpstreamModel)
-	if result.BillingModel != "" {
-		billingModel = strings.TrimSpace(result.BillingModel)
-	}
-	if input.BillingModelSource == BillingModelSourceChannelMapped && input.ChannelMappedModel != "" && input.ChannelMappedModel != input.OriginalModel {
-		billingModel = input.ChannelMappedModel
-	}
-	if input.BillingModelSource == BillingModelSourceRequested && input.OriginalModel != "" {
-		billingModel = input.OriginalModel
-	}
-	billingModels := usageBillingModelCandidates(
-		billingModel,
-		result.BillingModel,
-		input.ChannelMappedModel,
-		input.OriginalModel,
-		result.UpstreamModel,
-		result.Model,
-	)
+	billingModels := openAIUsageBillingModels(input)
+	billingModel := firstUsageBillingModel(billingModels)
 	billingAccount := account
 	if account.IsShadow() {
 		// 母账号只决定 service tier / 长上下文开关。请求已经发生，查不到母账号
@@ -271,6 +256,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		*input.captureImagePricing = pricing
 		fastRateMultiplier = pricing.FastRateMultiplier
 		cost, err = pricing.calculate(s.billingService, result, tokens)
+	} else if card := input.videoCard; card != nil && (card.pricing == nil || card.pricing.Mode != BillingModeToken) {
+		cost, err = s.calculateOpenAIVideoCost(ctx, card.model, apiKey, result, videoMultiplier, card.pricing, account)
 	} else {
 		cost, err = s.calculateOpenAIRecordUsageCost(
 			ctx,
@@ -288,7 +275,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		)
 	}
 	if err != nil {
-		if input.MediaQuote != nil || !isUsagePricingUnavailableError(err) {
+		if errors.Is(err, ErrVideoClipTierUnavailable) || input.MediaQuote != nil || !isUsagePricingUnavailableError(err) {
 			return err
 		}
 		logger.L().With(
@@ -373,19 +360,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	isVideoUsage := isVideoUsageResult(result)
 	if isVideoUsage {
 		usageLog.VideoCount = result.VideoCount
-		// Grok historically infers a resolution from the model name (and then
-		// falls back to 480p). Transparent Custom/Composite video requests must
-		// keep an omitted or invalid resolution empty so the usage log cannot
-		// suggest that a 480p tier was selected or billed.
-		videoResolution := NormalizeVideoBillingResolutionForModelOrDefault(billingModel, result.VideoResolution, "")
-		if isCustomVideoUsageRequest(apiKey, account) {
-			videoResolution = normalizeCustomVideoBillingResolution(result.VideoResolution)
-		}
+		videoResolution, videoDurationSeconds := videoUsageDimensions(billingModel, result, isCustomVideoUsageRequest(apiKey, account), cost != nil && cost.BillingMode == string(BillingModeVideoPerRequest))
 		usageLog.VideoResolution = optionalTrimmedStringPtr(videoResolution)
-		videoDurationSeconds := NormalizeVideoBillingDurationSecondsForModelOrDefault(billingModel, result.VideoDurationSeconds)
-		if isCustomVideoUsageRequest(apiKey, account) {
-			videoDurationSeconds = NormalizeCustomVideoDurationSeconds(result.VideoDurationSeconds)
-		}
 		usageLog.VideoDurationSeconds = &videoDurationSeconds
 	}
 	if cost != nil {
@@ -568,6 +544,39 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	return nil
 }
 
+func openAIUsageBillingModels(input *OpenAIRecordUsageInput) []string {
+	result := input.Result
+	billingModel := forwardResultBillingModel(result.Model, result.UpstreamModel)
+	if result.BillingModel != "" {
+		billingModel = strings.TrimSpace(result.BillingModel)
+	}
+	if input.BillingModelSource == BillingModelSourceChannelMapped && input.ChannelMappedModel != "" && input.ChannelMappedModel != input.OriginalModel {
+		billingModel = input.ChannelMappedModel
+	}
+	if input.BillingModelSource == BillingModelSourceRequested && input.OriginalModel != "" {
+		billingModel = input.OriginalModel
+	}
+	return usageBillingModelCandidates(
+		billingModel,
+		result.BillingModel,
+		input.ChannelMappedModel,
+		input.OriginalModel,
+		result.UpstreamModel,
+		result.Model,
+	)
+}
+
+// Select the first explicit card in billing-model order; a gap on that card
+// is a final decision, not permission to fall back to another alias.
+func (s *OpenAIGatewayService) resolveVideoPricing(ctx context.Context, key *APIKey, models []string) (string, *ResolvedPricing) {
+	for _, model := range models {
+		if resolved := s.resolveOpenAIChannelPricing(ctx, model, key); resolved != nil {
+			return model, resolved
+		}
+	}
+	return firstUsageBillingModel(models), nil
+}
+
 func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	ctx context.Context,
 	result *OpenAIForwardResult,
@@ -596,8 +605,8 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 	}
 	if isVideoUsageResult(result) {
 		apiKey = s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey)
-		if resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey); resolved == nil || resolved.Mode != BillingModeToken {
-			return s.calculateOpenAIVideoCost(ctx, billingModel, apiKey, result, videoMultiplier, resolved, account)
+		if model, resolved := s.resolveVideoPricing(ctx, apiKey, billingModels); resolved == nil || resolved.Mode != BillingModeToken {
+			return s.calculateOpenAIVideoCost(ctx, model, apiKey, result, videoMultiplier, resolved, account)
 		}
 	}
 	if result != nil && result.ImageCount > 0 {
@@ -626,6 +635,9 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 		)
 		if err == nil {
 			return cost, nil
+		}
+		if errors.Is(err, ErrVideoClipTierUnavailable) {
+			return nil, err
 		}
 		lastErr = err
 	}
@@ -713,6 +725,19 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 	return s.billingService.CalculateImageCost(billingModel, sizeTier, result.ImageCount, groupConfig, multiplier)
 }
 
+// The adapter has already applied the wire model's duration rules. A billing
+// alias must not clamp a 30s Wan or native Ark job a second time.
+func videoUsageDimensions(billingModel string, result *OpenAIForwardResult, custom, perClip bool) (string, int) {
+	if perClip {
+		return normalizeCustomVideoBillingResolution(result.VideoResolution), result.VideoDurationSeconds
+	}
+	if custom {
+		return normalizeCustomVideoBillingResolution(result.VideoResolution), NormalizeCustomVideoDurationSeconds(result.VideoDurationSeconds)
+	}
+	model := firstNonEmpty(result.UpstreamModel, billingModel)
+	return NormalizeVideoBillingResolutionForModelOrDefault(model, result.VideoResolution, ""), NormalizeCustomVideoDurationSeconds(result.VideoDurationSeconds)
+}
+
 func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 	ctx context.Context,
 	billingModel string,
@@ -727,27 +752,15 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 		videoCount = 1
 	}
 	customVideo := isCustomVideoBillingRequest(apiKey, account)
-	resolution := NormalizeVideoBillingResolutionForModelOrDefault(billingModel, result.VideoResolution, "")
-	if customVideo {
-		// Custom/Composite upstreams receive only an explicitly valid
-		// resolution. Do not infer a model suffix or 480p when the client
-		// omitted the field or supplied an invalid value.
-		resolution = normalizeCustomVideoBillingResolution(result.VideoResolution)
-	}
-	durationSeconds := NormalizeVideoBillingDurationSecondsForModelOrDefault(billingModel, result.VideoDurationSeconds)
-	if customVideo {
-		durationSeconds = NormalizeCustomVideoDurationSeconds(result.VideoDurationSeconds)
-	}
+	perClip := resolved != nil && resolved.Mode == BillingModeVideoPerRequest
+	resolution, durationSeconds := videoUsageDimensions(billingModel, result, customVideo, perClip)
 	groupVideoCost := func(config *VideoPriceConfig) *CostBreakdown {
-		if customVideo {
-			return s.billingService.CalculateCustomVideoCost(billingModel, resolution, videoCount, durationSeconds, config, multiplier)
-		}
-		return s.billingService.CalculateVideoCost(billingModel, resolution, videoCount, durationSeconds, config, multiplier)
+		// Unit normalization has already happened against the outgoing model.
+		return s.billingService.calculateVideoCost(billingModel, resolution, videoCount, durationSeconds, config, multiplier)
 	}
 	groupConfig := videoPriceConfigFromAPIKey(apiKey)
 	// Legacy group resolution rates are per second. Never mix their units
 	// with an explicitly configured per-clip model card.
-	perClip := resolved != nil && resolved.Mode == BillingModeVideoPerRequest
 	if !perClip && resolution != "" && apiKeyHasConfiguredVideoPrice(apiKey, resolution) {
 		return groupVideoCost(groupConfig), nil
 	}
@@ -779,14 +792,15 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 		}
 		gid := apiKey.Group.ID
 		cost, err := s.billingService.CalculateCostUnified(CostInput{
-			Ctx:            ctx,
-			Model:          billingModel,
-			GroupID:        &gid,
-			RequestCount:   requestCount,
-			SizeTier:       resolution,
-			RateMultiplier: multiplier,
-			Resolver:       s.resolver,
-			Resolved:       channelResolved,
+			Ctx:                  ctx,
+			Model:                billingModel,
+			GroupID:              &gid,
+			RequestCount:         requestCount,
+			VideoDurationSeconds: durationSeconds,
+			SizeTier:             resolution,
+			RateMultiplier:       multiplier,
+			Resolver:             s.resolver,
+			Resolved:             channelResolved,
 		})
 		if err == nil || perClip {
 			return cost, err
@@ -809,38 +823,62 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 
 var ErrCustomVideoPricingUnavailable = errors.New("custom video pricing is not configured")
 
-func (s *OpenAIGatewayService) ValidateCustomVideoPricing(
-	ctx context.Context,
-	apiKey *APIKey,
-	model string,
-	resolution string,
-) error {
-	if !isCustomVideoAPIKey(apiKey) {
+type videoAdmissionCard struct {
+	model   string
+	pricing *ResolvedPricing
+}
+
+func (card *videoAdmissionCard) hasDurationTiers() bool {
+	if card == nil || card.pricing == nil || card.pricing.Mode != BillingModeVideoPerRequest {
+		return false
+	}
+	for _, t := range card.pricing.RequestTiers {
+		if t.StartSeconds != nil || t.EndSeconds != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateCustomVideoPricing is also used by model/ownership diagnostics. An
+// unresolved duration is not a wildcard on a ranged clip card.
+func (s *OpenAIGatewayService) ValidateCustomVideoPricing(ctx context.Context, key *APIKey, model, resolution string, seconds int) error {
+	if !isCustomVideoAPIKey(key) {
 		return nil
 	}
-	resolution = normalizeCustomVideoBillingResolution(resolution)
-	if refreshed := s.apiKeyWithFreshGroupMediaPricing(ctx, apiKey); refreshed != apiKey {
-		apiKey = refreshed
+	key = s.apiKeyWithFreshGroupMediaPricing(ctx, key)
+	card := videoAdmissionCard{model: model, pricing: s.resolveOpenAIChannelPricing(ctx, model, key)}
+	return s.validateVideoAdmission(ctx, key, model, true, &card, normalizeCustomVideoBillingResolution(resolution), seconds)
+}
+
+func (s *OpenAIGatewayService) validateVideoAdmission(ctx context.Context, key *APIKey, requestedModel string, custom bool, card *videoAdmissionCard, resolution string, seconds int) error {
+	custom = custom && isCustomVideoAPIKey(key)
+	if custom && (!GroupAllowsWorkbenchVideoModel(key.Group, requestedModel) || ctx != nil && ctx.Value(videoWorkbenchContextKey{}) == true && !s.workbenchVideoModelAllowed(ctx, key.Group, requestedModel)) {
+		return fmt.Errorf("%w for model %q", ErrCustomVideoPricingUnavailable, requestedModel)
 	}
-	if !GroupAllowsWorkbenchVideoModel(apiKey.Group, model) {
-		return fmt.Errorf("%w for model %q", ErrCustomVideoPricingUnavailable, strings.TrimSpace(model))
+	resolved := card.pricing
+	if resolved != nil && resolved.Mode == BillingModeVideoPerRequest {
+		if _, ok := videoClipUnitPrice(resolved.RequestTiers, resolution, seconds, resolved.DefaultPerRequestPrice, resolved.hasDefaultPerRequestPrice()); !ok {
+			err := fmt.Errorf("%w: model %q, resolution %q, duration %ds", ErrVideoClipTierUnavailable, card.model, resolution, seconds)
+			if custom {
+				return fmt.Errorf("%w: %w", ErrCustomVideoPricingUnavailable, err)
+			}
+			return err
+		}
+		return nil
 	}
-	if ctx != nil && ctx.Value(videoWorkbenchContextKey{}) == true && !s.workbenchVideoModelAllowed(ctx, apiKey.Group, model) {
-		return fmt.Errorf("%w for model %q", ErrCustomVideoPricingUnavailable, strings.TrimSpace(model))
-	}
-	resolved := s.resolveOpenAIChannelPricing(ctx, model, apiKey)
-	if (resolved == nil || resolved.Mode != BillingModeVideoPerRequest) && resolution != "" && apiKeyHasConfiguredVideoPrice(apiKey, resolution) {
+	if !custom || (resolution != "" && apiKeyHasConfiguredVideoPrice(key, resolution)) {
 		return nil
 	}
 	if resolved != nil && resolved.Mode.IsRequestBased() {
-		if _, matched := requestTierPriceByLabel(resolved.RequestTiers, resolution); matched || resolved.hasDefaultPerRequestPrice() {
+		if _, ok := requestTierPriceByLabel(resolved.RequestTiers, resolution); ok || resolved.hasDefaultPerRequestPrice() {
 			return nil
 		}
 	}
 	if resolution == "" {
-		return fmt.Errorf("%w for model %q without a valid resolution", ErrCustomVideoPricingUnavailable, strings.TrimSpace(model))
+		return fmt.Errorf("%w for model %q without a valid resolution", ErrCustomVideoPricingUnavailable, requestedModel)
 	}
-	return fmt.Errorf("%w for model %q at %s", ErrCustomVideoPricingUnavailable, strings.TrimSpace(model), resolution)
+	return fmt.Errorf("%w for model %q at %s", ErrCustomVideoPricingUnavailable, requestedModel, resolution)
 }
 
 func isCustomVideoAPIKey(apiKey *APIKey) bool {

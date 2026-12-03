@@ -1,10 +1,11 @@
-import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS } from '@/constants/channel'
+import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS, isTokenMode } from '@/constants/channel'
+import { clipDurationKind, MAX_CLIP_SECONDS, type VideoClipDuration } from '@/utils/videoClipPricing'
 import type { TokenWindow } from '@/utils/tokenPriceWindows'
 import type { BillingMode, PricingInterval } from '@/api/admin/channels'
 
 type TranslateFn = (key: string, params?: Record<string, unknown>) => string
 
-export interface IntervalFormEntry {
+export interface IntervalFormEntry extends VideoClipDuration {
   min_tokens: number
   max_tokens: number | null
   tier_label: string
@@ -57,6 +58,8 @@ export function apiIntervalsToForm(intervals: PricingInterval[]): IntervalFormEn
     min_tokens: iv.min_tokens,
     max_tokens: iv.max_tokens,
     tier_label: iv.tier_label || '',
+    start_seconds: iv.start_seconds,
+    end_seconds: iv.end_seconds,
     input_price: perTokenToMTok(iv.input_price),
     output_price: perTokenToMTok(iv.output_price),
     cache_write_price: perTokenToMTok(iv.cache_write_price),
@@ -66,11 +69,15 @@ export function apiIntervalsToForm(intervals: PricingInterval[]): IntervalFormEn
   }))
 }
 
-export function formIntervalsToAPI(intervals: IntervalFormEntry[]): PricingInterval[] {
+export function formIntervalsToAPI(intervals: IntervalFormEntry[], mode: BillingMode): PricingInterval[] {
   return (intervals || []).map(iv => ({
     min_tokens: iv.min_tokens,
     max_tokens: iv.max_tokens,
     tier_label: iv.tier_label,
+    ...(mode === BILLING_MODE_VIDEO_PER_REQUEST && {
+      start_seconds: iv.start_seconds ?? undefined,
+      end_seconds: iv.end_seconds ?? undefined,
+    }),
     input_price: mTokToPerToken(iv.input_price),
     output_price: mTokToPerToken(iv.output_price),
     cache_write_price: mTokToPerToken(iv.cache_write_price),
@@ -143,22 +150,51 @@ export function validateIntervals(
     if (err) return err
   }
 
-  if (mode === BILLING_MODE_VIDEO_PER_REQUEST) {
-    const seen = new Set<string>()
-    for (const [i, iv] of intervals.entries()) {
-      const label = iv.tier_label.trim().toLowerCase()
-      if (!VIDEO_RESOLUTIONS.some(resolution => resolution === label) || seen.has(label)) {
-        return intervalValidationMessage(t, 'videoResolution', { index: i + 1 })
-      }
-      if (iv.per_request_price == null || iv.per_request_price === '') {
-        return intervalValidationMessage(t, 'videoPriceRequired', { index: i + 1 })
-      }
-      seen.add(label)
-    }
-  }
+  if (mode === BILLING_MODE_VIDEO_PER_REQUEST) return validateClipTiers(intervals, t)
   // per_request / image 模式按 tier_label 匹配，不做 token 区间重叠校验
   if (mode !== 'token') return null
   return checkIntervalOverlap(sorted, t)
+}
+
+function validateClipTiers(intervals: IntervalFormEntry[], t: TranslateFn): string | null {
+  const byResolution = new Map<string, { start: number; end: number; index: number }[]>()
+  for (const [i, tier] of intervals.entries()) {
+    const index = i + 1
+    const resolution = tier.tier_label.trim().toLowerCase()
+    if (!VIDEO_RESOLUTIONS.some(value => value === resolution)) {
+      return intervalValidationMessage(t, 'videoResolution', { index })
+    }
+    if (clipDurationKind(tier) === 'invalid') {
+      return intervalValidationMessage(t, 'videoDuration', { index, max: MAX_CLIP_SECONDS })
+    }
+    if (tier.per_request_price == null || tier.per_request_price === '' || !Number.isFinite(Number(tier.per_request_price))) {
+      return intervalValidationMessage(t, 'videoPriceRequired', { index })
+    }
+    const ranges = byResolution.get(resolution) ?? []
+    // An all-duration tier covers every positive second and conflicts with any sibling.
+    ranges.push({ start: tier.start_seconds ?? 1, end: tier.end_seconds ?? Infinity, index })
+    byResolution.set(resolution, ranges)
+  }
+  for (const [resolution, ranges] of byResolution) {
+    ranges.sort((a, b) => a.start - b.start)
+    for (let i = 1; i < ranges.length; i++) {
+      if (ranges[i].start <= ranges[i - 1].end) {
+        return intervalValidationMessage(t, 'videoDurationConflict', {
+          resolution, first: ranges[i - 1].index, second: ranges[i].index,
+        })
+      }
+    }
+  }
+  return null
+}
+
+export function validatePricingTiers(entry: PricingFormEntry, t: TranslateFn): string | null {
+  const { billing_mode: mode, intervals, per_request_price: price } = entry
+  if (!isTokenMode(mode) && (price == null || price === '') &&
+      !intervals.some(tier => tier.per_request_price != null && tier.per_request_price !== '')) {
+    return t('admin.channels.form.perRequestPriceRequired')
+  }
+  return validateIntervals(intervals, mode, t)
 }
 
 function intervalValidationMessage(

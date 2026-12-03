@@ -157,7 +157,7 @@ func (r *channelRepository) batchLoadModelPricing(ctx context.Context, channelID
 // batchLoadIntervals 批量加载多个定价条目的区间
 func batchLoadIntervals(ctx context.Context, q dbExec, pricingIDs []int64) (map[int64][]service.PricingInterval, error) {
 	rows, err := q.QueryContext(ctx,
-		`SELECT id, pricing_id, min_tokens, max_tokens, tier_label,
+		`SELECT id, pricing_id, min_tokens, max_tokens, tier_label, start_seconds, end_seconds,
 		        input_price, output_price, cache_write_price, cache_read_price,
 		        per_request_price, sort_order, created_at, updated_at
 		 FROM channel_pricing_intervals
@@ -173,7 +173,7 @@ func batchLoadIntervals(ctx context.Context, q dbExec, pricingIDs []int64) (map[
 	for rows.Next() {
 		var iv service.PricingInterval
 		if err := rows.Scan(
-			&iv.ID, &iv.PricingID, &iv.MinTokens, &iv.MaxTokens, &iv.TierLabel,
+			&iv.ID, &iv.PricingID, &iv.MinTokens, &iv.MaxTokens, &iv.TierLabel, &iv.StartSeconds, &iv.EndSeconds,
 			&iv.InputPrice, &iv.OutputPrice, &iv.CacheWritePrice, &iv.CacheReadPrice,
 			&iv.PerRequestPrice, &iv.SortOrder, &iv.CreatedAt, &iv.UpdatedAt,
 		); err != nil {
@@ -291,9 +291,9 @@ func createModelPricingExec(ctx context.Context, exec dbExec, pricing *service.C
 func createIntervalExec(ctx context.Context, exec dbExec, iv *service.PricingInterval) error {
 	return exec.QueryRowContext(ctx,
 		`INSERT INTO channel_pricing_intervals
-		 (pricing_id, min_tokens, max_tokens, tier_label, input_price, output_price, cache_write_price, cache_read_price, per_request_price, sort_order)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id, created_at, updated_at`,
-		iv.PricingID, iv.MinTokens, iv.MaxTokens, iv.TierLabel,
+		 (pricing_id, min_tokens, max_tokens, tier_label, start_seconds, end_seconds, input_price, output_price, cache_write_price, cache_read_price, per_request_price, sort_order)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id, created_at, updated_at`,
+		iv.PricingID, iv.MinTokens, iv.MaxTokens, iv.TierLabel, iv.StartSeconds, iv.EndSeconds,
 		iv.InputPrice, iv.OutputPrice, iv.CacheWritePrice, iv.CacheReadPrice,
 		iv.PerRequestPrice, iv.SortOrder,
 	).Scan(&iv.ID, &iv.CreatedAt, &iv.UpdatedAt)

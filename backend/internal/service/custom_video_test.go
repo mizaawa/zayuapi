@@ -732,7 +732,7 @@ func TestVideoPerRequestResolutionPricing(t *testing.T) {
 	}{
 		{"720p", 5, hd}, {"1280x720", 30, hd}, {"1080p", 5, standard}, {"", 20, standard}, {"4k", 8, free},
 	} {
-		require.NoError(t, svc.ValidateCustomVideoPricing(ctx, key, model, tc.resolution))
+		require.NoError(t, svc.ValidateCustomVideoPricing(ctx, key, model, tc.resolution, tc.seconds))
 		cost, err := charge(tc.resolution, tc.seconds)
 		require.NoError(t, err)
 		require.Equal(t, string(BillingModeVideoPerRequest), cost.BillingMode)
@@ -744,11 +744,11 @@ func TestVideoPerRequestResolutionPricing(t *testing.T) {
 	card.PerRequestPrice = nil
 	card.Intervals = card.Intervals[1:]
 	key.Group.ModelPricing = []ChannelModelPricing{card}
-	require.NoError(t, svc.ValidateCustomVideoPricing(ctx, key, model, "4k"))
+	require.NoError(t, svc.ValidateCustomVideoPricing(ctx, key, model, "4k", 8))
 	cost, err := charge("4k", 15)
 	require.NoError(t, err)
 	require.Zero(t, cost.TotalCost)
-	require.ErrorIs(t, svc.ValidateCustomVideoPricing(ctx, key, model, "720p"), ErrCustomVideoPricingUnavailable)
+	require.ErrorIs(t, svc.ValidateCustomVideoPricing(ctx, key, model, "720p", 8), ErrCustomVideoPricingUnavailable)
 	_, err = charge("720p", 15)
 	require.ErrorIs(t, err, ErrModelPricingUnavailable)
 	key.Group.ModelPricing[0].PerRequestPrice = &free
@@ -864,7 +864,7 @@ func TestValidateCustomVideoPricingRejectsUnpricedModels(t *testing.T) {
 	}
 	svc := &OpenAIGatewayService{}
 
-	err := svc.ValidateCustomVideoPricing(context.Background(), apiKey, "videos-mini-720p", VideoBillingResolution720P)
+	err := svc.ValidateCustomVideoPricing(context.Background(), apiKey, "videos-mini-720p", VideoBillingResolution720P, 8)
 	require.ErrorIs(t, err, ErrCustomVideoPricingUnavailable)
 }
 
@@ -880,12 +880,12 @@ func TestValidateCustomVideoPricingAcceptsChannelAndGroupPrices(t *testing.T) {
 	svc := &OpenAIGatewayService{
 		resolver: newCustomVideoChannelPricingResolverForTest(groupID, model, BillingModeVideo, 0.25),
 	}
-	require.NoError(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, model, VideoBillingResolution720P))
+	require.NoError(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, model, VideoBillingResolution720P, 8))
 
 	groupPrice := 0.2
 	apiKey.Group.VideoPrice720P = &groupPrice
 	svc.resolver = nil
-	require.NoError(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, model, VideoBillingResolution720P))
+	require.NoError(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, model, VideoBillingResolution720P, 8))
 }
 
 func TestValidateCustomVideoPricingRejectsOtherGroupModelOnSharedChannel(t *testing.T) {
@@ -900,10 +900,10 @@ func TestValidateCustomVideoPricingRejectsOtherGroupModelOnSharedChannel(t *test
 	svc := &OpenAIGatewayService{
 		resolver: newCustomVideoChannelPricingResolverForTest(groupID, "video-b", BillingModeVideo, 0.25),
 	}
-	require.NoError(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, "video-a", VideoBillingResolution720P))
-	require.ErrorIs(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, "video-b", VideoBillingResolution720P), ErrCustomVideoPricingUnavailable)
+	require.NoError(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, "video-a", VideoBillingResolution720P, 8))
+	require.ErrorIs(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, "video-b", VideoBillingResolution720P, 8), ErrCustomVideoPricingUnavailable)
 	apiKey.Group.VideoPrice720P = &price
-	require.ErrorIs(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, "video-b", VideoBillingResolution720P), ErrCustomVideoPricingUnavailable)
+	require.ErrorIs(t, svc.ValidateCustomVideoPricing(context.Background(), apiKey, "video-b", VideoBillingResolution720P, 8), ErrCustomVideoPricingUnavailable)
 }
 
 func TestValidateCustomVideoPricingDoesNotUse480PGroupPriceFor4K(t *testing.T) {
@@ -919,7 +919,7 @@ func TestValidateCustomVideoPricingDoesNotUse480PGroupPriceFor4K(t *testing.T) {
 	}
 	svc := &OpenAIGatewayService{}
 
-	err := svc.ValidateCustomVideoPricing(context.Background(), apiKey, "videos-ultra-4k", VideoBillingResolution4K)
+	err := svc.ValidateCustomVideoPricing(context.Background(), apiKey, "videos-ultra-4k", VideoBillingResolution4K, 8)
 	require.ErrorIs(t, err, ErrCustomVideoPricingUnavailable)
 }
 

@@ -185,7 +185,11 @@ func comparableCard(p service.ChannelModelPricing) service.ChannelModelPricing {
 		iv.ID, iv.PricingID = 0, 0
 		iv.CreatedAt, iv.UpdatedAt = time.Time{}, time.Time{}
 	}
-	slices.SortStableFunc(p.Intervals, func(a, b service.PricingInterval) int { return cmp.Compare(a.SortOrder, b.SortOrder) })
+	if p.BillingMode == service.BillingModeVideoPerRequest {
+		slices.SortStableFunc(p.Intervals, service.ComparePricingConfigIntervals)
+	} else {
+		slices.SortStableFunc(p.Intervals, func(a, b service.PricingInterval) int { return cmp.Compare(a.SortOrder, b.SortOrder) })
+	}
 	return p
 }
 
@@ -241,8 +245,8 @@ func insertConfigCards(ctx context.Context, tx *sql.Tx, stats bool, cards []conf
        p.cache_write_price, p.cache_read_price, p.image_input_price, p.image_output_price, p.per_request_price, COALESCE(p.time_windows,'[]'::jsonb)
     FROM cards CROSS JOIN LATERAL jsonb_populate_record(NULL::%[1]s, cards.card) p RETURNING id
  )
- INSERT INTO %[2]s (pricing_id, min_tokens, max_tokens, tier_label, input_price, output_price, cache_write_price, cache_read_price, per_request_price, sort_order)
- SELECT cards.id, iv.min_tokens, iv.max_tokens, iv.tier_label, iv.input_price, iv.output_price, iv.cache_write_price, iv.cache_read_price, iv.per_request_price, iv.sort_order
+ INSERT INTO %[2]s (pricing_id, min_tokens, max_tokens, tier_label, start_seconds, end_seconds, input_price, output_price, cache_write_price, cache_read_price, per_request_price, sort_order)
+ SELECT cards.id, iv.min_tokens, iv.max_tokens, iv.tier_label, iv.start_seconds, iv.end_seconds, iv.input_price, iv.output_price, iv.cache_write_price, iv.cache_read_price, iv.per_request_price, iv.sort_order
  FROM cards JOIN inserted USING (id)
  CROSS JOIN LATERAL jsonb_array_elements(NULLIF(cards.card->'intervals','null'::jsonb)) WITH ORDINALITY AS tier(body,pos)
  CROSS JOIN LATERAL jsonb_populate_record(NULL::%[2]s, tier.body) iv

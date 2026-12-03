@@ -751,6 +751,15 @@ export default {
     }
   },
 
+  videoClipPricing: {
+    secondsRange: '{start}–{end} s',
+    anyDuration: 'Any duration',
+    unknownDuration: 'Unknown duration',
+    unknownResolution: 'Unknown resolution',
+    priceUnavailable: 'Price unavailable',
+    unmatched: 'No price for unlisted resolutions or durations.'
+  },
+
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
     title: 'Model Plaza',

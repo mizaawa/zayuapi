@@ -24,12 +24,13 @@ import (
 //
 // upstreamModel 是最终发往上游的模型 ID；tokens 是上游回报的原始用量。
 type accountStatsRequestUnits struct {
-	requestCount    int
-	imageCount      int
-	imageSize       string
-	videoCount      int
-	videoSeconds    int
-	videoResolution string
+	requestCount         int
+	imageCount           int
+	imageSize            string
+	videoCount           int
+	videoDurationSeconds int // Duration of each clip, not their total.
+	videoSeconds         int
+	videoResolution      string
 }
 
 // accountStatsPricingOptions carries upstream-side pricing dimensions that do
@@ -142,6 +143,7 @@ func channelOwnStatsCost(
 		Tokens:                    tokens,
 		RequestCount:              requestCount,
 		SizeTier:                  sizeTier,
+		VideoDurationSeconds:      units.videoDurationSeconds,
 		RateMultiplier:            1,
 		ServiceTier:               opts.serviceTier,
 		Resolver:                  resolver,
@@ -483,6 +485,21 @@ func calculateStatsCostWithUnits(pricing *ChannelModelPricing, tokens UsageToken
 	}
 	if pricing.BillingMode.IsRequestBased() {
 		count, label := accountStatsUnitsForMode(pricing.BillingMode, units)
+		if pricing.BillingMode == BillingModeVideoPerRequest {
+			var fallback float64
+			if pricing.PerRequestPrice != nil {
+				fallback = *pricing.PerRequestPrice
+			}
+			price, ok := videoClipUnitPrice(pricing.Intervals, label, units.videoDurationSeconds, fallback, pricing.PerRequestPrice != nil)
+			if !ok || !validBillableRequestCount(count) {
+				return nil
+			}
+			cost := price * float64(count)
+			if !validClipAmount(cost) {
+				return nil
+			}
+			return &cost
+		}
 		return calculateTieredPerRequestStatsCost(pricing, label, count)
 	}
 	return calculateTokenStatsCost(pricing, tokens)
@@ -640,9 +657,11 @@ func applyAccountStatsCost(
 		if usageLog.VideoResolution != nil {
 			units.videoResolution = *usageLog.VideoResolution
 		}
-		if usageLog.VideoDurationSeconds != nil && *usageLog.VideoDurationSeconds > 0 &&
-			usageLog.VideoCount <= maxBillableRequestCount/(*usageLog.VideoDurationSeconds) {
-			units.videoSeconds = usageLog.VideoCount * *usageLog.VideoDurationSeconds
+		if usageLog.VideoDurationSeconds != nil && *usageLog.VideoDurationSeconds > 0 {
+			units.videoDurationSeconds = *usageLog.VideoDurationSeconds
+			if usageLog.VideoCount <= maxBillableRequestCount/units.videoDurationSeconds {
+				units.videoSeconds = usageLog.VideoCount * units.videoDurationSeconds
+			}
 		}
 	}
 	usageLog.AccountStatsCost = resolveAccountStatsCostWithUnits(

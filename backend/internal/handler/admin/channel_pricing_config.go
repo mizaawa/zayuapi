@@ -81,6 +81,7 @@ func portablePriceCards(prices []service.ChannelModelPricing, stats bool) []chan
 		for _, iv := range p.Intervals {
 			card.Intervals = append(card.Intervals, pricingIntervalRequest{
 				MinTokens: iv.MinTokens, MaxTokens: iv.MaxTokens, TierLabel: iv.TierLabel, SortOrder: iv.SortOrder,
+				StartSeconds: iv.StartSeconds, EndSeconds: iv.EndSeconds,
 				InputPrice: iv.InputPrice, OutputPrice: iv.OutputPrice, CacheWritePrice: iv.CacheWritePrice, CacheReadPrice: iv.CacheReadPrice, PerRequestPrice: iv.PerRequestPrice,
 			})
 		}

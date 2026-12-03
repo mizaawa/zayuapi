@@ -185,7 +185,7 @@ func TestMediaProtocolPixelSizeBilling(t *testing.T) {
 
 func TestMediaProtocolDurationAndResolutionAdmission(t *testing.T) {
 	for _, protocol := range []string{"sora", "8yes"} {
-		account := &Account{Credentials: map[string]any{"media_protocol": protocol}}
+		account := &Account{Platform: PlatformCustom, Credentials: map[string]any{"media_protocol": protocol}}
 		for _, body := range []string{
 			`{"model":"grok-imagine-video","duration":-1}`,
 			`{"model":"grok-imagine-video","duration":1.5}`,
@@ -202,7 +202,7 @@ func TestMediaProtocolDurationAndResolutionAdmission(t *testing.T) {
 	}{
 		{"8yes", "seedance-2-5-720p", 8}, {"8yes", "grok-imagine-video-480p", 8}, {"sora", "grok-imagine-video", 8},
 	} {
-		account := &Account{Credentials: map[string]any{"media_protocol": test.protocol}}
+		account := &Account{Platform: PlatformCustom, Credentials: map[string]any{"media_protocol": test.protocol}}
 		info, err := VideoPrechargeRequestInfo(context.Background(), account, []byte(`{"model":"`+test.model+`"}`), "application/json")
 		require.NoError(t, err)
 		require.Equal(t, test.duration, info.RawDurationSeconds)

@@ -3,7 +3,8 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 
 import Select from '@/components/common/Select.vue'
-import { validateIntervals } from '../types'
+import { VIDEO_RESOLUTIONS } from '@/constants/channel'
+import { formIntervalsToAPI, validateIntervals } from '../types'
 import IntervalRow from '../IntervalRow.vue'
 import PricingEntryCard from '../PricingEntryCard.vue'
 import type { IntervalFormEntry, PricingFormEntry } from '../types'
@@ -70,10 +71,10 @@ describe('channel video pricing controls', () => {
     }
   })
 
-  it('switches to per-clip billing without carrying over per-second rates and edits resolution-only tiers', async () => {
+  it('switches to per-clip billing without carrying over per-second rates and edits resolution/duration tiers', async () => {
     const wrapper = mount(PricingEntryCard, {
       props: { entry: { ...videoEntry([emptyInterval('4k')]), per_request_price: 0.1 } },
-      global: { stubs: { Icon: true, Select: true, ModelTagInput: true } },
+      global: { stubs: { Icon: true, Teleport: true, ModelTagInput: true } },
     })
     const selector = wrapper.getComponent(Select)
     expect(selector.props('options')).toContainEqual({ value: 'video_per_request', label: 'admin.channels.billingMode.videoPerRequest' })
@@ -90,24 +91,64 @@ describe('channel video pricing controls', () => {
     await add.trigger('click')
     expect((await update()).intervals[0].tier_label).toBe('480p')
     const row = wrapper.getComponent(IntervalRow)
-    expect(row.findAll('input')).toHaveLength(1)
-    expect(row.text()).not.toContain('minTokens')
-    expect(row.text()).toContain('admin.channels.form.perRequestPrice')
-    await row.get('select').setValue('1080p')
+    expect(row.find('select').exists()).toBe(false)
+    expect(row.findAll('.interval-label').map(label => label.text().split(' ')[0])).toEqual(
+      ['resolution', 'startSeconds', 'endSeconds', 'perRequestPrice'].map(key => 'admin.channels.form.' + key))
+    await row.get('button[aria-haspopup="listbox"]').trigger('click')
+    const options = row.findAll('[role="option"]')
+    expect(options.map(option => option.text())).toEqual([...VIDEO_RESOLUTIONS])
+    await options.find(option => option.text() === '1080p')!.trigger('click')
     await update()
-    await row.get('input').setValue('0')
-    expect((await update()).intervals[0]).toMatchObject({ tier_label: '1080p', per_request_price: '0' })
+    const [start, end, price] = row.findAll('input[type="number"]')
+    await start.setValue('1.5')
+    expect((await update()).intervals[0].start_seconds).toBe(1.5) // never truncate into a valid tier
+    await start.setValue('1'); await update()
+    await end.setValue('5'); await update()
+    await price.setValue('0')
+    expect((await update()).intervals[0]).toMatchObject({ tier_label: '1080p', start_seconds: 1, end_seconds: 5, per_request_price: '0' })
     await add.trigger('click')
     expect((await update()).intervals[1].tier_label).toBe('480p')
     wrapper.unmount()
   })
 
-  it('accepts zero prices but rejects empty or repeated per-clip tiers', () => {
-    const tier = { ...emptyInterval('4k'), per_request_price: 0 }
-    const validate = (tiers: IntervalFormEntry[]) => validateIntervals(tiers, 'video_per_request', key => key)
-    expect(validate([tier])).toBeNull()
-    expect(validate([tier, { ...tier, tier_label: '4K' }])).toContain('videoResolution')
-    expect(validate([emptyInterval('720p')])).toContain('videoPriceRequired')
+  it('can add another range after every standard resolution is in use', async () => {
+    const entry = { ...videoEntry(VIDEO_RESOLUTIONS.map(label => emptyInterval(label))), billing_mode: 'video_per_request' as const }
+    const wrapper = mount(PricingEntryCard, { props: { entry }, global: { stubs: { Select: true, ModelTagInput: true, Icon: true } } })
+    await wrapper.get('button.pricing-add-button').trigger('click')
+    expect(wrapper.emitted<PricingFormEntry[]>('update')!.at(-1)![0].intervals).toHaveLength(VIDEO_RESOLUTIONS.length + 1)
+    wrapper.unmount()
+  })
+
+  const tier = (start?: number | null, end?: number | null, label = '4k'): IntervalFormEntry => ({
+    ...emptyInterval(label), start_seconds: start, end_seconds: end, per_request_price: 0,
+  })
+  const validate = (...tiers: IntervalFormEntry[]) => validateIntervals(tiers, 'video_per_request', key => key)
+
+  it('accepts legacy tiers, exact lengths and disjoint ranges in any order for the same resolution', () => {
+    expect(validate(tier(null, null))).toBeNull()
+    expect(validate(tier(2147483647, 2147483647))).toBeNull()
+    expect(validate(tier(6, 6, '4K'), tier(1, 5), tier(9, 12), tier(1, 5, '720p'), tier(null, null, '480p'))).toBeNull()
+    expect(validate(emptyInterval('720p'))).toContain('videoPriceRequired')
+    expect(validate(tier(1, 2, 'auto'))).toContain('videoResolution')
+  })
+
+  it.each([
+    [1, null], [null, 1], [0, 1], [-1, 3], [1.5, 3], [1, 2.5], [6, 5], [1, Infinity], [1, 2147483648],
+  ])('rejects invalid duration bounds [%s, %s]', (start, end) => {
+    expect(validate(tier(start, end))).toContain('videoDuration')
+  })
+
+  it('rejects inclusive overlaps, containment and mixing a universal tier in either order', () => {
+    for (const [a, b] of [[tier(1, 5), tier(5, 10, '4K')], [tier(2, 3), tier(1, 8)], [tier(), tier(2, 3)], [tier(), tier()]]) {
+      expect(validate(a, b)).toContain('videoDurationConflict')
+      expect(validate(b, a)).toContain('videoDurationConflict')
+    }
+  })
+
+  it('does not send clip bounds in a per-second payload', () => {
+    const [iv] = formIntervalsToAPI([tier(1, 5)], 'video')
+    expect(iv).not.toHaveProperty('start_seconds')
+    expect(iv).not.toHaveProperty('end_seconds')
   })
 
   it('labels video tiers as resolutions and shows all standard placeholders', () => {

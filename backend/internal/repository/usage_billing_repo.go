@@ -128,8 +128,8 @@ func (r *usageBillingRepository) Reverse(ctx context.Context, cmd *service.Usage
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE usage_logs
 		SET actual_cost = 0, account_stats_cost = CASE WHEN account_stats_cost IS NULL THEN NULL ELSE 0 END
-		WHERE request_id = $1 AND api_key_id = $2
-	`, original.RequestID, original.APIKeyID); err != nil {
+		WHERE request_id = $1 AND api_key_id = $2 AND user_id = $3 AND account_id = $4
+	`, original.RequestID, original.APIKeyID, original.UserID, original.AccountID); err != nil {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `SELECT reverse_missing_usage_counters($1, $2)`, original.RequestID, original.APIKeyID); err != nil {
@@ -143,11 +143,12 @@ func (r *usageBillingRepository) Reverse(ctx context.Context, cmd *service.Usage
 	return result, nil
 }
 
+// The charge row also serializes a late video usage INSERT with its refund (migration 235).
 func usageBillingClaimMatches(ctx context.Context, tx *sql.Tx, requestID string, apiKeyID int64, fingerprint string) (bool, error) {
 	var persistedFingerprint string
 	err := tx.QueryRowContext(ctx, `
 		SELECT request_fingerprint FROM usage_billing_dedup
-		WHERE request_id = $1 AND api_key_id = $2
+		WHERE request_id = $1 AND api_key_id = $2 FOR UPDATE
 	`, requestID, apiKeyID).Scan(&persistedFingerprint)
 	if err == nil {
 		if strings.TrimSpace(persistedFingerprint) != strings.TrimSpace(fingerprint) {
@@ -160,7 +161,7 @@ func usageBillingClaimMatches(ctx context.Context, tx *sql.Tx, requestID string,
 	}
 	err = tx.QueryRowContext(ctx, `
 		SELECT request_fingerprint FROM usage_billing_dedup_archive
-		WHERE request_id = $1 AND api_key_id = $2
+		WHERE request_id = $1 AND api_key_id = $2 FOR UPDATE
 	`, requestID, apiKeyID).Scan(&persistedFingerprint)
 	if err == nil {
 		if strings.TrimSpace(persistedFingerprint) != strings.TrimSpace(fingerprint) {

@@ -31,11 +31,14 @@ type MediaBillingReservation struct {
 	MediaProtocol string            `json:"media_protocol,omitempty"`
 	// Resolution quotes retain the price at admission even if an administrator
 	// edits group/channel prices while an asynchronous job is running.
-	VideoPrices   map[string]MediaBillingQuote `json:"video_prices,omitempty"`
-	ImagePricing  *MediaImagePricing           `json:"image_pricing,omitempty"`
-	FinalQuote    *MediaBillingQuote           `json:"-"`
-	RefundPending bool                         `json:"-"`
-	WorkbenchKind string                       `json:"workbench_kind,omitempty"`
+	// For a ranged per-clip card the submitted dimensions and amount in Quote
+	// are the purchased clip. Provider status metadata is not a new order.
+	VideoClipQuoteLocked bool                         `json:"video_clip_quote_locked,omitempty"`
+	VideoPrices          map[string]MediaBillingQuote `json:"video_prices,omitempty"`
+	ImagePricing         *MediaImagePricing           `json:"image_pricing,omitempty"`
+	FinalQuote           *MediaBillingQuote           `json:"-"`
+	RefundPending        bool                         `json:"-"`
+	WorkbenchKind        string                       `json:"workbench_kind,omitempty"`
 	// Only new workbench reservations wait for a locally downloadable result.
 	WorkbenchDelivery bool               `json:"workbench_delivery,omitempty"`
 	WorkbenchTaskID   string             `json:"workbench_task_id,omitempty"`
@@ -65,6 +68,17 @@ type MediaBillingRepository interface {
 }
 
 func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAIRecordUsageInput) (*MediaBillingReservation, error) {
+	copyInput := *input
+	if isVideoUsageResult(input.Result) {
+		copyInput.APIKey = s.apiKeyWithFreshGroupMediaPricing(ctx, input.APIKey)
+		model, pricing := s.resolveVideoPricing(ctx, copyInput.APIKey, openAIUsageBillingModels(input))
+		copyInput.videoCard = &videoAdmissionCard{model: model, pricing: pricing}
+		custom := isCustomVideoBillingRequest(copyInput.APIKey, input.Account)
+		resolution, seconds := videoUsageDimensions(model, input.Result, custom, pricing != nil && pricing.Mode == BillingModeVideoPerRequest)
+		if err := s.validateVideoAdmission(ctx, copyInput.APIKey, input.Result.Model, custom, copyInput.videoCard, resolution, seconds); err != nil {
+			return nil, err
+		}
+	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		return nil, nil
 	}
@@ -72,7 +86,6 @@ func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAI
 	if !ok {
 		return nil, ErrBillingServiceUnavailable
 	}
-	copyInput := *input
 	copyInput.BillingRequestID = "media:" + uuid.NewString()
 	copyInput.PricingAt = openAIUsagePricingAt(ctx, input)
 	var quote *MediaBillingQuote
@@ -88,15 +101,16 @@ func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAI
 		return nil, errors.New("media price is unavailable")
 	}
 	reservation := &MediaBillingReservation{ID: copyInput.BillingRequestID, Quote: *quote, WorkbenchKind: input.WorkbenchKind, MediaProtocol: input.Account.MediaProtocol()}
+	reservation.VideoClipQuoteLocked = copyInput.videoCard.hasDurationTiers()
 	reservation.ImagePricing = imagePricing
 	reservation.WorkbenchDelivery = input.WorkbenchKind == "video"
 	if input.APIKey.GroupID != nil {
 		reservation.GroupID = *input.APIKey.GroupID
 	}
-	if input.Result.VideoCount > 0 && reservation.MediaProtocol != "8yes" {
+	if input.Result.VideoCount > 0 && !reservation.VideoClipQuoteLocked && reservation.MediaProtocol != "8yes" {
 		reservation.VideoPrices = map[string]MediaBillingQuote{}
 		for _, resolution := range []string{"", "480p", "720p", "768p", "1080p", "2k", "4k"} {
-			if isCustomVideoBillingRequest(input.APIKey, input.Account) && s.ValidateCustomVideoPricing(ctx, input.APIKey, input.Result.Model, resolution) != nil {
+			if s.validateVideoAdmission(ctx, copyInput.APIKey, input.Result.Model, isCustomVideoBillingRequest(copyInput.APIKey, input.Account), copyInput.videoCard, resolution, input.Result.VideoDurationSeconds) != nil {
 				continue
 			}
 			result := *input.Result
@@ -442,6 +456,9 @@ func mediaVideoStatusQuote(r *MediaBillingReservation, body []byte) (MediaBillin
 		return MediaBillingQuote{}, false
 	}
 	quote := r.Quote
+	if r.VideoClipQuoteLocked {
+		return quote, true
+	}
 	// 8yes prices the exact requested model, including its resolution suffix.
 	// Its status response may describe the upstream's different internal model.
 	if r.MediaProtocol != "8yes" {

@@ -13,6 +13,10 @@ import (
 
 // Reject numeric forms that a provider could charge differently from our parser.
 func validateVideoBillingFields(body []byte, contentType string) error {
+	return validateVideoBillingFieldsForEndpoint(body, contentType, false)
+}
+
+func validateVideoBillingFieldsForEndpoint(body []byte, contentType string, seedance bool) error {
 	values := make(map[string]string)
 	if strings.HasPrefix(strings.ToLower(contentType), "multipart/") {
 		_, params, err := mime.ParseMediaType(contentType)
@@ -65,6 +69,12 @@ func validateVideoBillingFields(body []byte, contentType string) error {
 	parsed := make(map[string]int)
 	for name, value := range values {
 		n, err := strconv.Atoi(strings.TrimSpace(value))
+		if seedance && name == "duration" && err == nil && n == -1 {
+			if _, alias := values["seconds"]; alias {
+				return fmt.Errorf("conflicting video duration and seconds")
+			}
+			continue // Ark auto duration: preserve the wire sentinel, not a known clip length.
+		}
 		if err != nil || n < 1 || n > 86400 {
 			return fmt.Errorf("video %s must be a positive whole number within its allowed range", name)
 		}

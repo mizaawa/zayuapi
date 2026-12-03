@@ -8,6 +8,7 @@ import GroupsView from '@/views/admin/GroupsView.vue'
 const {
   listGroups,
   duplicateGroup,
+  updateGroup,
   getModelsListCandidates,
   getUsageSummary,
   getCapacitySummary,
@@ -17,6 +18,7 @@ const {
 } = vi.hoisted(() => ({
   listGroups: vi.fn(),
   duplicateGroup: vi.fn(),
+  updateGroup: vi.fn(),
   getModelsListCandidates: vi.fn(),
   getUsageSummary: vi.fn(),
   getCapacitySummary: vi.fn(),
@@ -36,7 +38,7 @@ vi.mock('@/api/admin', () => ({
       getLiveCapability,
       getAll: vi.fn(),
       create: vi.fn(),
-      update: vi.fn(),
+      update: updateGroup,
       delete: vi.fn(),
       updateSortOrder: vi.fn()
     },
@@ -143,7 +145,7 @@ function mountView() {
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
         Pagination: true,
-        BaseDialog: true,
+        BaseDialog: defineComponent({ props: ['show'], template: '<div v-if="show"><slot /><slot name="footer" /></div>' }),
         ConfirmDialog: true,
         EmptyState: true,
         Select: true,
@@ -165,6 +167,7 @@ describe('GroupsView duplicate action', () => {
     for (const fn of [
       listGroups,
       duplicateGroup,
+      updateGroup,
       getModelsListCandidates,
       getUsageSummary,
       getCapacitySummary,
@@ -209,6 +212,36 @@ describe('GroupsView duplicate action', () => {
     expect(duplicateGroup).toHaveBeenCalledWith(42)
     expect(showSuccess).toHaveBeenCalledWith('admin.groups.duplicateSuccess')
     expect(listGroups).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('loads all tiers of a duplicated group and blocks touching ranges before updating the copy', async () => {
+    const tier = { min_tokens: 0, max_tokens: null, tier_label: '720p', sort_order: 0, input_price: null,
+      output_price: null, cache_read_price: null, cache_write_price: null, per_request_price: 0, start_seconds: 1, end_seconds: 4 }
+    const pricing = { platform: 'openai', models: ['clip'], billing_mode: 'video_per_request' as const, input_price: null,
+      output_price: null, cache_read_price: null, cache_write_price: null, image_input_price: null, image_output_price: null,
+      per_request_price: null, intervals: [tier, { ...tier, start_seconds: 5, end_seconds: 8, sort_order: 1, per_request_price: 2.5 }] }
+    const source = { ...sourceGroup, model_pricing: [pricing] }
+    const copy = { ...source, id: 43, name: 'Primary (Copy)' }
+    listGroups.mockResolvedValueOnce({ items: [source], total: 1 }).mockResolvedValue({ items: [copy], total: 1 })
+    duplicateGroup.mockResolvedValue(copy)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="group-duplicate"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="group-edit"]').trigger('click')
+    await flushPromises()
+    const form = wrapper.get('#edit-group-form')
+    const secondStart = form.findAll('.interval-row')[1].get<HTMLInputElement>('input')
+    expect(secondStart.element.value).toBe('5')
+    await secondStart.setValue('4')
+    await form.trigger('submit')
+    expect(showError).toHaveBeenCalledWith(expect.stringContaining('videoDurationConflict'))
+    expect(updateGroup).not.toHaveBeenCalled()
+    await secondStart.setValue('5')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(updateGroup).toHaveBeenCalledWith(43, expect.objectContaining({ model_pricing: [pricing] }))
     wrapper.unmount()
   })
 

@@ -23,16 +23,13 @@ type pricingItems map[string]any
 
 func canonicalPriceItems(cards []channelModelPricingRequest) pricingItems {
 	items := pricingItems{}
-	for _, card := range cards {
+	for _, card := range pricingRequestToService(cards) {
 		models := card.Models
 		card.Models = nil
-		card.Intervals = slices.Clone(card.Intervals)
 		if len(card.Intervals) == 0 {
 			card.Intervals = nil
 		}
-		slices.SortStableFunc(card.Intervals, func(a, b pricingIntervalRequest) int {
-			return cmp.Or(cmp.Compare(a.SortOrder, b.SortOrder), cmp.Compare(a.MinTokens, b.MinTokens), cmp.Compare(strings.ToLower(a.TierLabel), strings.ToLower(b.TierLabel)))
-		})
+		slices.SortStableFunc(card.Intervals, service.ComparePricingConfigIntervals)
 		card.TimeWindows = slices.Clone(card.TimeWindows)
 		if len(card.TimeWindows) == 0 {
 			card.TimeWindows = nil

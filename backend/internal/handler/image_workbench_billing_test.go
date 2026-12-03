@@ -86,9 +86,10 @@ func newWorkbenchBillingHandler(t *testing.T, platform string, upstream *workben
 	ledger := &partialUsageBillingRepo{}
 	billingCache := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billingCache.Stop)
+	billing := service.NewBillingService(&billingCfg, nil)
 	gw := service.NewOpenAIGatewayService(
 		workbenchBillingAccountRepo{openAIImagesFailoverAccountRepo{accounts: accounts}}, usage, ledger, nil, nil, nil, nil, &billingCfg, nil, nil,
-		service.NewBillingService(&billingCfg, nil), nil, billingCache, upstream, &service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil,
+		billing, nil, billingCache, upstream, &service.DeferredService{}, nil, nil, service.NewModelPricingResolver(nil, billing), nil, nil, nil, nil,
 	)
 	h := NewOpenAIGatewayHandler(gw, service.NewConcurrencyService(nil), billingCache,
 		service.NewAPIKeyService(workbenchBillingAPIKeyRepo{}, nil, nil, nil, nil, nil, cfg), nil, nil, nil, nil, cfg)

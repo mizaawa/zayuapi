@@ -1,7 +1,10 @@
 package service
 
 import (
+	"cmp"
 	"fmt"
+	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -204,65 +207,135 @@ func deepCopyFeaturesConfig(src map[string]any) map[string]any {
 	return dst
 }
 
-// ValidateIntervals 校验区间列表的合法性。
-//
-// mode 决定区间语义：
-//   - BillingModeToken（含空值）：区间是上下文 token 数分段 (min, max]，
-//     按 MinTokens 排序后无重叠，无界区间（MaxTokens=nil）必须是最后一个。
-//   - BillingModePerRequest / BillingModeImage / BillingModeVideo：区间是按 tier_label
-//     (1K/2K/4K、480p/720p/1080p/4k 等) 分层，匹配走 label 不依赖 min/max，因此跳过区间重叠
-//     与 last-unlimited 校验，仅做单条字段自洽（min/max/价格非负）检查。
-//
-// 通用规则：MinTokens >= 0；MaxTokens 若非 nil 则 > 0 且 > MinTokens；
-// 所有价格字段 >= 0。
-func ValidateIntervals(intervals []PricingInterval, mode BillingMode) error {
-	if len(intervals) == 0 {
-		return nil
-	}
-	sorted := make([]PricingInterval, len(intervals))
-	copy(sorted, intervals)
-	sort.Slice(sorted, func(i, j int) bool {
-		return sorted[i].MinTokens < sorted[j].MinTokens
-	})
+// pricingIntervalError identifies the original (unsorted) interval and its JSON field.
+type pricingIntervalError struct {
+	Index  int
+	Field  string
+	reason string
+}
 
-	for i := range sorted {
-		if err := validateSingleInterval(&sorted[i], i); err != nil {
+func (e *pricingIntervalError) Error() string {
+	return fmt.Sprintf("interval #%d: %s %s", e.Index+1, e.Field, e.reason)
+}
+
+// PricingIntervalErrorPath returns the failing interval field in a pricing configuration.
+func PricingIntervalErrorPath(intervalsPath string, err error) string {
+	if e, ok := err.(*pricingIntervalError); ok {
+		return fmt.Sprintf("%s[%d].%s", intervalsPath, e.Index, e.Field)
+	}
+	return intervalsPath
+}
+
+// ValidateIntervals checks token bounds (min, max] or named request/media tiers.
+// Only video_per_request accepts duration bounds [start_seconds, end_seconds].
+func ValidateIntervals(intervals []PricingInterval, mode BillingMode) error {
+	for i := range intervals {
+		if err := validateSingleInterval(&intervals[i], i); err != nil {
 			return err
 		}
-	}
-
-	// per_request / image / video 模式按 tier_label 匹配，不做 token 区间重叠校验
-	if mode == BillingModeVideoPerRequest {
-		seen := make(map[string]bool, len(intervals))
-		for i, iv := range intervals {
-			resolution, ok := normalizeVideoBillingResolution(iv.TierLabel)
-			if !ok || !strings.EqualFold(strings.TrimSpace(iv.TierLabel), resolution) {
-				return fmt.Errorf("video tier #%d: expected a resolution (480p, 720p, 768p, 1080p, 2k or 4k)", i+1)
+		if mode != BillingModeVideoPerRequest {
+			if intervals[i].StartSeconds != nil {
+				return &pricingIntervalError{i, "start_seconds", "requires video_per_request billing"}
 			}
-			if seen[resolution] || iv.PerRequestPrice == nil {
-				return fmt.Errorf("video tier #%d: each resolution needs a unique per-video price", i+1)
+			if intervals[i].EndSeconds != nil {
+				return &pricingIntervalError{i, "end_seconds", "requires video_per_request billing"}
 			}
-			seen[resolution] = true
 		}
 	}
-	if mode.IsRequestBased() {
+	if mode == BillingModeVideoPerRequest {
+		return validateVideoPerRequestTiers(intervals)
+	}
+	if mode.IsRequestBased() || len(intervals) < 2 {
 		return nil
 	}
-	return validateIntervalOverlap(sorted)
+	// Sort indices rather than caller data; diagnostics must point into the source document.
+	order := make([]int, len(intervals))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool { return intervals[order[i]].MinTokens < intervals[order[j]].MinTokens })
+	for i := 1; i < len(order); i++ {
+		prev, curr := order[i-1], order[i]
+		upper := intervals[prev].MaxTokens
+		if upper == nil {
+			return &pricingIntervalError{prev, "max_tokens", "is unbounded; an unbounded interval must be last"}
+		}
+		if *upper > intervals[curr].MinTokens {
+			return &pricingIntervalError{curr, "min_tokens", fmt.Sprintf("overlaps interval #%d", prev+1)}
+		}
+	}
+	return nil
+}
+
+func validateVideoPerRequestTiers(intervals []PricingInterval) error {
+	type tier struct {
+		resolution        string
+		index, start, end int // start == 0 denotes the legacy all-duration tier
+	}
+	tiers := make([]tier, 0, len(intervals))
+	for i, iv := range intervals {
+		resolution, ok := normalizeVideoBillingResolution(iv.TierLabel)
+		if !ok || !strings.EqualFold(strings.TrimSpace(iv.TierLabel), resolution) {
+			return &pricingIntervalError{i, "tier_label", "must be a resolution (480p, 720p, 768p, 1080p, 2k or 4k)"}
+		}
+		if iv.PerRequestPrice == nil {
+			return &pricingIntervalError{i, "per_request_price", "is required for each video tier"}
+		}
+		t := tier{resolution: resolution, index: i}
+		switch {
+		case iv.StartSeconds == nil && iv.EndSeconds == nil:
+			// A single all-duration tier per resolution remains valid.
+		case iv.StartSeconds == nil:
+			return &pricingIntervalError{i, "start_seconds", "is required with end_seconds"}
+		case iv.EndSeconds == nil:
+			return &pricingIntervalError{i, "end_seconds", "is required with start_seconds"}
+		default:
+			t.start, t.end = *iv.StartSeconds, *iv.EndSeconds
+			if t.start <= 0 || t.start > math.MaxInt32 {
+				return &pricingIntervalError{i, "start_seconds", "must be a positive 32-bit integer"}
+			}
+			if t.end <= 0 || t.end > math.MaxInt32 {
+				return &pricingIntervalError{i, "end_seconds", "must be a positive 32-bit integer"}
+			}
+			if t.end < t.start {
+				return &pricingIntervalError{i, "end_seconds", "must be >= start_seconds"}
+			}
+		}
+		tiers = append(tiers, t)
+	}
+	slices.SortStableFunc(tiers, func(a, b tier) int {
+		return cmp.Or(cmp.Compare(a.resolution, b.resolution), cmp.Compare(a.start, b.start))
+	})
+	for i := 1; i < len(tiers); i++ {
+		a, b := tiers[i-1], tiers[i]
+		if a.resolution != b.resolution || (a.start != 0 && a.end < b.start) {
+			continue
+		}
+		// Report the later row in the file, not the later start time.
+		row, other := max(a.index, b.index), min(a.index, b.index)
+		if a.start == 0 {
+			field := "tier_label"
+			if intervals[row].StartSeconds != nil {
+				field = "start_seconds"
+			}
+			return &pricingIntervalError{row, field, fmt.Sprintf("conflicts with interval #%d: an all-duration tier must be the only %s tier", other+1, a.resolution)}
+		}
+		return &pricingIntervalError{row, "start_seconds", fmt.Sprintf("overlaps interval #%d for %s (duration endpoints are inclusive)", other+1, a.resolution)}
+	}
+	return nil
 }
 
 // validateSingleInterval 校验单个区间的字段合法性
 func validateSingleInterval(iv *PricingInterval, idx int) error {
 	if iv.MinTokens < 0 {
-		return fmt.Errorf("interval #%d: min_tokens (%d) must be >= 0", idx+1, iv.MinTokens)
+		return &pricingIntervalError{idx, "min_tokens", "must be >= 0"}
 	}
 	if iv.MaxTokens != nil {
 		if *iv.MaxTokens <= 0 {
-			return fmt.Errorf("interval #%d: max_tokens (%d) must be > 0", idx+1, *iv.MaxTokens)
+			return &pricingIntervalError{idx, "max_tokens", "must be > 0"}
 		}
 		if *iv.MaxTokens <= iv.MinTokens {
-			return fmt.Errorf("interval #%d: max_tokens (%d) must be > min_tokens (%d)",
-				idx+1, *iv.MaxTokens, iv.MinTokens)
+			return &pricingIntervalError{idx, "max_tokens", "must be > min_tokens"}
 		}
 	}
 	return validateIntervalPrices(iv, idx)
@@ -282,39 +355,10 @@ func validateIntervalPrices(iv *PricingInterval, idx int) error {
 	}
 	for _, p := range prices {
 		if p.val != nil && *p.val < 0 {
-			return fmt.Errorf("interval #%d: %s must be >= 0", idx+1, p.name)
+			return &pricingIntervalError{idx, p.name, "must be >= 0"}
 		}
 	}
 	return nil
-}
-
-// validateIntervalOverlap 校验排序后的区间列表无重叠，且无界区间在最后
-func validateIntervalOverlap(sorted []PricingInterval) error {
-	for i, iv := range sorted {
-		// 无界区间必须是最后一个
-		if iv.MaxTokens == nil && i < len(sorted)-1 {
-			return fmt.Errorf("interval #%d: unbounded interval (max_tokens=null) must be the last one",
-				i+1)
-		}
-		if i == 0 {
-			continue
-		}
-		prev := sorted[i-1]
-		// 检查重叠：前一个区间的上界 > 当前区间的下界则重叠
-		// (min, max] 语义：prev 覆盖 (prev.Min, prev.Max]，cur 覆盖 (cur.Min, cur.Max]
-		if prev.MaxTokens == nil || *prev.MaxTokens > iv.MinTokens {
-			return fmt.Errorf("interval #%d and #%d overlap: prev max=%s > cur min=%d",
-				i, i+1, formatMaxTokensLabel(prev.MaxTokens), iv.MinTokens)
-		}
-	}
-	return nil
-}
-
-func formatMaxTokensLabel(max *int) string {
-	if max == nil {
-		return "∞"
-	}
-	return fmt.Sprintf("%d", *max)
 }
 
 // ChannelUsageFields 渠道相关的使用记录字段（嵌入到各平台的 RecordUsageInput 中）

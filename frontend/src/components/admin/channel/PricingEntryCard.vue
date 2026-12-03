@@ -185,10 +185,11 @@
             <label class="min-w-0 text-xs font-medium text-gray-500 dark:text-gray-400">
               {{ mediaTiersLabel }}
             </label>
-            <button type="button" :disabled="perClip && !nextVideoResolution" @click="addMediaTier" class="pricing-add-button btn btn-secondary btn-sm">
+            <button type="button" @click="addMediaTier" class="pricing-add-button btn btn-secondary btn-sm">
               <Icon name="plus" size="xs" :stroke-width="2" />{{ t('admin.channels.form.addTier') }}
             </button>
           </div>
+          <p v-if="perClip" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.videoDurationHint') }}</p>
           <div v-if="entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
             <IntervalRow
               v-for="(iv, idx) in entry.intervals"
@@ -262,7 +263,7 @@ const mediaDefaultPriceLabel = computed(() => perClip.value ? t('admin.channels.
 const mediaTiersLabel = computed(() => perClip.value ? t('admin.channels.form.videoPerRequestTiers')
   : props.entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers'))
 const nextVideoResolution = computed(() => VIDEO_RESOLUTIONS.find(label =>
-  !props.entry.intervals?.some(iv => iv.tier_label.trim().toLowerCase() === label)))
+  !props.entry.intervals?.some(iv => iv.tier_label.trim().toLowerCase() === label)) ?? VIDEO_RESOLUTIONS[0])
 
 function changeBillingMode(mode: BillingMode) {
   if (mode === props.entry.billing_mode) return
@@ -292,7 +293,6 @@ function addMediaTier() {
   const labels = props.entry.billing_mode === 'video'
     ? ['480p', '720p', '1080p', '4k']
     : ['1K', '2K', '4K', 'HD']
-  if (perClip.value && !nextVideoResolution.value) return
   intervals.push({
     min_tokens: 0, max_tokens: null, tier_label: (perClip.value ? nextVideoResolution.value : labels[intervals.length]) || '',
     input_price: null, output_price: null, cache_write_price: null,

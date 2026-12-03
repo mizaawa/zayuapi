@@ -4503,10 +4503,12 @@ import type { PricingFormEntry } from "@/components/admin/channel/types";
 import {
   apiIntervalsToForm,
   formIntervalsToAPI,
+  validatePricingTiers,
   mTokToPerToken,
   perTokenToMTok,
   toNullableNumber,
 } from "@/components/admin/channel/types";
+import { BILLING_MODE_VIDEO_PER_REQUEST } from "@/constants/channel";
 import type { ChannelModelPricing } from "@/api/admin/channels";
 import { VueDraggable } from "vue-draggable-plus";
 import SortableScrollArea from "@/components/common/SortableScrollArea.vue";
@@ -4611,7 +4613,7 @@ const groupPricingToAPI = (
       intervals:
         entry.billing_mode === "token"
           ? []
-          : formIntervalsToAPI(entry.intervals || []),
+          : formIntervalsToAPI(entry.intervals || [], entry.billing_mode),
     }));
 
 const { t } = useI18n();
@@ -6106,6 +6108,18 @@ const validateFastRateForm = (form: {
   return false;
 };
 
+function validateGroupClipPricing(entries: PricingFormEntry[]): boolean {
+  for (const entry of entries) {
+    if (!entry.models.length || entry.billing_mode !== BILLING_MODE_VIDEO_PER_REQUEST) continue;
+    const error = validatePricingTiers(entry, t);
+    if (error) {
+      appStore.showError(`${entry.models.join(", ")}: ${error}`);
+      return false;
+    }
+  }
+  return true;
+}
+
 const handleCreateGroup = async () => {
   if (submitting.value) return;
   if (!createForm.name.trim()) {
@@ -6118,7 +6132,7 @@ const handleCreateGroup = async () => {
   if (!validateCyberAutoChargeForm(createForm)) {
     return;
   }
-  if (!validateFastRateForm(createForm)) {
+  if (!validateFastRateForm(createForm) || !validateGroupClipPricing(createForm.model_pricing)) {
     return;
   }
   submitting.value = true;
@@ -6362,7 +6376,7 @@ const handleUpdateGroup = async () => {
   if (!validateCyberAutoChargeForm(editForm)) {
     return;
   }
-  if (!validateFastRateForm(editForm)) {
+  if (!validateFastRateForm(editForm) || !validateGroupClipPricing(editForm.model_pricing)) {
     return;
   }
 

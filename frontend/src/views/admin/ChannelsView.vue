@@ -674,9 +674,9 @@ import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { adminAPI } from '@/api/admin'
 import type { Channel, ChannelModelPricing, CreateChannelRequest, AccountStatsPricingRule } from '@/api/admin/channels'
-import { isVideoMode } from '@/constants/channel'
+import { BILLING_MODE_VIDEO_PER_REQUEST } from '@/constants/channel'
 import type { PricingFormEntry } from '@/components/admin/channel/types'
-import { mTokToPerToken, perTokenToMTok, apiIntervalsToForm, formIntervalsToAPI, findModelConflict, validateIntervals } from '@/components/admin/channel/types'
+import { mTokToPerToken, perTokenToMTok, apiIntervalsToForm, formIntervalsToAPI, findModelConflict, validatePricingTiers } from '@/components/admin/channel/types'
 import { pricingCurrencyFromConfig } from '@/utils/channelPricingCurrency'
 import type { PlatformPricingCurrency } from '@/utils/channelPricingCurrency'
 import type { AdminGroup, GroupPlatform } from '@/types'
@@ -932,8 +932,8 @@ function fromAPIPrice(value: number | null, token: boolean): number | null {
   return token ? perTokenToMTok(value) : value
 }
 
-function toAPIIntervals(intervals: PricingFormEntry['intervals']) {
-  return formIntervalsToAPI(intervals).map((iv, index) => ({
+function toAPIIntervals({ intervals, billing_mode }: PricingFormEntry) {
+  return formIntervalsToAPI(intervals, billing_mode).map((iv, index) => ({
     ...iv,
     input_price: toAPIPrice(intervals[index].input_price, true),
     output_price: toAPIPrice(intervals[index].output_price, true),
@@ -1178,7 +1178,7 @@ function accountStatsRulesToAPI(): AccountStatsPricingRule[] {
             image_output_price: toAPIPrice(p.image_output_price, true),
             per_request_price: toAPIPrice(p.per_request_price, false),
             time_windows: (p.time_windows || []).map(w => ({ start: w.start, end: w.end, ...mapTokenPrices(w, mTokToPerToken) })),
-            intervals: toAPIIntervals(p.intervals || [])
+            intervals: toAPIIntervals(p)
           }))
       })
     }
@@ -1222,7 +1222,7 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
         image_output_price: toAPIPrice(entry.image_output_price, true),
         per_request_price: toAPIPrice(entry.per_request_price, false),
         time_windows: (entry.time_windows || []).map(w => ({ start: w.start, end: w.end, ...mapTokenPrices(w, mTokToPerToken) })),
-        intervals: toAPIIntervals(entry.intervals || [])
+        intervals: toAPIIntervals(entry)
       })
     }
   }
@@ -1698,27 +1698,11 @@ function pricingChanges(): Omit<CreateChannelRequest, 'name' | 'description'> | 
     }
   }
 
-  // 校验 per_request/image/video 模式必须有价格 (只校验启用的平台)
   for (const section of form.platforms.filter(s => s.enabled)) {
-    for (const entry of section.model_pricing) {
-      if (entry.models.length === 0) continue
-      const hasDefaultRequestPrice = entry.per_request_price != null && entry.per_request_price !== ''
-      const hasTierRequestPrice = (entry.intervals || []).some(interval => (
-        interval.per_request_price != null && interval.per_request_price !== ''
-      ))
-      if ((entry.billing_mode === 'per_request' || entry.billing_mode === 'image' || isVideoMode(entry.billing_mode)) &&
-          !hasDefaultRequestPrice && !hasTierRequestPrice) {
-        appStore.showError(t('admin.channels.form.perRequestPriceRequired'))
-        return null
-      }
-    }
-  }
-
-  // 校验区间合法性（范围、重叠等）
-  for (const section of form.platforms.filter(s => s.enabled)) {
-    for (const entry of section.model_pricing) {
-      if (!entry.intervals || entry.intervals.length === 0) continue
-      const intervalErr = validateIntervals(entry.intervals, entry.billing_mode, t)
+    const accountClipEntries = section.account_stats_pricing_rules.flatMap(rule =>
+      rule.pricing.filter(entry => entry.billing_mode === BILLING_MODE_VIDEO_PER_REQUEST && entry.models.length))
+    for (const entry of [...section.model_pricing, ...accountClipEntries]) {
+      const intervalErr = validatePricingTiers(entry, t)
       if (intervalErr) {
         const platformLabel = t('admin.groups.platforms.' + section.platform, section.platform)
         const modelLabel = entry.models.join(', ') || t('admin.channels.form.unnamed')

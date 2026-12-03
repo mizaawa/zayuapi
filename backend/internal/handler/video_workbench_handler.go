@@ -221,11 +221,13 @@ func (h *VideoWorkbenchHandler) Submit(c *gin.Context) {
 	metadata := service.VideoWorkbenchMetadata{APIKeyID: key.ID, Prompt: payload.Prompt, Model: payload.Model, Ratio: payload.Ratio, Resolution: payload.Resolution, Duration: payload.Duration, ReferenceImages: len(payload.ReferenceImages), ReferenceVideos: len(payload.ReferenceVideos), ReferenceAudios: len(payload.ReferenceAudios)}
 	c.Request = c.Request.WithContext(service.WithVideoWorkbenchContext(c.Request.Context()))
 	if h.openAI != nil {
-		if err := h.openAI.prechargeWorkbench(c, body, service.PlatformCustom, "video"); err != nil {
+		units, err := h.openAI.prechargeWorkbenchVideo(c, key, body, payload.Model)
+		if err != nil {
 			status, _, message := workbenchBillingErrorDetails(err)
 			response.Error(c, status, message)
 			return
 		}
+		metadata.Resolution, metadata.Duration = units.VideoResolution, units.VideoDurationSeconds
 		if reservation := mediaPrecharge(c); reservation != nil {
 			c.Request = c.Request.WithContext(service.WithMediaWorkbenchPrepayment(c.Request.Context(), reservation))
 		}

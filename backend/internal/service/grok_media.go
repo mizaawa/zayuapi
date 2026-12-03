@@ -783,22 +783,16 @@ func (s *OpenAIGatewayService) ResolveGrokMediaVideoRequestAccountDetails(
 	return account, nil
 }
 
-func (s *OpenAIGatewayService) ForwardGrokMedia(
-	ctx context.Context,
-	c *gin.Context,
-	account *Account,
-	endpoint GrokMediaEndpoint,
-	requestID string,
-	body []byte,
-	contentType string,
-) (*OpenAIForwardResult, error) {
-	startTime := time.Now()
-	if account == nil {
-		return nil, fmt.Errorf("media account is required")
-	}
-	if account.Platform != PlatformGrok && account.Platform != PlatformCustom {
-		return nil, fmt.Errorf("account platform %s is not supported for media", account.Platform)
-	}
+type preparedMediaRequest struct {
+	body                                     []byte
+	contentType, requestModel, upstreamModel string
+	info                                     GrokMediaRequestInfo
+	soraBridge                               soraBridgeVideoRequest
+}
+
+// Resolve protocol defaults and account model mapping before extracting the
+// paid dimensions. The gateway quote and the wire request use this same path.
+func prepareCompatibleMediaRequest(ctx context.Context, account *Account, endpoint GrokMediaEndpoint, body []byte, contentType string) (*preparedMediaRequest, error) {
 	if endpoint.IsVideoGenerationRequest() && !validMediaProtocol(account.MediaProtocol()) {
 		return nil, fmt.Errorf("%s", mediaProtocolValidationMessage())
 	}
@@ -823,18 +817,6 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	token, _, err := s.getRequestCredential(ctx, c, account)
-	if err != nil {
-		return nil, err
-	}
-	if endpoint == GrokMediaEndpointVideoContent {
-		return s.forwardGrokMediaVideoContent(ctx, c, account, token, requestID, startTime)
-	}
-	targetURL, err := s.buildCompatibleMediaURL(account, endpoint, requestID)
-	if err != nil {
-		return nil, err
 	}
 
 	body, contentType, err = prepareGrokMediaForwardBody(endpoint, body, contentType)
@@ -868,16 +850,6 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		}
 	}
 	requestInfo := ParseGrokMediaRequest(contentType, body)
-	if account.Platform == PlatformCustom && endpoint.IsVideoGenerationRequest() {
-		if account.MediaProtocol() == "8yes" {
-			requestInfo = normalizeEightYesVideoRequestInfo(requestInfo)
-		} else {
-			if account.MediaProtocol() == "sora" {
-				requestInfo = normalizeSoraVideoRequestInfo(requestInfo)
-			}
-			requestInfo = normalizeCustomVideoRequestInfo(requestInfo)
-		}
-	}
 	upstreamModel := requestInfo.Model
 	if endpoint.RequiresRequestBody() && account.Platform != PlatformCustom && gjson.ValidBytes(body) {
 		if mappedModel := strings.TrimSpace(account.GetMappedModel(requestInfo.Model)); mappedModel != "" {
@@ -913,6 +885,14 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 				forwardedRequestInfo = normalizeCustomVideoRequestInfo(forwardedRequestInfo)
 			}
 		}
+		if forwardedRequestInfo.N != 1 {
+			return nil, fmt.Errorf("video creation accepts one task per request")
+		}
+		// Grok forwards the explicit seconds. Never price a clamped duration
+		// while sending the user's larger number to the provider.
+		if account.Platform == PlatformGrok && forwardedRequestInfo.RawDurationSeconds > forwardedRequestInfo.DurationSeconds {
+			return nil, fmt.Errorf("video duration exceeds the supported duration for model %q", upstreamModel)
+		}
 	}
 	if protocol := account.MediaProtocol(); account.Platform == PlatformCustom && endpoint == GrokMediaEndpointVideosGenerations && protocol != "sora" && protocol != "8yes" {
 		// MiniMax workbench metadata is built after extracting the original
@@ -927,6 +907,44 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		}
 	}
 
+	return &preparedMediaRequest{body: body, contentType: contentType, requestModel: requestInfo.Model, upstreamModel: upstreamModel, info: forwardedRequestInfo, soraBridge: soraBridgeRequest}, nil
+}
+
+func (s *OpenAIGatewayService) ForwardGrokMedia(
+	ctx context.Context,
+	c *gin.Context,
+	account *Account,
+	endpoint GrokMediaEndpoint,
+	requestID string,
+	body []byte,
+	contentType string,
+) (*OpenAIForwardResult, error) {
+	startTime := time.Now()
+	if account == nil {
+		return nil, fmt.Errorf("media account is required")
+	}
+	if account.Platform != PlatformGrok && account.Platform != PlatformCustom {
+		return nil, fmt.Errorf("account platform %s is not supported for media", account.Platform)
+	}
+	token, _, err := s.getRequestCredential(ctx, c, account)
+	if err != nil {
+		return nil, err
+	}
+	if endpoint == GrokMediaEndpointVideoContent {
+		return s.forwardGrokMediaVideoContent(ctx, c, account, token, requestID, startTime)
+	}
+	targetURL, err := s.buildCompatibleMediaURL(account, endpoint, requestID)
+	if err != nil {
+		return nil, err
+	}
+
+	prepared, err := prepareCompatibleMediaRequest(ctx, account, endpoint, body, contentType)
+	if err != nil {
+		return nil, err
+	}
+	body, contentType = prepared.body, prepared.contentType
+	requestModel, upstreamModel := prepared.requestModel, prepared.upstreamModel
+	soraBridgeRequest := prepared.soraBridge
 	var bodyReader io.Reader
 	if endpoint.RequiresRequestBody() {
 		bodyReader = bytes.NewReader(body)
@@ -965,7 +983,6 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	defer func() { _ = resp.Body.Close() }()
 
 	requestIDHeader := firstNonEmpty(resp.Header.Get("x-request-id"), resp.Header.Get("xai-request-id"))
-	requestModel := requestInfo.Model
 	if endpoint == GrokMediaEndpointVideoStatus {
 		if err := s.normalizeCompatibleVideoStatusResponse(account, requestID, resp); err != nil {
 			return nil, err
@@ -1000,7 +1017,7 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 			grokMediaContentProxyURL(c, requestID),
 		)
 	}
-	usage := grokMediaUsageFromResponse(endpoint, forwardedRequestInfo, respBody)
+	usage := grokMediaUsageFromResponse(endpoint, prepared.info, respBody)
 	if account.MediaProtocol() == "8yes" && endpoint.IsVideoGenerationRequest() {
 		// task_id identifies an internal provider task and cannot be polled.
 		usage.ResponseID = strings.TrimSpace(gjson.GetBytes(respBody, "id").String())
@@ -1498,7 +1515,9 @@ func normalizeCustomVideoForwardBody(endpoint GrokMediaEndpoint, body []byte, co
 }
 
 func normalizeCustomVideoRequestInfo(info GrokMediaRequestInfo) GrokMediaRequestInfo {
-	info.DurationSeconds = NormalizeCustomVideoDurationSeconds(info.RawDurationSeconds)
+	// A transparent provider with no seconds on the wire has no known length.
+	// Legacy per-second accounting supplies its historical default downstream.
+	info.DurationSeconds = max(0, info.RawDurationSeconds)
 	if !info.ResolutionValid {
 		info.Resolution = ""
 	}
