@@ -12,6 +12,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/migrations"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,17 +29,68 @@ type videoRefundFixture struct {
 }
 
 func newVideoRefundFixture(t *testing.T) *videoRefundFixture {
+	t.Helper()
+	return newVideoRefundRouteFixture(t, service.PlatformCustom, service.PlatformCustom)
+}
+
+func newVideoRefundRouteFixture(t *testing.T, groupPlatform, accountPlatform string) *videoRefundFixture {
+	t.Helper()
 	client := testEntClient(t)
-	user := mustCreateUser(t, client, &service.User{Balance: 100})
-	group := mustCreateGroup(t, client, &service.Group{Name: "custom-video-" + uniqueNano(), Platform: service.PlatformCustom, RateMultiplier: 1})
-	key := mustCreateApiKey(t, client, &service.APIKey{UserID: user.ID, GroupID: &group.ID, Key: "sk-" + uniqueNano()})
-	account := mustCreateAccount(t, client, &service.Account{Name: "video-" + uniqueNano(), Platform: service.PlatformCustom, Type: service.AccountTypeAPIKey})
-	return &videoRefundFixture{t, user, group, key, account, time.Date(2004, 1, 20, 12, 0, 0, 0, time.UTC), "video-" + uniqueNano(), &usageBillingRepository{db: integrationDB}, newUsageLogRepositoryWithSQL(client, integrationDB)}
+	f := &videoRefundFixture{T: t, at: time.Date(2004, 1, 20, 12, 0, 0, 0, time.UTC), model: "video-" + uniqueNano(),
+		billing: &usageBillingRepository{db: integrationDB}, logs: newUsageLogRepositoryWithSQL(client, integrationDB)}
+	t.Cleanup(f.cleanup)
+	f.user = mustCreateUser(t, client, &service.User{Balance: 100})
+	f.group = mustCreateGroup(t, client, &service.Group{Name: "custom-video-" + uniqueNano(), Platform: groupPlatform, RateMultiplier: 1})
+	f.key = mustCreateApiKey(t, client, &service.APIKey{UserID: f.user.ID, GroupID: &f.group.ID, Key: "sk-" + uniqueNano()})
+	f.account = mustCreateAccount(t, client, &service.Account{Name: "video-" + uniqueNano(), Platform: accountPlatform, Type: service.AccountTypeAPIKey})
+	return f
+}
+
+// The billing repositories commit their own transactions. Hard-delete just our
+// rows: bootstrap deliberately treats even soft-deleted Custom routes as history.
+func (f *videoRefundFixture) cleanup() {
+	f.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	tx, err := integrationDB.BeginTx(ctx, nil)
+	require.NoError(f.T, err)
+	defer func() { _ = tx.Rollback() }()
+	if f.user != nil {
+		// Deleting the user's keys enqueues invalidations after the cascade.
+		// Capture only our keys' digests before they disappear.
+		var cacheKeys pq.StringArray
+		err := tx.QueryRowContext(ctx, `SELECT ARRAY(SELECT encode(sha256(convert_to(key,'UTF8')),'hex') FROM api_keys WHERE user_id=$1)`, f.user.ID).Scan(&cacheKeys)
+		require.NoError(f.T, err)
+		for _, query := range []string{
+			`DELETE FROM usage_billing_dedup WHERE api_key_id IN (SELECT id FROM api_keys WHERE user_id=$1)`,
+			`DELETE FROM usage_billing_dedup_archive WHERE api_key_id IN (SELECT id FROM api_keys WHERE user_id=$1)`,
+			`DELETE FROM media_billing_reservations WHERE user_id=$1`, // cascades events
+			`DELETE FROM usage_counter_refunds WHERE user_id=$1`,
+			`DELETE FROM usage_counters WHERE user_id=$1`,
+			`DELETE FROM users WHERE id=$1`, // cascades keys and logs
+			`DELETE FROM dashboard_user_financials WHERE user_id=$1`,
+			`DELETE FROM dashboard_balance_daily_changes WHERE user_id=$1`,
+		} {
+			_, err := tx.ExecContext(ctx, query, f.user.ID)
+			require.NoError(f.T, err, query)
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM auth_cache_invalidation_outbox WHERE cache_key = ANY($1::char(64)[])`, cacheKeys)
+		require.NoError(f.T, err)
+	}
+	if f.account != nil {
+		_, err := tx.ExecContext(ctx, `DELETE FROM accounts WHERE id=$1`, f.account.ID)
+		require.NoError(f.T, err)
+	}
+	if f.group != nil {
+		_, err := tx.ExecContext(ctx, `DELETE FROM groups WHERE id=$1`, f.group.ID)
+		require.NoError(f.T, err)
+	}
+	require.NoError(f.T, tx.Commit())
 }
 
 func (f *videoRefundFixture) quote(req string, key int64) service.MediaBillingQuote {
 	rate, mode := 0.5, "video_per_request"
-	return service.MediaBillingQuote{Command: service.UsageBillingCommand{RequestID: req, UserID: f.user.ID, APIKeyID: key, AccountID: f.account.ID, BalanceCost: 5, Platform: service.PlatformCustom, Model: f.model, ChargedAt: f.at},
+	return service.MediaBillingQuote{Command: service.UsageBillingCommand{RequestID: req, UserID: f.user.ID, APIKeyID: key, AccountID: f.account.ID, BalanceCost: 5, Platform: f.account.Platform, Model: f.model, ChargedAt: f.at},
 		Usage: service.UsageLog{RequestID: req, UserID: f.user.ID, APIKeyID: key, AccountID: f.account.ID, GroupID: &f.group.ID, Model: f.model, RequestedModel: f.model, VideoCount: 1, BillingMode: &mode, ActualCost: 5, TotalCost: 8, OutputCost: 8, AccountRateMultiplier: &rate, CreatedAt: f.at}}
 }
 
@@ -95,7 +147,15 @@ func (f *videoRefundFixture) counter(db refundQueryer, day string, site, base, u
 func TestCustomVideoRefundNetOperations(t *testing.T) {
 	f := newVideoRefundFixture(t)
 	ctx := t.Context()
-	key2 := mustCreateApiKey(t, testEntClient(t), &service.APIKey{UserID: f.user.ID, Key: "sk-" + uniqueNano(), GroupID: &f.group.ID})
+	client := testEntClient(t)
+	// Exercise the actual startup repair on our own legacy default, not a group
+	// looked up by name and borrowed from another fixture.
+	require.NoError(t, client.Group.UpdateOneID(f.group.ID).SetName(service.PlatformCustom+"-default").Exec(ctx))
+	require.NoError(t, ensureCustomDefaultGroup(ctx, client))
+	route, err := client.Group.Get(ctx, f.group.ID)
+	require.NoError(t, err)
+	require.Equal(t, service.PlatformComposite, route.Platform)
+	key2 := mustCreateApiKey(t, client, &service.APIKey{UserID: f.user.ID, Key: "sk-" + uniqueNano(), GroupID: &f.group.ID})
 	failed := f.quote("video:"+uniqueNano(), f.key.ID)
 	f.charge(&failed, true)
 	other := f.quote(failed.Command.RequestID, key2.ID)
@@ -248,7 +308,7 @@ func TestCustomVideoRefundHistorical(t *testing.T) {
 }
 
 func TestCustomVideoRefundPurgedMediaReservation(t *testing.T) {
-	f := newVideoRefundFixture(t)
+	f := newVideoRefundRouteFixture(t, service.PlatformComposite, service.PlatformCustom)
 	r := f.media()
 	ctx := t.Context()
 	f.balance(95)
@@ -311,4 +371,66 @@ func TestCustomVideoRefundWalletPrecision(t *testing.T) {
 	}
 	exec(`UPDATE media_billing_reservations SET quote=jsonb_set(jsonb_set(quote,'{quote,usage,VideoCount}','0'),'{quote,usage,BillingMode}','"image"') WHERE id=$1`, id)
 	proof(0) // media: by itself is not a video identity
+}
+
+// Use real debit/credit identities and then recreate the 235 on-disk display
+// amounts. Do not infer full refunds for the other account, group, or media type.
+func TestCustomVideoRefundCompositeHistory(t *testing.T) {
+	for _, tc := range []struct {
+		name, group, account string
+		video, full, net     bool
+	}{
+		{"custom-video", service.PlatformComposite, service.PlatformCustom, true, true, true},
+		{"other-account", service.PlatformComposite, service.PlatformOpenAI, true, true, false},
+		{"other-group", service.PlatformOpenAI, service.PlatformCustom, true, true, false},
+		{"image", service.PlatformComposite, service.PlatformCustom, false, true, false},
+		{"partial", service.PlatformComposite, service.PlatformCustom, true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newVideoRefundRouteFixture(t, tc.group, tc.account)
+			ctx := t.Context()
+			id := "media:" + uniqueNano()
+			q := f.quote(id, f.key.ID)
+			if !tc.video {
+				mode, size := "image", "1K"
+				q.Usage.VideoCount, q.Usage.ImageCount, q.Usage.BillingMode, q.Usage.ImageSize = 0, 1, &mode, &size
+			}
+			r := &service.MediaBillingReservation{ID: id, GroupID: f.group.ID, MediaProtocol: "sora", Quote: q}
+			require.NoError(t, f.billing.ReserveMedia(ctx, r))
+			_, err := f.billing.RefundMedia(ctx, id)
+			require.NoError(t, err)
+			f.balance(100)
+			tx := testTx(t)
+			exec := func(query string, args ...any) {
+				t.Helper()
+				_, err := tx.ExecContext(ctx, query, args...)
+				require.NoError(t, err)
+			}
+			migration := func(name string) {
+				t.Helper()
+				sql, err := migrations.FS.ReadFile(name)
+				require.NoError(t, err)
+				exec(string(sql))
+			}
+			migration("235_custom_video_refund_usage.sql")
+			migration("235_custom_video_refund_usage_precision.sql")
+			if !tc.full {
+				exec(`UPDATE media_billing_events SET amount=amount-0.00000001 WHERE reservation_id=$1 AND stage='refunded'`, id)
+			}
+			exec(`UPDATE usage_logs SET actual_cost=5,total_cost=8,output_cost=8,account_stats_cost=NULL WHERE request_id=$1 AND api_key_id=$2`, id, f.key.ID)
+			f.counter(tx, "0001-01-01", 5, 8, 4)
+			for range 2 {
+				migration("236_composite_custom_video_refund_usage.sql")
+				site, base, upstream := 5., 8., 4.
+				if tc.net {
+					site, base, upstream = 0, 0, 0
+				}
+				f.money(tx, site, `SELECT actual_cost FROM usage_logs WHERE request_id=$1 AND api_key_id=$2`, id, f.key.ID)
+				f.money(tx, base, `SELECT total_cost FROM usage_logs WHERE request_id=$1 AND api_key_id=$2`, id, f.key.ID)
+				f.counter(tx, "0001-01-01", site, base, upstream)
+				f.counter(tx, f.at.Format("2006-01-02"), site, base, upstream)
+				f.money(tx, 100, `SELECT balance FROM users WHERE id=$1`, f.user.ID)
+			}
+		})
+	}
 }

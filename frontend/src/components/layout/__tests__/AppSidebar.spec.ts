@@ -2,7 +2,14 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { describe, expect, it } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { nextTick } from 'vue'
+import { createI18n } from 'vue-i18n'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { afterEach, describe, expect, it } from 'vitest'
+import { useAppStore } from '@/stores/app'
+import AppSidebar from '../AppSidebar.vue'
 
 const componentPath = resolve(dirname(fileURLToPath(import.meta.url)), '../AppSidebar.vue')
 const componentSource = readFileSync(componentPath, 'utf8')
@@ -15,13 +22,38 @@ const styleSource = readFileSync(stylePath, 'utf8')
 const onboardingStylePath = resolve(dirname(fileURLToPath(import.meta.url)), '../../../styles/onboarding.css')
 const onboardingStyleSource = readFileSync(onboardingStylePath, 'utf8')
 
-describe('AppSidebar custom SVG styles', () => {
-  it('does not override uploaded SVG fill or stroke colors', () => {
-    expect(componentSource).toContain('.sidebar-svg-icon {')
-    expect(componentSource).toContain('color: currentColor;')
-    expect(componentSource).toContain('display: block;')
-    expect(componentSource).not.toContain('stroke: currentColor;')
-    expect(componentSource).not.toContain('fill: none;')
+enableAutoUnmount(afterEach)
+
+async function renderSidebar() {
+  const pinia = createPinia()
+  const router = createRouter({
+    history: createMemoryHistory('/console'),
+    routes: [{ path: '/:pathMatch(.*)*', component: { render: () => null } }],
+  })
+  await router.push('/usage')
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: {}, missingWarn: false, fallbackWarn: false })
+  const wrapper = mount(AppSidebar, {
+    global: { plugins: [pinia, router, i18n], stubs: { VersionBadge: true } },
+  })
+  return { nav: wrapper.get('nav'), app: useAppStore(pinia) }
+}
+
+describe('Retired sidebar menus', () => {
+  it('does not render a custom link or its uploaded SVG from legacy settings', async () => {
+    const { nav, app } = await renderSidebar()
+    const legacySettings = {
+      model_plaza_enabled: true,
+      custom_menu_items: [{
+        id: 'legacy', label: 'Legacy portal', url: 'https://legacy.example/portal', visibility: 'user', sort_order: 0,
+        icon_svg: '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1h3v5"/></svg>',
+      }],
+    }
+    app.$patch({ cachedPublicSettings: legacySettings })
+    await nextTick()
+
+    expect(nav.get('a[href="/console/model-plaza"]').text()).toBe('nav.modelPlaza')
+    expect(nav.text()).not.toContain('Legacy portal')
+    expect(nav.find('svg path[d="M1 1h3v5"]').exists()).toBe(false)
   })
 })
 
@@ -104,12 +136,20 @@ describe('Model Plaza navigation', () => {
     expect(subscriptionsIndex).toBeGreaterThan(modelPlazaIndex)
   })
 
-  it('opens the standalone page in a new tab behind the model plaza feature flag', () => {
-    expect(componentSource).toContain('const flagModelPlaza = makeSidebarFlag(FeatureFlags.modelPlaza)')
-    expect(componentSource).toContain("path: '/model-plaza', label: t('nav.modelPlaza'), icon: ModelPlazaIcon, openInNewWindow: true, featureFlag: flagModelPlaza")
-    expect(componentSource).toContain(":href=\"item.openInNewWindow ? resolveNavHref(item.path, item.externalUrl) : undefined\"")
-    expect(componentSource).toContain(":target=\"item.openInNewWindow ? '_blank' : undefined\"")
-    expect(componentSource).toContain(":rel=\"item.openInNewWindow ? 'noopener noreferrer' : undefined\"")
+  it('shows a router-base-aware new-tab link only while the model plaza is enabled', async () => {
+    const { nav, app } = await renderSidebar()
+    expect(nav.text()).not.toContain('nav.modelPlaza')
+
+    app.$patch({ cachedPublicSettings: { model_plaza_enabled: true } })
+    await nextTick()
+    const link = nav.get<HTMLAnchorElement>('a[href="/console/model-plaza"]')
+    expect(link.text()).toBe('nav.modelPlaza')
+    expect(link.element.target).toBe('_blank')
+    expect(Array.from(link.element.relList)).toEqual(expect.arrayContaining(['noopener', 'noreferrer']))
+
+    app.$patch({ cachedPublicSettings: { model_plaza_enabled: false } })
+    await nextTick()
+    expect(nav.find('a[href="/console/model-plaza"]').exists()).toBe(false)
   })
 
   it('uses the supplied interlocking-hexagon icon geometry', () => {
