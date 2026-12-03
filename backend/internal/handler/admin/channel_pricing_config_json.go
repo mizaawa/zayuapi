@@ -27,8 +27,8 @@ type pricingSource struct {
 func pricingField(parent, key string) string {
 	simple := key != ""
 	for _, r := range key {
-		if !(r == '_' || r == '-' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			simple = false
+		simple = r == '_' || r == '-' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !simple {
 			break
 		}
 	}

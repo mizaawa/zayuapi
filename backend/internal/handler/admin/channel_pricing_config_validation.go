@@ -204,7 +204,7 @@ func (s *pricingSource) cards(path string, cards []service.ChannelModelPricing, 
 		if err := s.require(p, "platform", "models", "billing_mode"); err != nil {
 			return err
 		}
-		if !pricingPlatform(card.Platform) && !(stats && card.Platform == "") {
+		if !pricingPlatform(card.Platform) && (!stats || card.Platform != "") {
 			return s.invalid(p+".platform", "unknown channel platform")
 		}
 		// pricingRequestToService applies a legacy empty-mode default; v1 requires an explicit mode.
