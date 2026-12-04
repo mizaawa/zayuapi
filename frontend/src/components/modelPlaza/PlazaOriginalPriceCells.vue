@@ -59,7 +59,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const tokenFields = ['input_price', 'output_price'] as const
 const mode = computed(() => props.pricing?.billing_mode || 'token')
-const intervals = computed(() => tokenPricingIntervals(props.pricing, t('admin.channels.form.fallbackPrices')))
+const intervals = computed(() => tokenPricingIntervals(props.pricing, t('admin.channels.form.fallbackPrices'), t))
 const cacheRows = computed(() => intervals.value.length ? intervals.value : [{
   min_tokens: 0, max_tokens: null,
   cache_write_price: props.pricing?.cache_write_price,

@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -103,7 +104,10 @@ func (p *ModelPricing) GetTierByLabel(label string) *PricingInterval {
 // Clone copies mutable slices; price pointers are shared and must be read-only.
 func (p ModelPricing) Clone() ModelPricing {
 	cp := p
-	cp.TimeWindows = append([]TokenPriceWindow(nil), p.TimeWindows...)
+	cp.TimeWindows = slices.Clone(p.TimeWindows)
+	for i := range cp.TimeWindows {
+		cp.TimeWindows[i].Weekdays = slices.Clone(p.TimeWindows[i].Weekdays)
+	}
 	if p.Models != nil {
 		cp.Models = make([]string, len(p.Models))
 		copy(cp.Models, p.Models)

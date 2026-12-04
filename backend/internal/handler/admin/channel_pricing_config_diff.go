@@ -34,7 +34,19 @@ func canonicalPriceItems(cards []channelModelPricingRequest) pricingItems {
 		if len(card.TimeWindows) == 0 {
 			card.TimeWindows = nil
 		}
-		slices.SortFunc(card.TimeWindows, func(a, b service.TokenPriceWindow) int { return cmp.Compare(a.Start, b.Start) })
+		// Day order is not meaningful. On validated cards all seven days and
+		// an omitted (legacy daily) field describe the same rate.
+		for i := range card.TimeWindows {
+			w := &card.TimeWindows[i]
+			w.Weekdays = slices.Clone(w.Weekdays)
+			slices.Sort(w.Weekdays)
+			if len(w.Weekdays) == 7 {
+				w.Weekdays = nil
+			}
+		}
+		slices.SortFunc(card.TimeWindows, func(a, b service.TokenPriceWindow) int {
+			return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End), slices.Compare(a.Weekdays, b.Weekdays))
+		})
 		for _, model := range models {
 			items[pricingField(pricingField("price", card.Platform), strings.ToLower(model))] = card
 		}

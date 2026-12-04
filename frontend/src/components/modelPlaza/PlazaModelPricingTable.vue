@@ -371,7 +371,7 @@ function hasCachePricing(m: PlazaModel): boolean {
 }
 
 function tokenIntervals(m: PlazaModel): UserPricingInterval[] {
-  return tokenPricingIntervals(m.pricing, t('admin.channels.form.fallbackPrices'))
+  return tokenPricingIntervals(m.pricing, t('admin.channels.form.fallbackPrices'), t)
 }
 
 /** 按次/按图模式的阶梯定价(仅保留配了按次价的档位)。 */

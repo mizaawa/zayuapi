@@ -1,6 +1,5 @@
 <template>
-  <div class="interval-row"
-       :class="isEmpty ? 'border-red-400 bg-red-50 dark:border-red-500 dark:bg-red-950/20' : 'border-gray-200 bg-white dark:border-dark-500 dark:bg-dark-700'">
+  <PricingTierFrame class="interval-row" :invalid="isEmpty || !!invalid" @remove="emit('remove')">
     <!-- Fields wrap into as many columns as fit: two on phones, one line in wide dialogs. -->
     <div class="interval-fields">
       <!-- Token mode: context range + prices ($/MTok) -->
@@ -81,17 +80,14 @@
       </template>
     </div>
 
-    <button type="button" @click="emit('remove')" class="interval-remove" :title="t('common.delete')" :aria-label="t('common.delete')">
-      <Icon name="x" size="sm" />
-    </button>
-  </div>
+  </PricingTierFrame>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Select from '@/components/common/Select.vue'
-import Icon from '@/components/icons/Icon.vue'
+import PricingTierFrame from './PricingTierFrame.vue'
 import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS } from '@/constants/channel'
 import { MAX_CLIP_SECONDS } from '@/utils/videoClipPricing'
 import type { IntervalFormEntry } from './types'
@@ -103,6 +99,7 @@ const resolutionOptions = VIDEO_RESOLUTIONS.map(value => ({ value, label: value 
 
 const props = defineProps<{
   interval: IntervalFormEntry
+  invalid?: boolean
   mode: BillingMode
   currency?: PlatformPricingCurrency
 }>()
@@ -145,10 +142,6 @@ function toIntOrNull(val: string): number | null {
 </script>
 
 <style scoped>
-.interval-row {
-  @apply relative rounded-lg border p-2.5 pr-10;
-}
-
 .interval-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
@@ -169,7 +162,4 @@ function toIntOrNull(val: string): number | null {
   @apply whitespace-nowrap text-gray-300 dark:text-gray-500;
 }
 
-.interval-remove {
-  @apply absolute right-1 top-1 rounded-lg p-2 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-900/20;
-}
 </style>

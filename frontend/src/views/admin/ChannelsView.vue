@@ -667,7 +667,7 @@
 </template>
 
 <script setup lang="ts">
-import { mapTokenPrices, validateTokenWindows } from '@/utils/tokenPriceWindows'
+import { windowToAPI, windowToForm, validateTokenWindows } from '@/utils/tokenPriceWindows'
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -1177,7 +1177,7 @@ function accountStatsRulesToAPI(): AccountStatsPricingRule[] {
             image_input_price: toAPIPrice(p.image_input_price, true),
             image_output_price: toAPIPrice(p.image_output_price, true),
             per_request_price: toAPIPrice(p.per_request_price, false),
-            time_windows: (p.time_windows || []).map(w => ({ start: w.start, end: w.end, ...mapTokenPrices(w, mTokToPerToken) })),
+            time_windows: (p.time_windows || []).map(w => windowToAPI(w, mTokToPerToken)),
             intervals: toAPIIntervals(p)
           }))
       })
@@ -1221,7 +1221,7 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
         image_input_price: toAPIPrice(entry.image_input_price, true),
         image_output_price: toAPIPrice(entry.image_output_price, true),
         per_request_price: toAPIPrice(entry.per_request_price, false),
-        time_windows: (entry.time_windows || []).map(w => ({ start: w.start, end: w.end, ...mapTokenPrices(w, mTokToPerToken) })),
+        time_windows: (entry.time_windows || []).map(w => windowToAPI(w, mTokToPerToken)),
         intervals: toAPIIntervals(entry)
       })
     }
@@ -1356,7 +1356,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
         image_input_price: fromAPIPrice(p.image_input_price, true),
         image_output_price: fromAPIPrice(p.image_output_price, true),
         per_request_price: fromAPIPrice(p.per_request_price, false),
-        time_windows: (p.time_windows || []).map(w => ({ start: w.start, end: w.end, ...mapTokenPrices(w, perTokenToMTok) })),
+        time_windows: (p.time_windows || []).map(w => windowToForm(w, perTokenToMTok)),
         intervals: fromAPIIntervals(p.intervals || [])
       } as ModelPricingFormEntry))
 
@@ -1576,7 +1576,7 @@ function distributeRulesToPlatforms(apiRules: AccountStatsPricingRule[]) {
         image_input_price: fromAPIPrice(p.image_input_price, true),
         image_output_price: fromAPIPrice(p.image_output_price, true),
         per_request_price: fromAPIPrice(p.per_request_price, false),
-        time_windows: (p.time_windows || []).map(w => ({ start: w.start, end: w.end, ...mapTokenPrices(w, perTokenToMTok) })),
+        time_windows: (p.time_windows || []).map(w => windowToForm(w, perTokenToMTok)),
         intervals: fromAPIIntervals(p.intervals || [])
       } as PricingFormEntry))
     }

@@ -16,9 +16,10 @@ func TestChannelPriceSchedulePostgresRoundTrip(t *testing.T) {
 	zero, input, output := 0.0, 1e-6, 4e-6
 	card := service.ChannelModelPricing{Platform: "openai", Models: []string{"price-schedule-test"}, BillingMode: service.BillingModeTokenPeak,
 		InputPrice: &input, OutputPrice: &output, ImageInputPrice: &zero,
-		TimeWindows: []service.TokenPriceWindow{{Start: "23:30", End: "02:15", InputPrice: &zero}}}
+		TimeWindows: []service.TokenPriceWindow{{Start: "23:30", End: "02:15", Weekdays: []int{1, 5, 7}, InputPrice: &zero}}}
 	stats := card.Clone()
 	stats.TimeWindows[0].OutputPrice = &input
+	stats.TimeWindows[0].Weekdays = []int{2, 6}
 	ch := &service.Channel{Name: "schedule-" + uniqueNano(), Status: service.StatusActive, BillingModelSource: "requested",
 		ModelPricing: []service.ChannelModelPricing{card}, AccountStatsPricingRules: []service.AccountStatsPricingRule{{Name: "upstream", Pricing: []service.ChannelModelPricing{stats}}}}
 	require.NoError(t, repo.Create(ctx, ch))

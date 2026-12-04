@@ -13,12 +13,12 @@ import (
 
 func TestChannelTimeWindowUnifiedBilling(t *testing.T) {
 	f := testPtrFloat64
-	p := ChannelModelPricing{Platform: "anthropic", Models: []string{"scheduled-test"}, BillingMode: BillingModeTokenPeak, InputPrice: f(2e-6), OutputPrice: f(5e-6), CacheReadPrice: f(1e-6), TimeWindows: []TokenPriceWindow{{Start: "09:00", End: "10:00", InputPrice: f(4e-6), ImageInputPrice: f(0), CacheReadPrice: f(0)}}}
+	p := ChannelModelPricing{Platform: "anthropic", Models: []string{"scheduled-test"}, BillingMode: BillingModeTokenPeak, InputPrice: f(2e-6), OutputPrice: f(5e-6), CacheReadPrice: f(1e-6), TimeWindows: []TokenPriceWindow{{Start: "09:00", End: "10:00", Weekdays: []int{3}, InputPrice: f(4e-6), ImageInputPrice: f(0), CacheReadPrice: f(0)}}}
 	r := newResolverWithChannel(t, []ChannelModelPricing{p})
 	for _, tc := range []struct {
 		at    string
 		total float64
-	}{{"2026-11-25T01:59:59Z", (50*4 + 10*5) * 1e-6}, {"2026-11-25T02:00:00Z", (100*2 + 10*5 + 7) * 1e-6}} {
+	}{{"2026-11-25T01:59:59Z", (50*4 + 10*5) * 1e-6}, {"2026-11-25T02:00:00Z", (100*2 + 10*5 + 7) * 1e-6}, {"2026-11-26T01:59:59Z", (100*2 + 10*5 + 7) * 1e-6}} {
 		at, err := time.Parse(time.RFC3339, tc.at)
 		require.NoError(t, err)
 		for _, key := range []any{gatewayTokenRequestPricingAtCtxKey{}, openAIPricingAtCtxKey{}} {

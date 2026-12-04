@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
@@ -321,19 +321,14 @@ func (s *pricingSource) windows(p string, card service.ChannelModelPricing) erro
 	if card.OutputPrice == nil {
 		return s.invalid(p+".output_price", "fallback token price required")
 	}
-	var occupied [1440]bool
+	var schedule domain.TokenWindowSchedule
 	for i, w := range card.TimeWindows {
 		path := pricingIndex(wpath, i)
 		if err := s.require(path, "start", "end"); err != nil {
 			return err
 		}
-		a, err := time.Parse("15:04", w.Start)
-		if err != nil || len(w.Start) != 5 {
-			return s.invalid(path+".start", "expected HH:MM")
-		}
-		b, err := time.Parse("15:04", w.End)
-		if err != nil || len(w.End) != 5 || w.Start == w.End {
-			return s.invalid(path+".end", "expected a distinct HH:MM endpoint")
+		if field, err := schedule.Add(w); err != nil {
+			return s.invalid(path+"."+field, err.Error())
 		}
 		for _, key := range cardPriceFields[:6] {
 			if err := s.price(path+"."+key, 0); err != nil {
@@ -342,12 +337,6 @@ func (s *pricingSource) windows(p string, card service.ChannelModelPricing) erro
 		}
 		if w.InputPrice == nil && w.OutputPrice == nil && w.CacheReadPrice == nil && w.CacheWritePrice == nil && w.ImageInputPrice == nil && w.ImageOutputPrice == nil {
 			return s.invalid(path, "time window requires at least one price")
-		}
-		for m := 60*a.Hour() + a.Minute(); m != 60*b.Hour()+b.Minute(); m = (m + 1) % len(occupied) {
-			if occupied[m] {
-				return s.invalid(path+".start", "time window overlaps another window")
-			}
-			occupied[m] = true
 		}
 	}
 	return nil

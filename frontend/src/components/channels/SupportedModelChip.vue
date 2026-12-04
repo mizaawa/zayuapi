@@ -143,8 +143,8 @@
             />
 
             <div v-if="model.pricing.billing_mode === 'token_peak'" class="mt-2 max-h-56 space-y-2 overflow-y-auto overscroll-contain border-t pt-2">
-              <div v-for="w in model.pricing.time_windows" :key="w.start" class="space-y-0.5">
-                <strong>{{ w.start }}–{{ w.end }} (UTC+8)</strong>
+              <div v-for="(w, i) in model.pricing.time_windows" :key="i" class="space-y-0.5">
+                <strong>{{ windowLabel(w, t) }}</strong>
                 <template v-for="(label, key) in tokenFields" :key="key">
                   <PricingRow v-if="w[key] != null" :label="t('admin.channels.form.' + label)" :value="displayValue(w[key])" :unit="t(prefixKey('unitPerMillion'))" :scale="perMillionScale" :currency-symbol="priceSymbol" />
                 </template>
@@ -181,6 +181,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { windowLabel } from '@/utils/tokenPriceWindows'
 import { useI18n } from 'vue-i18n'
 import { tokenFields } from '@/utils/tokenPriceWindows'
 import VideoClipPrices from './VideoClipPrices.vue'

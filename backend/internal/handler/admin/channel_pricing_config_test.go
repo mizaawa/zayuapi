@@ -284,6 +284,9 @@ func TestChannelPricingConfigNestedRangeDiagnostics(t *testing.T) {
 		{"missing fallback", "token_peak", `"input_price":1,"output_price":@null`, "output_price"},
 		{"bad clock", "token_peak", `"input_price":0,"output_price":0,"time_windows":[{"start":@"24:30","end":"00:30","input_price":0}]`, "time_windows[0].start"},
 		{"midnight overlap", "token_peak", `"input_price":0,"output_price":0,"time_windows":[{"start":"22:00","end":"06:00","input_price":0},{"start":@"05:59","end":"07:00","input_price":0}]`, "time_windows[1].start"},
+		{"weekday duplicate", "token_peak", `"input_price":0,"output_price":0,"time_windows":[{"start":"23:00","end":"02:00","weekdays":@[1,1],"input_price":0}]`, "time_windows[0].weekdays"},
+		{"weekday empty", "token_peak", `"input_price":0,"output_price":0,"time_windows":[{"start":"23:00","end":"02:00","weekdays":@[],"input_price":0}]`, "time_windows[0].weekdays"},
+		{"weekday null", "token_peak", `"input_price":0,"output_price":0,"time_windows":[{"start":"23:00","end":"02:00","weekdays":@null,"input_price":0}]`, "time_windows[0].weekdays"},
 		{"window limit", "token_peak", `"input_price":0,"output_price":0,"time_windows":[{"start":"07:00","end":"08:00","input_price":@1001}]`, "time_windows[0].input_price"},
 		{"null rule card primitive", "token", `"intervals":[{"sort_order":@null,"min_tokens":0,"input_price":0}]`, "intervals[0].sort_order"},
 	} {
@@ -372,4 +375,17 @@ func TestChannelPricingConfigVideoDurationRoundTripAndDiff(t *testing.T) {
 		require.Equal(t, &tc.end, response.EndSeconds)
 	}
 	put(`{"added":0,"modified":0,"removed":0}`)
+}
+
+func TestChannelPricingConfigWeekdayDiff(t *testing.T) {
+	doc := func(days ...[]int) channelPricingConfig {
+		card := channelModelPricingRequest{Platform: "custom", Models: []string{"week-price"}, BillingMode: "token_peak", InputPrice: new(2e-6), OutputPrice: new(5e-6)}
+		for _, d := range days {
+			card.TimeWindows = append(card.TimeWindows, service.TokenPriceWindow{Start: "23:30", End: "02:15", Weekdays: d, InputPrice: new(0.)})
+		}
+		return channelPricingConfig{ModelPricing: []channelModelPricingRequest{card}}
+	}
+	require.Equal(t, pricingConfigChanges{}, diffPricingConfigs(doc(nil), doc([]int{7, 6, 5, 4, 3, 2, 1})))
+	require.Equal(t, pricingConfigChanges{}, diffPricingConfigs(doc([]int{1, 7}, []int{2}), doc([]int{2}, []int{7, 1})))
+	require.Equal(t, pricingConfigChanges{Modified: 1}, diffPricingConfigs(doc([]int{1, 7}), doc([]int{1, 5})))
 }

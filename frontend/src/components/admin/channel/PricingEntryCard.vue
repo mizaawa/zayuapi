@@ -122,6 +122,7 @@
                 v-for="(iv, idx) in entry.intervals"
                 :key="idx"
                 :interval="iv"
+                :invalid="invalidTiers[idx]"
                 :mode="entry.billing_mode"
                 :currency="currency"
                 @update="updateInterval(idx, $event)"
@@ -157,6 +158,7 @@
               v-for="(iv, idx) in entry.intervals"
               :key="idx"
               :interval="iv"
+                :invalid="invalidTiers[idx]"
               :mode="entry.billing_mode"
               :currency="currency"
               @update="updateInterval(idx, $event)"
@@ -195,6 +197,7 @@
               v-for="(iv, idx) in entry.intervals"
               :key="idx"
               :interval="iv"
+                :invalid="invalidTiers[idx]"
               :mode="entry.billing_mode"
               :currency="currency"
               @update="updateInterval(idx, $event)"
@@ -218,7 +221,7 @@ import IntervalRow from './IntervalRow.vue'
 import ModelTagInput from './ModelTagInput.vue'
 import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS, isVideoMode } from '@/constants/channel'
 import type { PricingFormEntry, IntervalFormEntry } from './types'
-import { perTokenToMTok, getPlatformTagClass } from './types'
+import { perTokenToMTok, getPlatformTagClass, validateIntervals } from './types'
 import type { PlatformPricingCurrency } from '@/utils/channelPricingCurrency'
 import type { BillingMode } from '@/api/admin/channels'
 import channelsAPI from '@/api/admin/channels'
@@ -264,6 +267,12 @@ const mediaTiersLabel = computed(() => perClip.value ? t('admin.channels.form.vi
   : props.entry.billing_mode === 'video' ? t('admin.channels.form.videoTiers') : t('admin.channels.form.imageTiers'))
 const nextVideoResolution = computed(() => VIDEO_RESOLUTIONS.find(label =>
   !props.entry.intervals?.some(iv => iv.tier_label.trim().toLowerCase() === label)) ?? VIDEO_RESOLUTIONS[0])
+
+const invalidTiers = computed(() => (props.entry.intervals || []).map(iv => {
+  const mode = props.entry.billing_mode
+  const missingRequestPrice = mode !== 'token' && (iv.per_request_price == null || iv.per_request_price === '')
+  return missingRequestPrice || !!validateIntervals([iv], mode, t)
+}))
 
 function changeBillingMode(mode: BillingMode) {
   if (mode === props.entry.billing_mode) return
