@@ -39,7 +39,7 @@ func (h *GatewayHandler) workbenchModels(c *gin.Context, group *service.Group, p
 		if strings.ContainsAny(model, "*?") {
 			continue
 		}
-		if kind == "video" && !service.GroupAllowsWorkbenchVideoModel(group, model) {
+		if kind == "video" && !h.gatewayService.WorkbenchGroupAllowsVideoModel(c.Request.Context(), group, model) {
 			continue
 		}
 		item := gin.H{"id": model, "object": "model", "owned_by": platform, "created": created}

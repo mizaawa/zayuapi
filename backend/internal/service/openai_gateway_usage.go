@@ -874,7 +874,7 @@ func (s *OpenAIGatewayService) validateVideoAdmission(ctx context.Context, key *
 		return &MediaRequestValidationError{Err: ambiguousModelIDError(card.model)}
 	}
 	custom = custom && isCustomVideoAPIKey(key)
-	if custom && (!GroupAllowsWorkbenchVideoModel(key.Group, requestedModel) || ctx != nil && ctx.Value(videoWorkbenchContextKey{}) == true && !s.workbenchVideoModelAllowed(ctx, key.Group, requestedModel)) {
+	if custom && (!s.channelService.workbenchPrice(ctx, key.Group, requestedModel).groupAllowsVideo(key.Group) || ctx != nil && ctx.Value(videoWorkbenchContextKey{}) == true && !s.workbenchVideoModelAllowed(ctx, key.Group, requestedModel)) {
 		return fmt.Errorf("%w for model %q", ErrCustomVideoPricingUnavailable, requestedModel)
 	}
 	resolved := card.pricing

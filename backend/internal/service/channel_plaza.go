@@ -172,9 +172,7 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 			candidates := plazaModelCandidates(supported, groupModels[gid])
 			lookup := newEmptyChannelCache()
 			expandPricingToCache(lookup, ch, gid, pg.Platform)
-			if ch.BillingModelSource != BillingModelSourceRequested {
-				expandMappingToCache(lookup, ch, gid, pg.Platform)
-			}
+			expandMappingToCache(lookup, ch, gid, pg.Platform)
 			for _, m := range candidates {
 				if pg.Platform == PlatformComposite {
 					if m.Platform != PlatformCustom {
@@ -183,17 +181,12 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 				} else if m.Platform != pg.Platform {
 					continue
 				}
-				billingModel := m.Name
-				// Upstream model names are unknown until a request is routed. Keep
-				// the existing mapped-model estimate for upstream billing sources.
-				if mapped := lookupMappingAcrossPlatforms(lookup, gid, pg.Platform, m.Name); mapped != "" && !strings.HasSuffix(mapped, wildcardSuffix) {
-					billingModel = mapped
-				}
-				var pricing, original *ChannelModelPricing
-				override, matched, ambiguous := selectModelCards(groupPriceMatches(g, billingModel), lookup.priceMatches(gid, pg.Platform, billingModel))
-				if ambiguous {
+				quote := lookup.catalogPrice(g, gid, pg.Platform, m.Name, ch.BillingModelSource)
+				if quote.ambiguous {
 					continue
 				}
+				billingModel, override, matched := quote.id, quote.group, quote.channel
+				var pricing, original *ChannelModelPricing
 				if matched != nil {
 					clone := matched.Clone()
 					pricing = &clone

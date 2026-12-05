@@ -159,14 +159,13 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 		routingModel = service.NormalizeGrokMediaModelForEndpoint(endpoint, requestModel, requestInfo.HasInputImage())
 	}
 	channelMapping := service.ChannelMappingResult{MappedModel: routingModel}
-	if endpoint.IsGenerationRequest() && targetPlatform != service.PlatformCustom {
-		channelMapping, _ = h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, routingModel)
-		if mappedModel := strings.TrimSpace(channelMapping.MappedModel); mappedModel != "" {
-			routingModel = mappedModel
-			if endpoint.RequiresRequestBody() && channelMapping.Mapped {
-				body = h.gatewayService.ReplaceModelInBody(body, mappedModel)
-			}
+	if endpoint.IsGenerationRequest() {
+		channelMapping, body, contentType, err = h.gatewayService.MapMediaRequest(c.Request.Context(), apiKey.GroupID, routingModel, body, contentType)
+		if err != nil {
+			h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Invalid mapped media request: "+err.Error())
+			return
 		}
+		routingModel = channelMapping.MappedModel
 	}
 	if endpoint.IsGenerationRequest() && strings.TrimSpace(requestModel) == "" {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "model is required")

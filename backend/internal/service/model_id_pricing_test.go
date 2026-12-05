@@ -3,8 +3,13 @@
 package service
 
 import (
-	"github.com/stretchr/testify/require"
+	"bytes"
+	"io"
+	"mime"
+	"mime/multipart"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func casePrice(id string, price float64) ChannelModelPricing {
@@ -109,5 +114,82 @@ func TestModelIDCaseUpstreamGate(t *testing.T) {
 	}{{"Studio", false}, {"studio", false}, {"STUDIO", true}} {
 		blocked, _ := modelPricingGateVetoReason(ctx, modelPricingGateTestAccount(2, PlatformCustom, map[string]any{"Alias": tc.id}))
 		require.Equal(t, tc.reject, blocked)
+	}
+}
+
+func TestModelIDCaseMediaRequestPreservesUploadedBytesAndPublicOwnership(t *testing.T) {
+	g := &Group{ID: 3, Platform: PlatformComposite, ModelsListConfig: GroupModelsListConfig{Enabled: true, Models: []string{"Film", "film"}}}
+	p := casePrice("Studio", 0.25)
+	p.BillingMode = BillingModeVideo
+	ch := Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{3}, ModelPricing: []ChannelModelPricing{p}, ModelMapping: map[string]map[string]string{PlatformCustom: {"Film": "Studio", "film": "studio"}}}
+	svc := &ChannelService{}
+	svc.cache.Store(populateChannelCache([]Channel{ch}, map[int64]string{3: PlatformComposite}))
+	gateway := &OpenAIGatewayService{channelService: svc}
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	require.NoError(t, w.WriteField("model", "Film"))
+	f, err := w.CreateFormFile("input_reference", "sample.png")
+	require.NoError(t, err)
+	input := []byte{0, 1, 2, 255}
+	_, err = f.Write(input)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	m, b, ct, err := gateway.MapMediaRequest(t.Context(), &g.ID, "Film", buf.Bytes(), w.FormDataContentType())
+	require.NoError(t, err)
+	require.Equal(t, "Studio", m.MappedModel)
+	_, params, err := mime.ParseMediaType(ct)
+	require.NoError(t, err)
+	mr := multipart.NewReader(bytes.NewReader(b), params["boundary"])
+	part, err := mr.NextPart()
+	require.NoError(t, err)
+	data, err := io.ReadAll(part)
+	require.NoError(t, err)
+	require.Equal(t, "Studio", string(data))
+	part, err = mr.NextPart()
+	require.NoError(t, err)
+	data, err = io.ReadAll(part)
+	require.NoError(t, err)
+	require.Equal(t, "sample.png", part.FileName())
+	require.Equal(t, input, data)
+	_, unchanged, typ, err := gateway.MapMediaRequest(t.Context(), &g.ID, "other", buf.Bytes(), w.FormDataContentType())
+	require.NoError(t, err)
+	require.Equal(t, buf.Bytes(), unchanged)
+	require.Equal(t, w.FormDataContentType(), typ)
+	price := svc.workbenchPrice(t.Context(), g, "Film")
+	require.Equal(t, "Studio", price.id)
+	require.True(t, workbenchVideoSourcesAllowModel(g, &ch, nil, "Film", price))
+	require.False(t, workbenchVideoSourcesAllowModel(g, &ch, nil, "Studio", price), "routing a public alias must not bypass the group list")
+}
+
+func TestModelIDCaseMediaCatalogFallbackMatchesSettlement(t *testing.T) {
+	group := Group{ID: 81, Platform: PlatformComposite, RateMultiplier: 1}
+	for _, tc := range []struct{ source, configured, want string }{
+		{BillingModelSourceChannelMapped, "Film", "Film"},
+		{BillingModelSourceRequested, "Studio", "Studio"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			images := 2
+			p := casePrice(tc.configured, 0.5)
+			p.BillingMode = BillingModeVideoPerRequest
+			p.MediaLimits = &MediaLimits{MaxImages: &images}
+			ch := Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{group.ID}, BillingModelSource: tc.source, ModelPricing: []ChannelModelPricing{p}, ModelMapping: map[string]map[string]string{PlatformCustom: {"Film": "Studio"}}}
+			srv := newPlazaChannelService([]Channel{ch}, []Group{group}, nil)
+			srv.cache.Store(populateChannelCache([]Channel{ch}, map[int64]string{group.ID: group.Platform}))
+			plaza, err := srv.ListPlazaGroups(t.Context())
+			require.NoError(t, err)
+			model := plazaGroupPricingModelsByName(plaza[0])["Film"]
+			require.NotNil(t, model.Pricing)
+			require.Equal(t, p.PerRequestPrice, model.Pricing.PerRequestPrice)
+			catalog := &GatewayService{channelService: srv}
+			caps := catalog.WorkbenchMediaCapabilities(t.Context(), &group, "Film")
+			require.NotNil(t, caps)
+			require.Equal(t, images, *caps.MaxImages)
+			gateway := &OpenAIGatewayService{resolver: NewModelPricingResolver(srv, &BillingService{})}
+			mapping := srv.ResolveChannelMapping(t.Context(), group.ID, "Film")
+			req := &OpenAIRecordUsageInput{APIKey: &APIKey{GroupID: &group.ID, Group: &group}, Result: &OpenAIForwardResult{Model: "Studio", UpstreamModel: "Studio"}, ChannelUsageFields: mapping.ToUsageFields("Film", "Studio")}
+			card := gateway.resolveVideoPricing(t.Context(), req.APIKey, openAIUsageBillingModels(req), nil)
+			require.Equal(t, tc.want, card.model)
+			require.Equal(t, card.model, srv.workbenchPrice(t.Context(), &group, "Film").id)
+		})
 	}
 }

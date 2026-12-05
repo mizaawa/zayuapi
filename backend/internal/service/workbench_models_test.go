@@ -138,8 +138,8 @@ func TestWorkbenchPricedModelsSharedChannelUsesGroupVideoDeclaration(t *testing.
 	require.Equal(t, []string{"video-b"}, s.GetWorkbenchPricedModels(ctx, b, PlatformComposite, "video"))
 	a.ModelPricing[0].Models = []string{"video-*"}
 	require.Equal(t, []string{"video-a", "video-b"}, s.GetWorkbenchPricedModels(ctx, a, PlatformComposite, "video"))
-	require.True(t, GroupAllowsWorkbenchVideoModel(a, "video-a"))
-	require.False(t, GroupAllowsWorkbenchVideoModel(a, "other-video"))
+	require.True(t, s.WorkbenchGroupAllowsVideoModel(ctx, a, "video-a"))
+	require.False(t, s.WorkbenchGroupAllowsVideoModel(ctx, a, "other-video"))
 }
 
 func TestWorkbenchPricedModelsSharedChannelRespectsGroupAccounts(t *testing.T) {
@@ -284,9 +284,14 @@ func TestWorkbenchVideoChannelDeclarationUsesPricingMatchPrecedence(t *testing.T
 		{Platform: PlatformCustom, BillingMode: BillingModeImage, Models: []string{"video-image"}},
 		{Platform: PlatformOpenAI, BillingMode: BillingModeVideo, Models: []string{"foreign-video"}},
 	}}
-	require.True(t, workbenchVideoSourcesAllowModel(group, channel, nil, "video-a"))
-	require.False(t, workbenchVideoSourcesAllowModel(group, channel, nil, "video-image"))
-	require.False(t, workbenchVideoSourcesAllowModel(group, channel, nil, "foreign-video"))
-	require.False(t, workbenchVideoSourcesAllowModel(group, channel, nil, "other-video"))
-	require.False(t, workbenchVideoSourcesAllowModel(group, channel, nil, "video-*"))
+	cache := newEmptyChannelCache()
+	expandPricingToCache(cache, channel, group.ID, group.Platform)
+	allowed := func(model string) bool {
+		return workbenchVideoSourcesAllowModel(group, channel, nil, model, cache.catalogPrice(group, group.ID, group.Platform, model, ""))
+	}
+	require.True(t, allowed("video-a"))
+	require.False(t, allowed("video-image"))
+	require.False(t, allowed("foreign-video"))
+	require.False(t, allowed("other-video"))
+	require.False(t, allowed("video-*"))
 }

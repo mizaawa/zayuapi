@@ -441,13 +441,10 @@ func (c *Channel) SupportedModels() []SupportedModel {
 			if _, isSource := c.ModelMapping[platform][model]; isSource && family.first != "" && !family.split && !mapFamily.split && family.first != PricingModelID(model) {
 				continue
 			}
-			id := model
-			if c.BillingModelSource != BillingModelSourceRequested {
-				if target := lookupMappingAcrossPlatforms(cache, 0, platform, model); target != "" && !strings.HasSuffix(target, wildcardSuffix) {
-					id = target
-				}
+			price := cache.catalogPrice(nil, 0, platform, model, c.BillingModelSource)
+			if !price.ambiguous {
+				result = append(result, SupportedModel{Name: model, Platform: platform, Pricing: cloneModelCard(price.channel)})
 			}
-			result = append(result, SupportedModel{Name: model, Platform: platform, Pricing: cloneModelCard(lookupPricingAcrossPlatforms(cache, 0, platform, id))})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool {

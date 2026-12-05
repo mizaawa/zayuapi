@@ -88,14 +88,14 @@ func (s *GatewayService) GetWorkbenchVideoAccountModels(ctx context.Context, gro
 		}
 		for model := range accounts[i].GetModelMapping() {
 			model = strings.TrimSpace(model)
-			if workbenchVideoSourcesAllowModel(group, channel, accounts, model) {
+			if workbenchVideoSourcesAllowModel(group, channel, accounts, model, s.channelService.workbenchPrice(ctx, group, model)) {
 				seen[model] = struct{}{}
 			}
 		}
 		if group.ModelsListConfig.Enabled {
 			for _, selected := range group.ModelsListConfig.Models {
 				selected = strings.TrimSpace(selected)
-				if workbenchVideoSourcesAllowModel(group, channel, accounts, selected) && accounts[i].IsModelSupported(selected) {
+				if workbenchVideoSourcesAllowModel(group, channel, accounts, selected, s.channelService.workbenchPrice(ctx, group, selected)) && accounts[i].IsModelSupported(selected) {
 					seen[selected] = struct{}{}
 				}
 			}
@@ -141,6 +141,13 @@ func (s *GatewayService) GetWorkbenchPricedModels(ctx context.Context, group *Gr
 			}
 		}
 	}
+	if channel != nil && kind == "video" {
+		for alias := range channel.ModelMapping[platform] {
+			if alias != "" && !strings.ContainsAny(alias, "*?") {
+				candidates[alias] = struct{}{}
+			}
+		}
+	}
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -150,10 +157,11 @@ func (s *GatewayService) GetWorkbenchPricedModels(ctx context.Context, group *Gr
 	}
 	models := make([]string, 0, len(candidates))
 	for model := range candidates {
-		if kind == "video" && !workbenchVideoSourcesAllowModel(group, channel, accounts, model) {
+		price := s.channelService.workbenchPrice(ctx, group, model)
+		if kind == "video" && !workbenchVideoSourcesAllowModel(group, channel, accounts, model, price) {
 			continue
 		}
-		if override := group.GetModelPricing(model); override != nil && !workbenchPricingMatchesKind(override.BillingMode, kind) {
+		if card := price.effective(); price.ambiguous || card == nil || !workbenchPricingMatchesKind(card.BillingMode, kind) {
 			continue
 		}
 		routingModel := model
@@ -229,17 +237,31 @@ func hasWorkbenchModelPricing(pricing []ChannelModelPricing, platform, kind stri
 	return false
 }
 
-func GroupAllowsWorkbenchVideoModel(group *Group, model string) bool {
-	if group == nil || !GroupHasWorkbenchModelPricing(group, group.Platform, "video") {
-		return true
+func (p catalogModelPrice) groupAllowsVideo(group *Group) bool {
+	return !p.ambiguous && (group == nil || !GroupHasWorkbenchModelPricing(group, group.Platform, "video") || p.group != nil && p.group.BillingMode.IsVideo())
+}
+
+// Keep pricing lookup on the request's billing snapshot. Public allowlists and
+// shared-account ownership are checked separately, against the client-facing ID.
+func (s *ChannelService) workbenchPrice(ctx context.Context, group *Group, model string) catalogModelPrice {
+	if group == nil {
+		return catalogModelPrice{id: model}
 	}
-	pricing := group.GetModelPricing(model)
-	return pricing != nil && pricing.BillingMode.IsVideo()
+	if s != nil {
+		if lk, _ := s.billingChannel(ctx, group.ID); lk != nil {
+			return lk.cache.catalogPrice(group, group.ID, lk.platform, model, lk.channel.BillingModelSource)
+		}
+	}
+	return (*channelCache)(nil).catalogPrice(group, group.ID, group.Platform, model, "")
+}
+
+func (s *GatewayService) WorkbenchGroupAllowsVideoModel(ctx context.Context, group *Group, model string) bool {
+	return s.channelService.workbenchPrice(ctx, group, model).groupAllowsVideo(group)
 }
 
 // Both catalogues and task admission use the same model ownership rules.
-func workbenchVideoSourcesAllowModel(group *Group, channel *Channel, accounts []Account, model string) bool {
-	if group == nil || model == "" || strings.ContainsAny(model, "*?") || !GroupAllowsWorkbenchVideoModel(group, model) {
+func workbenchVideoSourcesAllowModel(group *Group, channel *Channel, accounts []Account, model string, price catalogModelPrice) bool {
+	if group == nil || model == "" || strings.ContainsAny(model, "*?") || !price.groupAllowsVideo(group) {
 		return false
 	}
 	if group.ModelsListConfig.Enabled {
@@ -258,8 +280,7 @@ func workbenchVideoSourcesAllowModel(group *Group, channel *Channel, accounts []
 		return true
 	}
 	if channel != nil && hasWorkbenchModelPricing(channel.ModelPricing, group.Platform, "video") {
-		pricing := matchPlatformModelPricing(channel.ModelPricing, group.Platform, model)
-		if pricing == nil || !pricing.BillingMode.IsVideo() {
+		if price.channel == nil || !price.channel.BillingMode.IsVideo() {
 			return false
 		}
 	}
@@ -302,5 +323,5 @@ func (s *OpenAIGatewayService) workbenchVideoModelAllowed(ctx context.Context, g
 			return false
 		}
 	}
-	return workbenchVideoSourcesAllowModel(group, channel, accounts, strings.TrimSpace(model))
+	return workbenchVideoSourcesAllowModel(group, channel, accounts, strings.TrimSpace(model), s.channelService.workbenchPrice(ctx, group, model))
 }

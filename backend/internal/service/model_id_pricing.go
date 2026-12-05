@@ -102,6 +102,53 @@ func groupPriceMatches(g *Group, model string) modelPriceMatches {
 	return scanModelPrices(g.ModelPricing, model, func(p string) bool { return p == "" || isPlatformPricingMatch(g.Platform, p) })
 }
 
+// Catalogues know the public and channel-mapped IDs, but not which upstream account
+// will be selected. As in media settlement, an explicit preferred card wins even
+// when its tiers have gaps; only an absent card can fall back to another media ID.
+type catalogModelPrice struct {
+	id             string
+	group, channel *ChannelModelPricing
+	ambiguous      bool
+}
+
+func (p catalogModelPrice) effective() *ChannelModelPricing {
+	if p.group != nil {
+		return p.group
+	}
+	return p.channel
+}
+
+func (c *channelCache) catalogPrice(group *Group, gid int64, platform, public, source string) catalogModelPrice {
+	lookup := func(id string) catalogModelPrice {
+		var matches modelPriceMatches
+		if c != nil {
+			matches = c.priceMatches(gid, platform, id)
+		}
+		g, ch, ambiguous := selectModelCards(groupPriceMatches(group, id), matches)
+		return catalogModelPrice{id: id, group: g, channel: ch, ambiguous: ambiguous}
+	}
+	requested := lookup(public)
+	if c == nil || requested.ambiguous {
+		return requested
+	}
+	mapped := lookupMappingAcrossPlatforms(c, gid, platform, public)
+	if mapped == "" || mapped == public || strings.HasSuffix(mapped, wildcardSuffix) {
+		return requested
+	}
+	target := lookup(mapped)
+	if target.ambiguous {
+		return target
+	}
+	primary, fallback := target, requested
+	if source == BillingModelSourceRequested {
+		primary, fallback = requested, target
+	}
+	if card := fallback.effective(); primary.effective() == nil && card != nil && (card.BillingMode.IsVideo() || card.BillingMode == BillingModeImage) {
+		return fallback
+	}
+	return primary
+}
+
 func cloneModelCard(p *ChannelModelPricing) *ChannelModelPricing {
 	if p == nil {
 		return nil

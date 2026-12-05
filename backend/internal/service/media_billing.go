@@ -72,6 +72,10 @@ func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAI
 		return nil, errors.New("media usage result is required")
 	}
 	copyInput := *input
+	publicModel := input.OriginalModel
+	if publicModel == "" {
+		publicModel = input.Result.Model
+	}
 	if err := s.resolver.rejectAmbiguousMediaIDs(ctx, input.APIKey, input.OriginalModel, input.ChannelMappedModel); err != nil {
 		return nil, err
 	}
@@ -84,7 +88,7 @@ func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAI
 		}
 		custom := isCustomVideoBillingRequest(copyInput.APIKey, input.Account)
 		resolution, seconds := videoUsageDimensions(card.model, input.Result, custom, card.pricing.hasVideoClipDurationTiers())
-		if err := s.validateVideoAdmission(ctx, copyInput.APIKey, input.Result.Model, custom, copyInput.videoCard, resolution, seconds); err != nil {
+		if err := s.validateVideoAdmission(ctx, copyInput.APIKey, publicModel, custom, copyInput.videoCard, resolution, seconds); err != nil {
 			return nil, err
 		}
 	}
@@ -124,7 +128,7 @@ func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAI
 	if input.Result.VideoCount > 0 && !reservation.VideoClipQuoteLocked && reservation.MediaProtocol != "8yes" {
 		reservation.VideoPrices = map[string]MediaBillingQuote{}
 		for _, resolution := range []string{"", "480p", "720p", "768p", "1080p", "2k", "4k"} {
-			if s.validateVideoAdmission(ctx, copyInput.APIKey, input.Result.Model, isCustomVideoBillingRequest(copyInput.APIKey, input.Account), copyInput.videoCard, resolution, input.Result.VideoDurationSeconds) != nil {
+			if s.validateVideoAdmission(ctx, copyInput.APIKey, publicModel, isCustomVideoBillingRequest(copyInput.APIKey, input.Account), copyInput.videoCard, resolution, input.Result.VideoDurationSeconds) != nil {
 				continue
 			}
 			result := *input.Result

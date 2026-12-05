@@ -953,6 +953,21 @@ func prepareCompatibleMediaRequest(ctx context.Context, account *Account, endpoi
 	return &preparedMediaRequest{body: body, contentType: contentType, requestModel: requestInfo.Model, upstreamModel: upstreamModel, info: forwardedRequestInfo, soraBridge: soraBridgeRequest}, nil
 }
 
+// MapMediaRequest applies an explicitly configured public ID before prepayment and forwarding.
+// With no concrete mapping a native request, including multipart, is unchanged.
+func (s *OpenAIGatewayService) MapMediaRequest(ctx context.Context, gid *int64, requested string, body []byte, contentType string) (ChannelMappingResult, []byte, string, error) {
+	mapping, _ := s.ResolveChannelMappingAndRestrict(ctx, gid, requested)
+	if strings.HasSuffix(mapping.MappedModel, "*") {
+		mapping.Mapped = false
+		mapping.MappedModel = requested
+	}
+	if !mapping.Mapped || mapping.MappedModel == requested {
+		return mapping, body, contentType, nil
+	}
+	out, typ, err := rewriteOpenAIImagesModel(body, contentType, mapping.MappedModel)
+	return mapping, out, typ, err
+}
+
 func (s *OpenAIGatewayService) ForwardGrokMedia(
 	ctx context.Context,
 	c *gin.Context,

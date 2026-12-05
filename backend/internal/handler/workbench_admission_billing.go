@@ -66,16 +66,20 @@ func (h *OpenAIGatewayHandler) prechargeWorkbenchVideo(c *gin.Context, key *serv
 	const endpoint = service.GrokMediaEndpointVideosGenerations
 	c.Set(workbenchPrechargeKindContextKey, "video")
 	ctx := c.Request.Context()
-	account, err := h.gatewayService.SelectMediaPrechargeAccount(ctx, key.GroupID, service.PlatformCustom, model, mediaRequiredCapability(endpoint, service.PlatformCustom), "")
+	mapping, body, contentType, err := h.gatewayService.MapMediaRequest(ctx, key.GroupID, model, body, "application/json")
 	if err != nil {
 		return nil, err
 	}
-	units, err := service.VideoGenerationBillingResult(ctx, account, endpoint, body, "application/json")
+	account, err := h.gatewayService.SelectMediaPrechargeAccount(ctx, key.GroupID, service.PlatformCustom, mapping.MappedModel, mediaRequiredCapability(endpoint, service.PlatformCustom), "")
+	if err != nil {
+		return nil, err
+	}
+	units, err := service.VideoGenerationBillingResult(ctx, account, endpoint, body, contentType)
 	if err != nil {
 		return nil, err
 	}
 	subscription, _ := middleware.GetSubscriptionFromContext(c)
-	return units, h.prechargeVideo(c, key, subscription, account, model, service.ChannelMappingResult{MappedModel: model}, body, units)
+	return units, h.prechargeVideo(c, key, subscription, account, model, mapping, body, units)
 }
 
 func (h *OpenAIGatewayHandler) keepWorkbenchPrepayment(c *gin.Context) func() {

@@ -149,12 +149,15 @@ func (s *GatewayService) WorkbenchMediaCapabilities(ctx context.Context, g *Grou
 	if g == nil {
 		return nil
 	}
-	var matches modelPriceMatches
-	if s != nil && s.channelService != nil {
-		matches = s.channelService.channelPriceMatches(ctx, g.ID, model)
+	var channels *ChannelService
+	if s != nil {
+		channels = s.channelService
 	}
-	group, channel, _ := selectModelCards(groupPriceMatches(g, model), matches)
-	return effectiveMediaCapabilities(group, channel)
+	price := channels.workbenchPrice(ctx, g, model)
+	if price.ambiguous {
+		return nil
+	}
+	return effectiveMediaCapabilities(price.group, price.channel)
 }
 func (s *OpenAIGatewayService) admissionCapabilities(ctx context.Context, key *APIKey, card *videoAdmissionCard) *MediaCapabilities {
 	if card == nil || card.pricing == nil {
