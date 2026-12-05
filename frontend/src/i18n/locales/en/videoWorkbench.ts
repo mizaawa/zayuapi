@@ -1,9 +1,11 @@
 export default {
   videoWorkbench: {
     noReferenceVideo: "Reference video is not supported.",
+    unsupportedByModel: 'Not supported by this model',
     notSupported: "Not supported",
-    referenceCount: "{used} selected · max {max}",
-    noCountLimit: "No model count limit",
+    imageCount: '{used} of {max} selected',
+    audioCount: '{used} of {max} selected',
+    noCountLimit: 'No limit',
     tooLong: "Duration exceeds this model’s maximum of {max} seconds.",
     durationGap: "Supported at this resolution: {ranges}.",
     protocol: 'Image and video protocol', protocolSelect: 'Protocol selection', protocolCompatible: 'Default compatible protocol',

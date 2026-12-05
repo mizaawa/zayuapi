@@ -110,6 +110,36 @@ describe('VideoWorkbenchView', () => {
     expect(wrapper.get('.validation-error').text()).toBe('videoWorkbench.tooLong');expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(true)
     await wrapper.get('#video-custom-duration').setValue(6);expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(false)
   })
+  it('shows the selected model’s image and audio status and corresponding upload controls', async () => {
+    mocks.models.mockResolvedValue([
+      { id: 'with-images', media_capabilities: { max_images: 1, max_audios: 0 } },
+      { id: 'with-audio', media_capabilities: { max_images: 0, max_audios: 2 } },
+      { id: 'unlimited' },
+    ])
+    const wrapper = create(); await flushPromises()
+    const fields = wrapper.findAll('.reference-field')
+    const status = (kind: 'images' | 'audios') => fields.find(f => f.text().includes(`videoWorkbench.${kind}`))!.get('.reference-status')
+    const icon = (kind: 'images' | 'audios') => status(kind).get('icon-stub')
+    await wrapper.get('#video-model').setValue('with-images')
+    expect(icon('images').attributes('name')).toBe('picture')
+    expect(status('images').text()).toBe('videoWorkbench.imageCount')
+    expect(icon('audios').attributes('name')).toBe('speakerMuted')
+    expect(status('audios').text()).toBe('videoWorkbench.unsupportedByModel')
+    expect(wrapper.find('[data-reference-kind="audios"]').exists()).toBe(false)
+    await wrapper.get('#video-model').setValue('with-audio')
+    expect(status('images').text()).toBe('videoWorkbench.unsupportedByModel')
+    expect(icon('images').attributes('name')).toBe('pictureOff')
+    expect(icon('images').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.find('[data-reference-kind="images"]').exists()).toBe(false)
+    expect(icon('audios').attributes('name')).toBe('speaker')
+    expect(status('audios').text()).toBe('videoWorkbench.audioCount')
+    expect(wrapper.get('[data-reference-kind="audios"] button[aria-label="videoWorkbench.addAudios"]').isVisible()).toBe(true)
+    await wrapper.get('#video-model').setValue('unlimited')
+    for (const kind of ['images', 'audios'] as const) {
+      expect(status(kind).text()).toBe('videoWorkbench.noCountLimit')
+      expect(wrapper.find(`[data-reference-kind="${kind}"]`).exists()).toBe(true)
+    }
+  })
   it('submits reference URLs without loading untrusted media in the browser', async () => {
     const wrapper = create(); await flushPromises()
     await wrapper.get('#video-prompt').setValue('waves')

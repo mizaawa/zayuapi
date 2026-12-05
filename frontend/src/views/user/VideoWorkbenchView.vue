@@ -43,7 +43,13 @@
 
         <div class="parameters-column">
           <div v-for="kind in mediaKinds" :key="kind.id" class="reference-field">
-            <div class="field-title"><span>{{ t(`videoWorkbench.${kind.id}`) }}</span><span>{{ referenceLimit(kind.id) === 0 ? t('videoWorkbench.notSupported') : Number.isFinite(referenceLimit(kind.id)) ? t('videoWorkbench.referenceCount', { used: references[kind.id].length, max: referenceLimit(kind.id) }) : t('videoWorkbench.noCountLimit') }}</span></div>
+            <div class="field-title reference-title" :class="{ 'reference-title--unavailable': referenceLimit(kind.id) === 0 }">
+              <span>{{ t(`videoWorkbench.${kind.id}`) }}</span>
+              <span class="reference-status" :class="{ 'reference-status--unavailable': referenceLimit(kind.id) === 0 }" aria-live="polite">
+                <Icon :name="referenceLimit(kind.id) === 0 ? kind.unavailableIcon : kind.icon" size="sm" aria-hidden="true" />
+                {{ referenceStatusText(kind.id) }}
+              </span>
+            </div>
             <div v-if="referenceLimit(kind.id) > 0 || references[kind.id].length" class="reference-strip" :data-reference-kind="kind.id" @dragover.prevent @drop.prevent="kind.id === 'images' && onImageDrop($event)">
               <div v-for="(reference, index) in references[kind.id]" :key="reference.id" class="reference-item" :title="reference.name">
                 <img v-if="kind.id === 'images' && reference.file" :src="reference.url" :alt="reference.name" />
@@ -62,7 +68,7 @@
             <p v-if="references[kind.id].length > referenceLimit(kind.id)" class="validation-error">{{ t('videoWorkbench.uploadLimit', { max: referenceLimit(kind.id) }) }}</p>
             <p v-if="kind.id === 'images' && modelLimits?.requiresImage && !references.images.length" class="validation-error">{{ t('videoWorkbench.referenceImageRequired') }}</p>
           </div>
-          <p class="parameter-hint">{{ t('videoWorkbench.noReferenceVideo') }}</p>
+          <p class="parameter-hint reference-note"><Icon name="infoCircle" size="xs" aria-hidden="true" />{{ t('videoWorkbench.noReferenceVideo') }}</p>
           <div class="dimensions-grid">
             <div class="parameter-field"><label for="video-ratio">{{ t('videoWorkbench.aspectRatio') }}</label><Select id="video-ratio" v-model="form.ratio" :options="ratioOptions" :aria-label="t('videoWorkbench.aspectRatio')" /></div>
             <div class="parameter-field"><label for="video-resolution">{{ t('videoWorkbench.resolution') }}</label><Select id="video-resolution" v-model="form.resolution" :options="resolutionOptions" :aria-label="t('videoWorkbench.resolution')" /></div>
@@ -142,8 +148,8 @@ const tab = ref<'workbench' | 'tasks'>('workbench')
 const statuses = ['all', 'queued', 'processing', 'completed', 'failed'] as const
 const defaultRatios = ['1:1', '4:3', '3:4', '16:9', '9:16']
 const mediaKinds = [
-  { id: 'images', addLabel: 'addImages', accept: 'image/png,image/jpeg,image/webp' },
-  { id: 'audios', addLabel: 'addAudios', accept: 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,audio/x-m4a,audio/webm,audio/flac,audio/x-flac' }
+  { id: 'images', icon: 'picture', unavailableIcon: 'pictureOff', addLabel: 'addImages', accept: 'image/png,image/jpeg,image/webp' },
+  { id: 'audios', icon: 'speaker', unavailableIcon: 'speakerMuted', addLabel: 'addAudios', accept: 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,audio/x-m4a,audio/webm,audio/flac,audio/x-flac' }
 ] as const
 const caps = computed(() => models.value.find(m => m.id === form.model)?.media_capabilities)
 const ratioOptions = computed(() => (caps.value?.ratios ?? modelLimits.value?.ratios ?? defaultRatios).filter(r => !modelLimits.value?.ratios || modelLimits.value.ratios.some(v => ratioKey(v) === ratioKey(r))).map(value => ({value, label:value})))
@@ -207,6 +213,12 @@ watch(() => form.model, () => {
   }
 })
 function referenceLimit(kind: MediaKind) { return Math.min((kind === 'images' ? caps.value?.max_images : caps.value?.max_audios) ?? Infinity, modelLimits.value?.[kind] ?? Infinity) }
+function referenceStatusText(kind: MediaKind) {
+  const max = referenceLimit(kind)
+  if (max === 0) return t('videoWorkbench.unsupportedByModel')
+  if (!Number.isFinite(max)) return t('videoWorkbench.noCountLimit')
+  return t(kind === 'images' ? 'videoWorkbench.imageCount' : 'videoWorkbench.audioCount', { used: references[kind].length, max })
+}
 function statusCount(status: string) { return tasks.value.filter(task => task.expires_at > now.value && (status === 'all' || status === task.status)).length }
 function setFileInput(kind: MediaKind, element: Element | ComponentPublicInstance | null) { if (element instanceof HTMLInputElement) fileInputs[kind] = element }
 
@@ -363,6 +375,19 @@ h2 { font-size: 21px; font-weight: 600; } .activity { gap: 8px; font-size: 12px;
 .creative-column,.parameters-column { min-width: 0; display: flex; flex-direction: column; } .parameters-column { gap: 16px; }
 .field-title { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 12px; font-size: 13px; font-weight: 600; }
 .field-title > span:last-child { font-size: 11px; font-weight: 400; color: var(--md-sys-color-on-surface-variant); }
+.reference-title { justify-content: flex-start; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.reference-title--unavailable { margin-bottom: 0; }
+.field-title > .reference-status {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+  background: color-mix(in srgb, var(--md-sys-color-primary) 12%, var(--md-sys-color-surface));
+  color: var(--md-sys-color-on-surface); font-size: 12px; font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.field-title > .reference-status--unavailable {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface-variant) 8%, var(--md-sys-color-surface));
+  color: var(--md-sys-color-on-surface-variant);
+}
+.reference-status svg, .reference-note svg { flex: none; }
+.reference-note { display: flex; align-items: center; gap: 5px; }
 .prompt-input { display: block; resize: none; aspect-ratio: 6 / 5; min-height: 0; flex: none; overflow-y: auto; width: 100%; padding: 22px; border: 1px solid var(--md-sys-color-outline); background: var(--md-sys-color-surface); border-radius: 24px; font-size: 14px; line-height: 1.9; }
 .prompt-input:focus { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; } .prompt-input::placeholder { color: var(--md-sys-color-on-surface-variant); }
 .key-model-fields { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); gap: 16px; margin-top: 25px; }
