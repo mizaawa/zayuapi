@@ -59,17 +59,7 @@ type ChannelRepository interface {
 type channelModelKey struct {
 	groupID  int64
 	platform string // 平台标识
-	model    string // lowercase
-}
-
-// normalizeChannelPricingModelName makes Anthropic's dot and hyphen spelling
-// differences equivalent in channel pricing cache keys.
-func normalizeChannelPricingModelName(model string) string {
-	model = strings.ToLower(strings.TrimSpace(model))
-	if strings.HasPrefix(model, "claude-") {
-		model = strings.ReplaceAll(model, ".", "-")
-	}
-	return model
+	model    string // exact ID (or folded alias index key)
 }
 
 // channelGroupPlatformKey 通配符定价缓存键
@@ -92,6 +82,9 @@ type wildcardMappingEntry struct {
 
 // channelCache 渠道缓存快照（扁平化哈希结构，热路径 O(1) 查找）
 type channelCache struct {
+	// Hot indexes retain exact IDs; folded indexes exist only for old single-spelling configs.
+	pricingSpellings map[channelModelKey]modelSpellings
+	mappingSpellings map[channelModelKey]modelSpellings
 	// 热路径查找
 	pricingByGroupModel     map[channelModelKey]*ChannelModelPricing            // (groupID, platform, model) → 定价
 	wildcardByGroupPlatform map[channelGroupPlatformKey][]*wildcardPricingEntry // (groupID, platform) → 通配符定价（按配置顺序，先匹配先使用）
@@ -206,6 +199,8 @@ func (s *ChannelService) loadCache(ctx context.Context) (*channelCache, error) {
 // newEmptyChannelCache 创建空的渠道缓存（所有 map 已初始化）
 func newEmptyChannelCache() *channelCache {
 	return &channelCache{
+		pricingSpellings:        make(map[channelModelKey]modelSpellings),
+		mappingSpellings:        make(map[channelModelKey]modelSpellings),
 		pricingByGroupModel:     make(map[channelModelKey]*ChannelModelPricing),
 		wildcardByGroupPlatform: make(map[channelGroupPlatformKey][]*wildcardPricingEntry),
 		mappingByGroupModel:     make(map[channelModelKey]string),
@@ -230,14 +225,15 @@ func expandPricingToCache(cache *channelCache, ch *Channel, gid int64, platform 
 		gpKey := channelGroupPlatformKey{groupID: gid, platform: pricingPlatform}
 		for _, model := range pricing.Models {
 			if strings.HasSuffix(model, "*") {
-				prefix := normalizeChannelPricingModelName(strings.TrimSuffix(model, "*"))
+				prefix := strings.ToLower(PricingModelID(strings.TrimSuffix(model, "*")))
 				cache.wildcardByGroupPlatform[gpKey] = append(cache.wildcardByGroupPlatform[gpKey], &wildcardPricingEntry{
 					prefix:  prefix,
 					pricing: pricing,
 				})
 			} else {
-				key := channelModelKey{groupID: gid, platform: pricingPlatform, model: normalizeChannelPricingModelName(model)}
+				key := channelModelKey{groupID: gid, platform: pricingPlatform, model: PricingModelID(model)}
 				cache.pricingByGroupModel[key] = pricing
+				registerModelSpelling(cache.pricingSpellings, key)
 			}
 		}
 	}
@@ -267,11 +263,12 @@ func expandMappingToCache(cache *channelCache, ch *Channel, gid int64, platform 
 					target: dst,
 				})
 			} else {
-				key := channelModelKey{groupID: gid, platform: cachePlatform, model: strings.ToLower(src)}
+				key := channelModelKey{groupID: gid, platform: cachePlatform, model: strings.TrimSpace(src)}
 				if _, exists := cache.mappingByGroupModel[key]; exists {
 					continue
 				}
 				cache.mappingByGroupModel[key] = dst
+				registerModelSpelling(cache.mappingSpellings, key)
 			}
 		}
 	}
@@ -430,40 +427,59 @@ func (c *channelCache) matchWildcardMapping(groupID int64, platform, modelLower 
 	return ""
 }
 
-// lookupPricingAcrossPlatforms 在分组平台内查找模型定价。
-// 各平台严格独立，只在本平台内查找（先精确匹配，再通配符）。
-func lookupPricingAcrossPlatforms(cache *channelCache, groupID int64, groupPlatform, modelLower string) *ChannelModelPricing {
-	modelLower = normalizeChannelPricingModelName(modelLower)
-	for _, p := range matchingPlatforms(groupPlatform) {
-		key := channelModelKey{groupID: groupID, platform: p, model: modelLower}
-		if pricing, ok := cache.pricingByGroupModel[key]; ok {
-			return pricing
-		}
-	}
-	// 精确查找全部失败，依次尝试通配符匹配
-	for _, p := range matchingPlatforms(groupPlatform) {
-		if pricing := cache.matchWildcard(groupID, p, modelLower); pricing != nil {
-			return pricing
-		}
-	}
-	return nil
+func registerModelSpelling(index map[channelModelKey]modelSpellings, key channelModelKey) {
+	name := key.model
+	key.model = strings.ToLower(name)
+	index[key] = index[key].with(name)
 }
 
-// lookupMappingAcrossPlatforms 在分组平台内查找模型映射。
-// 逻辑与 lookupPricingAcrossPlatforms 相同：先精确查找，再通配符。
-func lookupMappingAcrossPlatforms(cache *channelCache, groupID int64, groupPlatform, modelLower string) string {
-	for _, p := range matchingMappingPlatforms(groupPlatform) {
-		key := channelModelKey{groupID: groupID, platform: p, model: modelLower}
-		if mapped, ok := cache.mappingByGroupModel[key]; ok {
-			return mapped
-		}
+func (c *channelCache) priceMatches(gid int64, platform, model string) modelPriceMatches {
+	if platform == PlatformComposite {
+		platform = PlatformCustom
 	}
-	for _, p := range matchingMappingPlatforms(groupPlatform) {
-		if mapped := cache.matchWildcardMapping(groupID, p, modelLower); mapped != "" {
-			return mapped
-		}
+	id := PricingModelID(model)
+	key := channelModelKey{gid, platform, id}
+	m := modelPriceMatches{exact: c.pricingByGroupModel[key]}
+	key.model = strings.ToLower(id)
+	m.spellings = c.pricingSpellings[key]
+	mappingKey := channelModelKey{gid, platform, strings.TrimSpace(model)}
+	_, exactMapping := c.mappingByGroupModel[mappingKey]
+	mappingKey.model = strings.ToLower(mappingKey.model)
+	m.ambiguousMapping = c.mappingSpellings[mappingKey].split && !exactMapping
+	if m.exact != nil {
+		m.spellings = m.spellings.with(id)
 	}
-	return ""
+	if !m.spellings.split && m.spellings.first != "" {
+		key.model = m.spellings.first
+		m.folded = c.pricingByGroupModel[key]
+	}
+	m.wildcard = c.matchWildcard(gid, platform, strings.ToLower(id))
+	return m
+}
+
+func lookupPricingAcrossPlatforms(c *channelCache, gid int64, platform, model string) *ChannelModelPricing {
+	m := c.priceMatches(gid, platform, model)
+	return m.card(m.spellings)
+}
+
+func lookupMappingAcrossPlatforms(c *channelCache, gid int64, platform, model string) string {
+	if platform == PlatformComposite {
+		platform = PlatformCustom
+	}
+	model = strings.TrimSpace(model)
+	key := channelModelKey{gid, platform, model}
+	if dst, ok := c.mappingByGroupModel[key]; ok {
+		return dst
+	}
+	key.model = strings.ToLower(model)
+	aliases := c.mappingSpellings[key]
+	// A price declared for a second spelling must not be rerouted through the first.
+	priceFamily := c.pricingSpellings[channelModelKey{gid, platform, strings.ToLower(PricingModelID(model))}]
+	if aliases.first != "" && !aliases.split && !priceFamily.split {
+		key.model = aliases.first
+		return c.mappingByGroupModel[key]
+	}
+	return c.matchWildcardMapping(gid, platform, strings.ToLower(model))
 }
 
 // GetChannelForGroup 获取分组关联的渠道（热路径 O(1)）
@@ -522,23 +538,19 @@ func lookupCachedGroupChannel(ctx context.Context, cache *channelCache, groupID 
 // GetChannelModelPricing 获取指定分组+模型的渠道定价（热路径 O(1)）。
 // 各平台严格独立，只在本平台内查找定价。
 func (s *ChannelService) GetChannelModelPricing(ctx context.Context, groupID int64, model string) *ChannelModelPricing {
+	m := s.channelPriceMatches(ctx, groupID, model)
+	return cloneModelCard(m.card(m.spellings))
+}
+
+func (s *ChannelService) channelPriceMatches(ctx context.Context, groupID int64, model string) modelPriceMatches {
 	lk, err := s.billingChannel(ctx, groupID)
 	if err != nil {
 		slog.Warn("failed to load channel cache", "group_id", groupID, "error", err)
-		return nil
 	}
 	if lk == nil {
-		return nil
+		return modelPriceMatches{}
 	}
-
-	modelLower := strings.ToLower(model)
-	pricing := lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower)
-	if pricing == nil {
-		return nil
-	}
-
-	cp := pricing.Clone()
-	return &cp
+	return lk.cache.priceMatches(groupID, lk.platform, model)
 }
 
 // ResolveChannelMapping 解析渠道级模型映射（热路径 O(1)）
@@ -593,8 +605,7 @@ func resolveMapping(lk *channelLookup, groupID int64, model string) ChannelMappi
 		BillingModelSource: lk.channel.BillingModelSource,
 	}
 
-	modelLower := strings.ToLower(model)
-	if mapped := lookupMappingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower); mapped != "" {
+	if mapped := lookupMappingAcrossPlatforms(lk.cache, groupID, lk.platform, model); mapped != "" {
 		result.MappedModel = mapped
 		result.Mapped = true
 	}
@@ -608,9 +619,8 @@ func checkRestricted(lk *channelLookup, groupID int64, model string) bool {
 	if !lk.channel.RestrictModels {
 		return false
 	}
-	modelLower := strings.ToLower(model)
 	// 使用与查找定价相同的跨平台逻辑
-	if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower) != nil {
+	if lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, model) != nil {
 		return false
 	}
 	return true
@@ -1009,15 +1019,17 @@ func (s *ChannelService) List(ctx context.Context, params pagination.PaginationP
 // modelEntry 表示一个模型模式条目（用于冲突检测）
 type modelEntry struct {
 	pattern  string // 原始模式（如 "claude-*" 或 "claude-opus-4"）
-	prefix   string // lowercase 前缀（通配符去掉 *，精确名保持原样）
+	prefix   string // case-preserving 前缀（通配符去掉 *，精确名保持原样）
 	wildcard bool
 }
 
 // conflictsBetween 检查两个模型模式是否冲突
 func conflictsBetween(a, b modelEntry) bool {
-	switch {
-	case !a.wildcard && !b.wildcard:
+	if !a.wildcard && !b.wildcard {
 		return a.prefix == b.prefix
+	}
+	a.prefix, b.prefix = strings.ToLower(a.prefix), strings.ToLower(b.prefix)
+	switch {
 	case a.wildcard && !b.wildcard:
 		return strings.HasPrefix(b.prefix, a.prefix)
 	case !a.wildcard && b.wildcard:
@@ -1030,7 +1042,7 @@ func conflictsBetween(a, b modelEntry) bool {
 
 // toModelEntry 将模型名转换为 modelEntry
 func toModelEntry(pattern string) modelEntry {
-	prefix, isWild := splitWildcardSuffix(strings.ToLower(pattern))
+	prefix, isWild := splitWildcardSuffix(strings.TrimSpace(pattern))
 	return modelEntry{pattern: pattern, prefix: prefix, wildcard: isWild}
 }
 
@@ -1040,7 +1052,7 @@ func validateNoConflictingModels(pricingList []ChannelModelPricing) error {
 	byPlatform := make(map[string][]modelEntry)
 	for _, p := range pricingList {
 		for _, model := range p.Models {
-			byPlatform[p.Platform] = append(byPlatform[p.Platform], toModelEntry(model))
+			byPlatform[p.Platform] = append(byPlatform[p.Platform], toModelEntry(PricingModelID(model)))
 		}
 	}
 	for platform, entries := range byPlatform {
@@ -1084,8 +1096,7 @@ func detectConflicts(entries []modelEntry, platform, errCode, label string) erro
 		for j := i + 1; j < len(entries); j++ {
 			if conflictsBetween(entries[i], entries[j]) {
 				return infraerrors.BadRequest(errCode,
-					fmt.Sprintf("%s '%s' and '%s' conflict in platform '%s': overlapping match range "+
-						"(model names are matched case-insensitively, so an existing entry already covers all case variants)",
+					fmt.Sprintf("%s '%s' and '%s' conflict in platform '%s': duplicate ID or overlapping wildcard",
 						label, entries[i].pattern, entries[j].pattern, platform))
 			}
 		}

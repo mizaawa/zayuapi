@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -48,7 +47,7 @@ func canonicalPriceItems(cards []channelModelPricingRequest) pricingItems {
 			return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End), slices.Compare(a.Weekdays, b.Weekdays))
 		})
 		for _, model := range models {
-			items[pricingField(pricingField("price", card.Platform), strings.ToLower(model))] = card
+			items[pricingField(pricingField("price", card.Platform), model)] = card
 		}
 	}
 	return items
@@ -64,7 +63,7 @@ func flattenPricingConfig(f channelPricingConfig) (pricingItems, []string) {
 	}
 	for platform, m := range f.ModelMapping {
 		for src, dst := range m {
-			items[pricingField(pricingField("mapping", platform), strings.ToLower(src))] = dst
+			items[pricingField(pricingField("mapping", platform), src)] = dst
 		}
 	}
 	var features func(string, map[string]any)

@@ -1088,6 +1088,10 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 		})
 	}
 
+	if resolved.ambiguousModelID {
+		return nil, ambiguousModelIDError(input.Model)
+	}
+
 	// 保存时强制 > 0；若仍有负数泄漏（缓存/迁移残留），按 0 处理避免按 1x 误扣。
 	if input.RateMultiplier < 0 {
 		input.RateMultiplier = 0

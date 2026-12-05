@@ -93,31 +93,30 @@ export function formIntervalsToAPI(intervals: IntervalFormEntry[], mode: Billing
 
 interface ModelPattern {
   pattern: string
-  prefix: string  // lowercase, 通配符去掉尾部 *
+  prefix: string  // 保留模型名大小写, 通配符去掉尾部 *
   wildcard: boolean
 }
 
-function toModelPattern(model: string): ModelPattern {
-  const lower = model.toLowerCase()
-  const wildcard = lower.endsWith('*')
+function toModelPattern(model: string, pricing: boolean): ModelPattern {
+  const id = pricing && /^claude-/i.test(model) ? model.replace(/\./g, '-') : model.trim()
+  const wildcard = id.endsWith('*')
   return {
     pattern: model,
-    prefix: wildcard ? lower.slice(0, -1) : lower,
+    prefix: wildcard ? id.slice(0, -1) : id,
     wildcard,
   }
 }
 
 function patternsConflict(a: ModelPattern, b: ModelPattern): boolean {
   if (!a.wildcard && !b.wildcard) return a.prefix === b.prefix
-  if (a.wildcard && !b.wildcard) return b.prefix.startsWith(a.prefix)
-  if (!a.wildcard && b.wildcard) return a.prefix.startsWith(b.prefix)
-  // 双通配符：任一前缀是另一前缀的前缀即冲突
-  return a.prefix.startsWith(b.prefix) || b.prefix.startsWith(a.prefix)
+  // A wildcard keeps its historical case-insensitive matching range.
+  const left = a.prefix.toLowerCase(), right = b.prefix.toLowerCase()
+  return (a.wildcard && right.startsWith(left)) || (b.wildcard && left.startsWith(right))
 }
 
 /** 检测模型模式列表中的冲突，返回冲突的两个模式名；无冲突返回 null */
-export function findModelConflict(models: string[]): [string, string] | null {
-  const patterns = models.map(toModelPattern)
+export function findModelConflict(models: string[], pricing = true): [string, string] | null {
+  const patterns = models.map(model => toModelPattern(model, pricing))
   for (let i = 0; i < patterns.length; i++) {
     for (let j = i + 1; j < patterns.length; j++) {
       if (patternsConflict(patterns[i], patterns[j])) {

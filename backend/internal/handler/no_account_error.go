@@ -77,6 +77,9 @@ func classifyNoAccountError(
 	// The model pricing gate rejected every account it evaluated: the model
 	// has no price, so forwarding would have billed the request at $0.
 	if model, blocked := service.ModelPricingGateBlocked(ctx); blocked {
+		if err := service.ModelPricingCaseError(ctx); err != nil {
+			return noAccountErrorClassification{Status: http.StatusBadRequest, ErrType: "invalid_request_error", Message: err.Error()}
+		}
 		if service.ModelPricingTemporarilyUnavailable(ctx) {
 			fallback.Message = "Pricing is temporarily unavailable; please retry later"
 			return fallback

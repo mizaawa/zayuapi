@@ -77,7 +77,7 @@ func TestAdminGroupModelPricingRejectsInvalidConfiguration(t *testing.T) {
 		{"request price in token mode", []ChannelModelPricing{{Models: []string{"grok-4.7"}, PerRequestPrice: &zero}}},
 		{"negative price", []ChannelModelPricing{{Models: []string{"grok-4.7"}, InputPrice: &negative}}},
 		{"invalid mode", []ChannelModelPricing{{Models: []string{"grok-4.7"}, BillingMode: "other", InputPrice: &zero}}},
-		{"duplicate model", []ChannelModelPricing{{Models: []string{"grok-4.7", " GROK-4.7 "}, InputPrice: &zero}}},
+		{"duplicate model", []ChannelModelPricing{{Models: []string{"grok-4.7", " grok-4.7 "}, InputPrice: &zero}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &groupRepoStubForAdmin{getByID: &Group{ID: 9, Platform: PlatformGrok, RateMultiplier: 1}}

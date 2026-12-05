@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { validateIntervals, type IntervalFormEntry } from '../types'
+import { findModelConflict, validateIntervals, type IntervalFormEntry } from '../types'
 
 function makeInterval(over: Partial<IntervalFormEntry>): IntervalFormEntry {
   return {
@@ -79,5 +79,15 @@ describe('validateIntervals', () => {
       ]
       expect(validateIntervals(intervals, 'image', t)).toContain('maxGreaterThanMin')
     })
+  })
+})
+
+describe('channel model identity', () => {
+  it('accepts concrete case variants but not exact duplicates or overlapping wildcards', () => {
+    expect(findModelConflict(['Studio', 'studio'])).toBeNull()
+    expect(findModelConflict(['Studio', 'Studio'])).toEqual(['Studio', 'Studio'])
+    expect(findModelConflict(['Stu*', 'studio'])).toEqual(['Stu*', 'studio'])
+    expect(findModelConflict(['Claude-X.1', 'Claude-X-1'])).not.toBeNull()
+    expect(findModelConflict(['Claude-X.1', 'Claude-X-1'], false)).toBeNull()
   })
 })

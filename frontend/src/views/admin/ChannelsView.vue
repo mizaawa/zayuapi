@@ -1690,7 +1690,7 @@ function pricingChanges(): Omit<CreateChannelRequest, 'name' | 'description'> | 
     // Check model mapping source pattern conflicts
     const mappingKeys = Object.keys(section.model_mapping)
     if (mappingKeys.length > 0) {
-      const mappingConflict = findModelConflict(mappingKeys)
+      const mappingConflict = findModelConflict(mappingKeys, false)
       if (mappingConflict) {
         appStore.showError(
           t('admin.channels.mappingConflict',

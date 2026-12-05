@@ -231,7 +231,7 @@ func TestListPlazaGroups_OriginalPricesNeverShareSameNameAcrossPlatformsOrGroups
 
 func TestListPlazaGroups_ChannelChoiceKeepsPricesAndCurrencyTogether(t *testing.T) {
 	first := plazaPricedChannel(10, "same", []int64{10}, PlatformOpenAI, "model")
-	second := plazaPricedChannel(20, "SAME", []int64{10}, PlatformOpenAI, "MODEL")
+	second := plazaPricedChannel(20, "SAME", []int64{10}, PlatformOpenAI, "model")
 	first.ModelPricing[0].InputPrice = testPtrFloat64(0)
 	first.FeaturesConfig = map[string]any{"pricing_currency": map[string]any{
 		PlatformOpenAI: map[string]any{"official_cny": true, "discounted_cny": false, "cny_per_usd": 8.0},

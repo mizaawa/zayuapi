@@ -360,12 +360,12 @@ func TestValidateNoConflictingModels(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "case insensitive",
+			name: "concrete case variants may have separate prices",
 			pricingList: []ChannelModelPricing{
 				{Platform: "anthropic", Models: []string{"Claude"}},
 				{Platform: "anthropic", Models: []string{"claude"}},
 			},
-			wantErr: true,
+			wantErr: false,
 		},
 		{
 			name:        "empty list (nil)",

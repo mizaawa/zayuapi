@@ -236,7 +236,7 @@ func accountStatsCandidateModels(upstreamModel string, fallbacks []string) []str
 	seen := make(map[string]struct{}, 1+len(fallbacks))
 	for _, model := range append([]string{upstreamModel}, fallbacks...) {
 		model = strings.TrimSpace(model)
-		key := strings.ToLower(model)
+		key := model
 		if model == "" {
 			continue
 		}
@@ -314,7 +314,7 @@ func catalogAbove200kStatsCost(billingService *BillingService, model string, tok
 // split or either side has no catalog price.
 func hostedImageToolStatsCost(billingService *BillingService, models []string, tokens UsageTokens, opts accountStatsPricingOptions) *float64 {
 	imageModel := strings.TrimSpace(opts.imageModel)
-	if imageModel == "" || len(models) == 0 || strings.EqualFold(imageModel, models[0]) {
+	if imageModel == "" || len(models) == 0 || imageModel == models[0] {
 		return nil
 	}
 	if tokens.ImageOutputTokens <= 0 && tokens.ImageInputTokens <= 0 {
@@ -391,12 +391,11 @@ func tryCustomRulesWithUnits(
 	channel *Channel, accountID, groupID int64,
 	platform, model string, tokens UsageTokens, units accountStatsRequestUnits,
 ) *float64 {
-	modelLower := strings.ToLower(model)
 	for _, rule := range channel.AccountStatsPricingRules {
 		if !matchAccountStatsRule(&rule, accountID, groupID) {
 			continue
 		}
-		pricing := findPricingForModel(rule.Pricing, platform, modelLower)
+		pricing := findPricingForModel(rule.Pricing, platform, model)
 		if pricing == nil {
 			continue // 规则匹配但模型不在规则定价中，继续下一条
 		}
@@ -427,37 +426,9 @@ func matchAccountStatsRule(rule *AccountStatsPricingRule, accountID, groupID int
 
 // findPricingForModel 在定价列表中查找匹配的模型定价。
 // 先精确匹配，再通配符匹配（按配置顺序，先匹配先使用）。
-func findPricingForModel(pricingList []ChannelModelPricing, platform, modelLower string) *ChannelModelPricing {
-	// 精确匹配优先
-	for i := range pricingList {
-		p := &pricingList[i]
-		if !isPlatformMatch(platform, p.Platform) {
-			continue
-		}
-		for _, m := range p.Models {
-			if strings.ToLower(m) == modelLower {
-				return p
-			}
-		}
-	}
-	// 通配符匹配：按配置顺序，先匹配先使用
-	for i := range pricingList {
-		p := &pricingList[i]
-		if !isPlatformMatch(platform, p.Platform) {
-			continue
-		}
-		for _, m := range p.Models {
-			ml := strings.ToLower(m)
-			if !strings.HasSuffix(ml, "*") {
-				continue
-			}
-			prefix := strings.TrimSuffix(ml, "*")
-			if strings.HasPrefix(modelLower, prefix) {
-				return p
-			}
-		}
-	}
-	return nil
+func findPricingForModel(pricingList []ChannelModelPricing, platform, model string) *ChannelModelPricing {
+	m := scanModelPrices(pricingList, model, func(p string) bool { return isPlatformMatch(platform, p) })
+	return m.card(m.spellings)
 }
 
 // isPlatformMatch 判断平台是否匹配（空平台视为不限平台）。

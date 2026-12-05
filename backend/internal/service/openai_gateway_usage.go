@@ -554,7 +554,10 @@ func openAIUsageBillingModels(input *OpenAIRecordUsageInput) []string {
 	if result.BillingModel != "" {
 		billingModel = strings.TrimSpace(result.BillingModel)
 	}
-	if input.BillingModelSource == BillingModelSourceChannelMapped && input.ChannelMappedModel != "" && input.ChannelMappedModel != input.OriginalModel {
+	if input.BillingModelSource == BillingModelSourceUpstream && result.UpstreamModel != "" {
+		billingModel = result.UpstreamModel
+	}
+	if input.BillingModelSource == BillingModelSourceChannelMapped && input.ChannelMappedModel != "" {
 		billingModel = input.ChannelMappedModel
 	}
 	if input.BillingModelSource == BillingModelSourceRequested && input.OriginalModel != "" {
@@ -646,7 +649,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 		if err == nil {
 			return cost, nil
 		}
-		if errors.Is(err, ErrVideoClipTierUnavailable) {
+		if errors.Is(err, ErrVideoClipTierUnavailable) || errors.Is(err, errAmbiguousModelID) {
 			return nil, err
 		}
 		lastErr = err
@@ -867,6 +870,9 @@ func (s *OpenAIGatewayService) ValidateCustomVideoPricing(ctx context.Context, k
 }
 
 func (s *OpenAIGatewayService) validateVideoAdmission(ctx context.Context, key *APIKey, requestedModel string, custom bool, card *videoAdmissionCard, resolution string, seconds int) error {
+	if card.pricing != nil && card.pricing.ambiguousModelID {
+		return &MediaRequestValidationError{Err: ambiguousModelIDError(card.model)}
+	}
 	custom = custom && isCustomVideoAPIKey(key)
 	if custom && (!GroupAllowsWorkbenchVideoModel(key.Group, requestedModel) || ctx != nil && ctx.Value(videoWorkbenchContextKey{}) == true && !s.workbenchVideoModelAllowed(ctx, key.Group, requestedModel)) {
 		return fmt.Errorf("%w for model %q", ErrCustomVideoPricingUnavailable, requestedModel)

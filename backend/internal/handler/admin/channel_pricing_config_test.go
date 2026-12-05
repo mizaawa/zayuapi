@@ -408,3 +408,28 @@ func TestChannelPricingConfigWeekdayDiff(t *testing.T) {
 	require.Equal(t, pricingConfigChanges{}, diffPricingConfigs(doc([]int{1, 7}, []int{2}), doc([]int{2}, []int{7, 1})))
 	require.Equal(t, pricingConfigChanges{Modified: 1}, diffPricingConfigs(doc([]int{1, 7}), doc([]int{1, 5})))
 }
+
+func TestChannelPricingConfigCaseVariantRoundTripAndDiff(t *testing.T) {
+	repo := &pricingConfigTestRepo{channel: &service.Channel{ID: 73, BillingModelSource: "requested", ModelMapping: map[string]map[string]string{"custom": {"Film": "Studio", "film": "studio"}}, ModelPricing: []service.ChannelModelPricing{
+		{Platform: "custom", Models: []string{"Studio"}, BillingMode: service.BillingModeVideo, PerRequestPrice: new(0.25)},
+		{Platform: "custom", Models: []string{"studio"}, BillingMode: service.BillingModeVideo, PerRequestPrice: new(0.75)},
+	}}}
+	router := pricingRouter(repo)
+	first := pricingResponse(t, pricingHTTP(router, "GET", transferURL, ""), 200).Data
+	imported := pricingResponse(t, pricingHTTP(router, "PUT", transferURL, string(first)), 200)
+	require.JSONEq(t, `{"added":0,"modified":0,"removed":0}`, string(imported.Data))
+	require.JSONEq(t, string(first), string(pricingResponse(t, pricingHTTP(router, "GET", transferURL, ""), 200).Data))
+	var doc channelPricingConfig
+	require.NoError(t, json.Unmarshal(first, &doc))
+	for i := range doc.ModelPricing {
+		if doc.ModelPricing[i].Models[0] == "Studio" {
+			doc.ModelPricing[i].PerRequestPrice = new(0.35)
+		}
+	}
+	doc.ModelMapping["custom"]["Film"] = "Edited"
+	body, err := json.Marshal(doc)
+	require.NoError(t, err)
+	edited := pricingResponse(t, pricingHTTP(router, "PUT", transferURL, string(body)), 200)
+	require.JSONEq(t, `{"added":0,"modified":2,"removed":0}`, string(edited.Data))
+	require.Equal(t, "studio", repo.submitted.ModelMapping["custom"]["film"])
+}

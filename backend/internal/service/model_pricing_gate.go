@@ -41,6 +41,9 @@ type modelPricingGate struct {
 	model           string
 	forwardModel    string
 	priceReadFailed bool
+	ambiguousID     string
+	checkUpstreamID bool
+	primaryPriced   bool
 
 	mu   sync.Mutex
 	memo map[string]bool
@@ -108,7 +111,16 @@ func withModelPricingGate(ctx context.Context, cfg *config.Config, resolver *Mod
 		gate.priceReadFailed = true
 		return context.WithValue(ctx, modelPricingGateCtxKey{}, gate)
 	}
-	if gate.billable(ctx, requested) || gate.billable(ctx, forward) {
+	for _, id := range []string{requested, forward} {
+		_, _, ambiguous := resolver.customCards(billingPricingContext(ctx), PricingInput{Model: id, GroupID: gate.groupID(), Group: gate.group})
+		if ambiguous {
+			gate.ambiguousID = id
+			return context.WithValue(ctx, modelPricingGateCtxKey{}, gate)
+		}
+	}
+	gate.primaryPriced = gate.billable(ctx, requested) || gate.billable(ctx, forward)
+	gate.checkUpstreamID = mapping.BillingModelSource == BillingModelSourceUpstream
+	if gate.primaryPriced && !gate.checkUpstreamID {
 		return ctx
 	}
 	return context.WithValue(ctx, modelPricingGateCtxKey{}, gate)
@@ -120,7 +132,7 @@ func (g *modelPricingGate) billable(ctx context.Context, model string) bool {
 	if model == "" {
 		return false
 	}
-	key := strings.ToLower(model)
+	key := model
 	g.mu.Lock()
 	priced, ok := g.memo[key]
 	g.mu.Unlock()
@@ -149,18 +161,33 @@ func (g *modelPricingGate) groupID() *int64 {
 
 // accountBillable 判断账号把请求映射后的上游模型能否定价（composite 路由出的具体模型同样算）。
 func (g *modelPricingGate) accountBillable(ctx context.Context, account *Account) bool {
-	if g.priceReadFailed {
+	if g.priceReadFailed || g.ambiguousID != "" {
 		return false
 	}
+	if g.checkUpstreamID {
+		model := g.forwardModel
+		if routed, ok := ResolvedUpstreamModelFromContext(ctx); ok && routed != "" {
+			model = routed
+		}
+		if upstream := accountUpstreamBillingModel(account, model); upstream != "" {
+			_, _, ambiguous := g.resolver.customCards(billingPricingContext(ctx), PricingInput{Model: upstream, Group: g.group, GroupID: g.groupID()})
+			if ambiguous {
+				return false
+			}
+		}
+		if g.primaryPriced {
+			return true
+		}
+	}
 	models := []string{g.forwardModel}
-	if routed, ok := ResolvedUpstreamModelFromContext(ctx); ok && !strings.EqualFold(routed, g.forwardModel) {
+	if routed, ok := ResolvedUpstreamModelFromContext(ctx); ok && routed != g.forwardModel {
 		models = append(models, routed)
 	}
 	for _, model := range models {
 		if g.billable(ctx, model) {
 			return true
 		}
-		if upstream := accountUpstreamBillingModel(account, model); upstream != "" && !strings.EqualFold(upstream, model) && g.billable(ctx, upstream) {
+		if upstream := accountUpstreamBillingModel(account, model); upstream != "" && upstream != model && g.billable(ctx, upstream) {
 			return true
 		}
 	}
@@ -230,7 +257,7 @@ func ModelPricingGateBlocked(ctx context.Context) (string, bool) {
 	if gate == nil {
 		return "", false
 	}
-	return gate.model, gate.vetoed.Load() > 0 && gate.admitted.Load() == 0
+	return gate.model, gate.ambiguousID != "" || (gate.vetoed.Load() > 0 && gate.admitted.Load() == 0)
 }
 
 // ModelPricingTemporarilyUnavailable distinguishes a failed read from an unpriced model.
@@ -240,6 +267,16 @@ func ModelPricingTemporarilyUnavailable(ctx context.Context) bool {
 	}
 	gate, _ := ctx.Value(modelPricingGateCtxKey{}).(*modelPricingGate)
 	return gate != nil && gate.priceReadFailed
+}
+
+// ModelPricingCaseError returns an actionable rejection instead of a guessed quote.
+func ModelPricingCaseError(ctx context.Context) error {
+	if ctx != nil {
+		if g, ok := ctx.Value(modelPricingGateCtxKey{}).(*modelPricingGate); ok && g != nil && g.ambiguousID != "" {
+			return ambiguousModelIDError(g.ambiguousID)
+		}
+	}
+	return nil
 }
 
 // ModelPricingUnavailableMessage reports a model for which no price is configured.

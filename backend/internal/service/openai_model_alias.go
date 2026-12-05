@@ -140,7 +140,7 @@ func appendUsageBillingModelCandidate(candidates []string, seen map[string]struc
 		if candidate == "" {
 			return
 		}
-		key := strings.ToLower(candidate)
+		key := candidate
 		if _, ok := seen[key]; ok {
 			return
 		}
@@ -149,10 +149,10 @@ func appendUsageBillingModelCandidate(candidates []string, seen map[string]struc
 	}
 
 	add(trimmed)
-	if canonical := canonicalizeOpenAIModelAliasSpelling(trimmed); canonical != "" {
+	if canonical := canonicalizeOpenAIModelAliasSpelling(trimmed); canonical != "" && !strings.EqualFold(trimmed, canonical) {
 		add(canonical)
 	}
-	if normalized := normalizeKnownOpenAICodexModel(trimmed); normalized != "" {
+	if normalized := normalizeKnownOpenAICodexModel(trimmed); normalized != "" && !strings.EqualFold(trimmed, normalized) {
 		add(normalized)
 	}
 	return candidates

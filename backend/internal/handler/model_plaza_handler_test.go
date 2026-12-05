@@ -341,3 +341,14 @@ func TestToModelPlazaGroupDTO_PreservesVideoPerSecondPricing(t *testing.T) {
 }
 
 func testPtr(v float64) *float64 { return &v }
+
+func TestAvailablePlazaModelsPreservesCaseAndVisibility(t *testing.T) {
+	a := service.PlazaModel{Name: "Studio", Platform: "custom", PricingSource: "upper"}
+	b := service.PlazaModel{Name: "studio", Platform: "custom", PricingSource: "lower"}
+	require.Equal(t, []service.PlazaModel{a, b}, availablePlazaModels([]service.PlazaModel{b, a}, "custom", []string{"studio", "Studio", "STUDIO"}))
+	require.Equal(t, []service.PlazaModel{b}, availablePlazaModels([]service.PlazaModel{a, b}, "custom", []string{"studio"}))
+	legacy := a
+	legacy.Name = "studio"
+	require.Equal(t, []service.PlazaModel{legacy}, availablePlazaModels([]service.PlazaModel{a}, "custom", []string{"studio"}))
+	require.Empty(t, availablePlazaModels([]service.PlazaModel{a, b}, "custom", []string{"STUDIO"}))
+}

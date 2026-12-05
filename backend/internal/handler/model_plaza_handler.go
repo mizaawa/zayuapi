@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"log/slog"
+	"sort"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -201,12 +202,7 @@ func (h *ModelPlazaHandler) filterGroupsByAccountModels(ctx context.Context, gro
 		}
 		allowedModels := h.modelsForGroupPlatform(ctx, &groupID, platform, group.ModelsListConfig)
 
-		models := make([]service.PlazaModel, 0, len(group.Models))
-		for _, model := range group.Models {
-			if model.Platform == platform && modelIDAllowed(allowedModels, model.Name) {
-				models = append(models, model)
-			}
-		}
+		models := availablePlazaModels(group.Models, platform, allowedModels)
 		if len(models) == 0 {
 			continue
 		}
@@ -214,6 +210,51 @@ func (h *ModelPlazaHandler) filterGroupsByAccountModels(ctx context.Context, gro
 		filtered = append(filtered, group)
 	}
 	return filtered
+}
+
+// Publish only spellings an account (and any group allowlist) actually exposes.
+// For a legacy single price spelling, show its price under the routable ID,
+// without widening the allowlist or guessing when two distinct cards exist.
+func availablePlazaModels(cards []service.PlazaModel, platform string, allowed []string) []service.PlazaModel {
+	names := map[string][]string{}
+	for _, raw := range allowed {
+		id := strings.TrimSpace(raw)
+		if id != "" && !strings.HasSuffix(id, "*") {
+			key := strings.ToLower(id)
+			names[key] = append(names[key], id)
+		}
+	}
+	counts := map[string]int{}
+	for _, m := range cards {
+		if m.Platform == platform {
+			counts[strings.ToLower(m.Name)]++
+		}
+	}
+	seen := map[string]bool{}
+	var out []service.PlazaModel
+	add := func(m service.PlazaModel, name string) {
+		if !seen[name] {
+			seen[name] = true
+			m.Name = name
+			out = append(out, m)
+		}
+	}
+	for _, m := range cards {
+		if m.Platform != platform {
+			continue
+		}
+		if modelIDAllowed(allowed, m.Name) {
+			add(m, m.Name)
+		}
+		key := strings.ToLower(m.Name)
+		if counts[key] == 1 {
+			for _, id := range names[key] {
+				add(m, id)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 func (h *ModelPlazaHandler) modelsForGroupPlatform(

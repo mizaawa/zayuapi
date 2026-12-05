@@ -631,20 +631,23 @@ func TestSupportedModels_CrossPlatformPricingDoesNotBleed(t *testing.T) {
 	require.Equal(t, "claude-sonnet-4-6", got[0].Name)
 }
 
-func TestSupportedModels_CaseInsensitiveDedup(t *testing.T) {
-	// 两行定价用不同大小写定义了同一模型，结果应去重为 1 条；首次出现的原始大小写保留。
+func TestSupportedModels_PreservesConfiguredCaseVariants(t *testing.T) {
+	// A wildcard mapping must not merge differently cased concrete price IDs.
 	ch := &Channel{
 		ModelPricing: []ChannelModelPricing{
 			{ID: 1, Platform: "openai", Models: []string{"GPT-4o"}},
 			{ID: 2, Platform: "openai", Models: []string{"gpt-4o"}},
 		},
 		ModelMapping: map[string]map[string]string{
-			"openai": {"gpt-*": "x"},
+			"openai": {"gpt-*": "*"},
 		},
 	}
 	got := ch.SupportedModels()
-	require.Len(t, got, 1)
+	require.Len(t, got, 2)
 	require.Equal(t, "GPT-4o", got[0].Name)
+	require.Equal(t, int64(1), got[0].Pricing.ID)
+	require.Equal(t, "gpt-4o", got[1].Name)
+	require.Equal(t, int64(2), got[1].Pricing.ID)
 }
 
 func TestSupportedModels_EmptyPlatformMapping(t *testing.T) {

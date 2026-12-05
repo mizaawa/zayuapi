@@ -162,17 +162,16 @@ func validPricingPattern(model string) bool {
 }
 
 type pricingPattern struct {
-	path, prefix string
-	wildcard     bool
+	path, prefix, folded string
+	wildcard             bool
 }
 
 func newPricingPattern(path, name string, card bool) pricingPattern {
-	name = strings.ToLower(name)
-	if card && strings.HasPrefix(name, "claude-") {
-		name = strings.ReplaceAll(name, ".", "-")
-	} // billing cache aliases
+	if card {
+		name = service.PricingModelID(name)
+	}
 	prefix, wild := strings.CutSuffix(name, "*")
-	return pricingPattern{path, prefix, wild}
+	return pricingPattern{path: path, prefix: prefix, folded: strings.ToLower(prefix), wildcard: wild}
 }
 func (s *pricingSource) patterns(path string, patterns []pricingPattern, keys bool) error {
 	// The service also checks conflicts inside the transaction. Bound its pairwise
@@ -180,10 +179,21 @@ func (s *pricingSource) patterns(path string, patterns []pricingPattern, keys bo
 	if len(patterns) > 2048 {
 		return s.invalid(path, "too many model patterns per platform (maximum 2048)")
 	}
-	slices.SortStableFunc(patterns, func(a, b pricingPattern) int { return cmp.Compare(a.prefix, b.prefix) })
+	slices.SortStableFunc(patterns, func(a, b pricingPattern) int {
+		if n := cmp.Compare(a.folded, b.folded); n != 0 {
+			return n
+		}
+		if a.wildcard != b.wildcard {
+			if a.wildcard {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(a.prefix, b.prefix)
+	})
 	for i := 1; i < len(patterns); i++ {
 		a, b := patterns[i-1], patterns[i]
-		if a.prefix == b.prefix || a.wildcard && strings.HasPrefix(b.prefix, a.prefix) {
+		if a.prefix == b.prefix || a.wildcard && strings.HasPrefix(b.folded, a.folded) {
 			if s.offset(a.path) > s.offset(b.path) {
 				a, b = b, a
 			}

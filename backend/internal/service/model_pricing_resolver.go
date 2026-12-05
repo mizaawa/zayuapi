@@ -16,6 +16,7 @@ const (
 
 // ResolvedPricing 统一定价解析结果
 type ResolvedPricing struct {
+	ambiguousModelID bool // do not guess a custom price or fall back to the public catalog
 	// Mode 计费模式
 	Mode BillingMode
 
@@ -69,17 +70,15 @@ type PricingInput struct {
 // Resolve 解析模型定价。
 // Group pricing takes precedence over channel pricing and built-in prices.
 func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) *ResolvedPricing {
-	var chPricing *ChannelModelPricing
-	pricingSource := PricingSourceChannel
-	if input.Group != nil && (input.GroupID == nil || *input.GroupID == input.Group.ID) {
-		chPricing = input.Group.GetModelPricing(input.Model)
-		if chPricing != nil {
-			pricingSource = PricingSourceGroup
-		}
+	group, channel, ambiguous := r.customCards(ctx, input)
+	if ambiguous {
+		return &ResolvedPricing{Mode: BillingModeToken, Source: PricingSourceChannel, ambiguousModelID: true}
 	}
-	if chPricing == nil && input.GroupID != nil && r.channelService != nil {
-		chPricing = r.channelService.GetChannelModelPricing(ctx, *input.GroupID, input.Model)
+	chPricing, pricingSource := channel, PricingSourceChannel
+	if group != nil {
+		chPricing, pricingSource = group, PricingSourceGroup
 	}
+	chPricing = cloneModelCard(chPricing)
 	chPricing = effectiveTokenCard(ctx, chPricing)
 	if chPricing != nil {
 		mode := chPricing.BillingMode
@@ -128,27 +127,33 @@ func (g *Group) GetModelPricing(model string) *ChannelModelPricing {
 }
 
 func matchPlatformModelPricing(entries []ChannelModelPricing, platform, model string) *ChannelModelPricing {
-	model = normalizeChannelPricingModelName(model)
-	var wildcard *ChannelModelPricing
-	for i := range entries {
-		pricing := &entries[i]
-		if pricing.Platform != "" && !isPlatformPricingMatch(platform, pricing.Platform) {
+	m := scanModelPrices(entries, model, func(p string) bool { return p == "" || isPlatformPricingMatch(platform, p) })
+	return cloneModelCard(m.card(m.spellings))
+}
+
+func (r *ModelPricingResolver) customCards(ctx context.Context, input PricingInput) (override, channel *ChannelModelPricing, ambiguous bool) {
+	var g, c modelPriceMatches
+	if input.Group != nil && (input.GroupID == nil || *input.GroupID == input.Group.ID) {
+		g = groupPriceMatches(input.Group, input.Model)
+	}
+	if input.GroupID != nil && r.channelService != nil {
+		c = r.channelService.channelPriceMatches(ctx, *input.GroupID, input.Model)
+	}
+	return selectModelCards(g, c)
+}
+
+func (r *ModelPricingResolver) rejectAmbiguousMediaIDs(ctx context.Context, key *APIKey, ids ...string) error {
+	if r == nil || key == nil {
+		return nil
+	}
+	for _, id := range ids {
+		if id == "" {
 			continue
 		}
-		for _, pattern := range pricing.Models {
-			pattern = normalizeChannelPricingModelName(pattern)
-			if pattern == model {
-				cloned := pricing.Clone()
-				return &cloned
-			}
-			if wildcard == nil && strings.HasSuffix(pattern, "*") && strings.HasPrefix(model, strings.TrimSuffix(pattern, "*")) {
-				wildcard = pricing
-			}
+		_, _, ambiguous := r.customCards(ctx, PricingInput{Model: id, Group: key.Group, GroupID: key.GroupID})
+		if ambiguous {
+			return &MediaRequestValidationError{Err: ambiguousModelIDError(id)}
 		}
-	}
-	if wildcard != nil {
-		cloned := wildcard.Clone()
-		return &cloned
 	}
 	return nil
 }

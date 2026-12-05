@@ -131,7 +131,7 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 		platform string
 		name     string
 	}
-	// modelIdx[groupID][platform+lowercase(modelName)] = index into byGroup[groupID].Models
+	// modelIdx[groupID][platform+originalModelName] = index into byGroup[groupID].Models
 	modelIdx := make(map[int64]map[modelKey]int, len(groups))
 	groupModels := make(map[int64][]SupportedModel, len(groups))
 	for _, gid := range order {
@@ -169,9 +169,7 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 				modelIdx[gid] = idx
 			}
 			g := groupEnt[gid]
-			candidates := make([]SupportedModel, 0, len(supported)+len(groupModels[gid]))
-			candidates = append(candidates, supported...)
-			candidates = append(candidates, groupModels[gid]...)
+			candidates := plazaModelCandidates(supported, groupModels[gid])
 			lookup := newEmptyChannelCache()
 			expandPricingToCache(lookup, ch, gid, pg.Platform)
 			if ch.BillingModelSource != BillingModelSourceRequested {
@@ -188,11 +186,15 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 				billingModel := m.Name
 				// Upstream model names are unknown until a request is routed. Keep
 				// the existing mapped-model estimate for upstream billing sources.
-				if mapped := lookupMappingAcrossPlatforms(lookup, gid, pg.Platform, strings.ToLower(m.Name)); mapped != "" && !strings.HasSuffix(mapped, wildcardSuffix) {
+				if mapped := lookupMappingAcrossPlatforms(lookup, gid, pg.Platform, m.Name); mapped != "" && !strings.HasSuffix(mapped, wildcardSuffix) {
 					billingModel = mapped
 				}
 				var pricing, original *ChannelModelPricing
-				if matched := lookupPricingAcrossPlatforms(lookup, gid, pg.Platform, billingModel); matched != nil {
+				override, matched, ambiguous := selectModelCards(groupPriceMatches(g, billingModel), lookup.priceMatches(gid, pg.Platform, billingModel))
+				if ambiguous {
+					continue
+				}
+				if matched != nil {
 					clone := matched.Clone()
 					pricing = &clone
 					if plazaHasConfiguredPrice(pricing) {
@@ -209,8 +211,8 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 					reference = s.plazaReferencePricing(billingModel, pricing)
 				}
 				source := "channel"
-				if override := g.GetModelPricing(billingModel); override != nil {
-					pricing, source = override, "group"
+				if override != nil {
+					pricing, source = cloneModelCard(override), "group"
 				} else if original == nil && reference != nil {
 					pricing, source = reference, "reference"
 				}
@@ -228,7 +230,7 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 					OfficialPricing: original, ReferencePricing: reference, PricingSource: source,
 					PricingCurrency: ch.PricingCurrency(m.Platform),
 				}
-				key := modelKey{platform: m.Platform, name: strings.ToLower(m.Name)}
+				key := modelKey{platform: m.Platform, name: m.Name}
 				if at, seen := idx[key]; seen {
 					existing := pg.Models[at]
 					// Never splice an original price or currency from another channel
@@ -250,11 +252,14 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 		pg := byGroup[gid]
 		g := groupEnt[gid]
 		idx := modelIdx[gid]
-		if idx == nil {
+		unbound := groupModels[gid]
+		if idx != nil {
+			unbound = nil
+		} else {
 			idx = make(map[modelKey]int)
 		}
-		for _, m := range groupModels[gid] {
-			key := modelKey{platform: m.Platform, name: strings.ToLower(m.Name)}
+		for _, m := range unbound {
+			key := modelKey{platform: m.Platform, name: m.Name}
 			if _, seen := idx[key]; seen {
 				continue
 			}
@@ -292,6 +297,33 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 		return out[i].ID < out[j].ID
 	})
 	return out, nil
+}
+
+// A differently capitalized group override of a legacy single channel card does not
+// invent a second model. If either scope explicitly names variants, preserve them all.
+func plazaModelCandidates(channel, group []SupportedModel) []SupportedModel {
+	if len(group) == 0 {
+		return channel
+	}
+	type key struct{ platform, folded string }
+	families := func(models []SupportedModel) map[key]modelSpellings {
+		out := make(map[key]modelSpellings, len(models))
+		for _, m := range models {
+			k := key{m.Platform, strings.ToLower(m.Name)}
+			out[k] = out[k].with(m.Name)
+		}
+		return out
+	}
+	cf, gf := families(channel), families(group)
+	out := append([]SupportedModel(nil), channel...)
+	for _, m := range group {
+		k := key{m.Platform, strings.ToLower(m.Name)}
+		if c := cf[k]; c.first != "" && !c.split && !gf[k].split {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // plazaImageDisplayPricing 为图片计费模型合成展示定价，使档位价与实收口径一致：

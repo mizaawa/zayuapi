@@ -149,11 +149,12 @@ func (s *GatewayService) WorkbenchMediaCapabilities(ctx context.Context, g *Grou
 	if g == nil {
 		return nil
 	}
-	var channel *ChannelModelPricing
+	var matches modelPriceMatches
 	if s != nil && s.channelService != nil {
-		channel = s.channelService.GetChannelModelPricing(ctx, g.ID, model)
+		matches = s.channelService.channelPriceMatches(ctx, g.ID, model)
 	}
-	return effectiveMediaCapabilities(g.GetModelPricing(model), channel)
+	group, channel, _ := selectModelCards(groupPriceMatches(g, model), matches)
+	return effectiveMediaCapabilities(group, channel)
 }
 func (s *OpenAIGatewayService) admissionCapabilities(ctx context.Context, key *APIKey, card *videoAdmissionCard) *MediaCapabilities {
 	if card == nil || card.pricing == nil {
@@ -162,7 +163,7 @@ func (s *OpenAIGatewayService) admissionCapabilities(ctx context.Context, key *A
 	p := card.pricing
 	var ch *ChannelModelPricing
 	if p.Source == PricingSourceGroup && s.resolver != nil && s.resolver.channelService != nil && key != nil && key.Group != nil {
-		ch = s.resolver.channelService.GetChannelModelPricing(ctx, key.Group.ID, card.model)
+		_, ch, _ = s.resolver.customCards(ctx, PricingInput{Model: card.model, GroupID: &key.Group.ID, Group: key.Group})
 	}
 	return effectiveMediaCapabilities(p.channelPricing, ch)
 }
@@ -172,6 +173,9 @@ func (s *OpenAIGatewayService) admissionCapabilities(ctx context.Context, key *A
 func (s *OpenAIGatewayService) validateImageResolution(ctx context.Context, key *APIKey, models []string, size string) error {
 	key = s.apiKeyWithFreshGroupMediaPricing(ctx, key)
 	card := s.resolveVideoPricing(ctx, key, models, nil)
+	if card.pricing != nil && card.pricing.ambiguousModelID {
+		return &MediaRequestValidationError{Err: ambiguousModelIDError(card.model)}
+	}
 	caps := s.admissionCapabilities(ctx, key, card)
 	if caps == nil || caps.Resolutions == nil {
 		return nil

@@ -72,6 +72,9 @@ func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAI
 		return nil, errors.New("media usage result is required")
 	}
 	copyInput := *input
+	if err := s.resolver.rejectAmbiguousMediaIDs(ctx, input.APIKey, input.OriginalModel, input.ChannelMappedModel); err != nil {
+		return nil, err
+	}
 	if isVideoUsageResult(input.Result) {
 		copyInput.APIKey = s.apiKeyWithFreshGroupMediaPricing(ctx, input.APIKey)
 		card := s.resolveVideoPricing(ctx, copyInput.APIKey, openAIUsageBillingModels(input), input.Account)
