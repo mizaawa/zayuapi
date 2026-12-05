@@ -1,5 +1,25 @@
 <template>
-  <div class="plaza-pricing-table overflow-x-auto">
+  <div v-if="mediaGroup" class="divide-y divide-gray-100 dark:divide-dark-700" data-media-catalog>
+    <article v-for="m in sortedModels" :key="m.platform + ':' + m.name" class="grid items-start gap-3 px-4 py-4 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(12rem,0.85fr)] sm:px-5">
+      <div class="min-w-0">
+        <h4 class="break-words font-semibold text-gray-900 dark:text-gray-50">{{ m.name }}</h4>
+        <dl class="mt-2 flex flex-wrap gap-1.5 text-xs">
+          <div v-for="fact in mediaFacts(m)" :key="fact.label" class="inline-flex gap-1 rounded-md bg-gray-100 px-2 py-1 dark:bg-dark-700">
+            <dt class="text-gray-500 dark:text-dark-400">{{ fact.label }}</dt><dd>{{ fact.value }}</dd>
+          </div>
+        </dl>
+      </div>
+      <div class="rounded-lg bg-primary-50/70 px-3 py-2 text-xs dark:bg-primary-900/15">
+        <h5 class="mb-1 font-medium text-primary-700 dark:text-primary-300">{{ t('modelPlaza.table.paidPrice') }}</h5>
+        <VideoClipPrices v-if="m.pricing?.billing_mode === BILLING_MODE_VIDEO_PER_REQUEST" :pricing="m.pricing" :symbol="displayCurrency(m, false).symbol" :multiplier="requestRate(m)" :unit="perUnitSuffix(m)" />
+        <dl v-else-if="mediaPriceRows(m).length" class="space-y-1">
+          <div v-for="row in mediaPriceRows(m)" :key="row.label" class="flex flex-wrap justify-between gap-2"><dt>{{ row.label }}</dt><dd class="font-mono">{{ row.amount }}</dd></div>
+        </dl>
+        <span v-else class="text-gray-500">{{ t('videoClipPricing.priceUnavailable') }}</span>
+      </div>
+    </article>
+  </div>
+  <div v-else class="plaza-pricing-table overflow-x-auto">
     <table class="w-full min-w-[860px] table-fixed border-collapse text-sm tabular-nums">
       <colgroup>
         <col class="w-[22%]" />
@@ -233,6 +253,7 @@ import type { PlazaModel, PlazaOfficialPricing } from '@/api/modelPlaza'
 import type { UserPricingInterval } from '@/api/channels'
 
 const props = defineProps<{
+  mediaGroup?: boolean
   models: PlazaModel[]
   /** 分组平台;Composite 分组里与分组平台不同的模型会标出各自平台。 */
   platform?: string
@@ -249,6 +270,27 @@ const props = defineProps<{
 
 const { t } = useI18n()
 
+function mediaFacts(m: PlazaModel) {
+  const cap = m.media_capabilities, unlimited = t('admin.channels.form.unlimited')
+  const opts = (arr?: string[] | null) => arr == null ? unlimited : arr.join(' / ') || t('videoWorkbench.notSupported')
+  const count = (n?: number | null) => n == null ? unlimited : n === 0 ? t('videoWorkbench.notSupported') : String(n)
+  const facts = [{ label:t('videoWorkbench.resolution'), value:opts(cap?.resolutions) }]
+  if (isVideoMode(billingMode(m))) {
+    const tiers = cap?.duration_tiers ?? [], rangedMax = tiers.length && tiers.every(t => t.end != null) ? Math.max(...tiers.map(t => t.end!)) : null
+    const max = cap?.max_seconds ?? rangedMax
+    facts.push({label:t('videoWorkbench.aspectRatio'),value:opts(cap?.ratios)}, {label:t('videoWorkbench.images'),value:count(cap?.max_images)}, {label:t('videoWorkbench.audios'),value:count(cap?.max_audios)}, {label:t('videoWorkbench.duration'),value:max == null ? unlimited : t('videoWorkbench.seconds',{count:max})})
+  }
+  return facts
+}
+function mediaPriceRows(m: PlazaModel) {
+  const pricing = m.pricing
+  if (!pricing) return []
+  if (isTokenMode(billingMode(m))) return [{label:t('modelPlaza.table.output'),amount:paidPerMillion(m,pricing.output_price)+' '+t('modelPlaza.table.unitPerMillion')}]
+  const allowed = m.media_capabilities?.resolutions
+  const rows = requestIntervals(m).filter(iv => allowed == null || allowed.some(r => r.toLowerCase() === iv.tier_label?.toLowerCase())).map(iv => ({label:tierLabel(iv),amount:paidRequestPrice(m,iv.per_request_price)+' '+perUnitSuffix(m)}))
+  if (!rows.length && pricing.per_request_price != null) rows.push({label:billingModeLabel(m),amount:paidRequestPrice(m,pricing.per_request_price)+' '+perUnitSuffix(m)})
+  return rows
+}
 const PER_MILLION = 1_000_000
 
 /**

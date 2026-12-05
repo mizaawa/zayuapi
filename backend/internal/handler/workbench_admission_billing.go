@@ -37,7 +37,7 @@ func (h *OpenAIGatewayHandler) prechargeWorkbench(c *gin.Context, body []byte, p
 		}
 		model, size, count, capability = parsed.Model, parsed.Size, parsed.N, parsed.RequiredCapability
 		if parsed.Resolution != "" {
-			size = parsed.SizeTier
+			size = parsed.Resolution
 		}
 		ctx = service.WithOpenAIImagesEndpoint(service.WithOpenAIImageGenerationIntent(ctx))
 	}

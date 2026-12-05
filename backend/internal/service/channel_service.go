@@ -670,6 +670,9 @@ func validatePricingEntries(pricing []ChannelModelPricing) error {
 // validatePricingBillingMode 校验计费模式配置：按次/图片模式必须配价格或区间，所有价格字段不能为负，区间至少有一个价格字段。
 func validatePricingBillingMode(pricing []ChannelModelPricing) error {
 	for _, p := range pricing {
+		if err := p.ValidateMediaLimits(); err != nil {
+			return infraerrors.BadRequest("INVALID_MEDIA_LIMITS", err.Error())
+		}
 		if err := p.ValidateTimeWindows(); err != nil {
 			return infraerrors.BadRequest("INVALID_TOKEN_TIME_WINDOW", err.Error())
 		}

@@ -67,6 +67,7 @@ type channelModelPricingRequest struct {
 	ImageInputPrice  *float64                   `json:"image_input_price" binding:"omitempty,min=0"`
 	ImageOutputPrice *float64                   `json:"image_output_price" binding:"omitempty,min=0"`
 	PerRequestPrice  *float64                   `json:"per_request_price" binding:"omitempty,min=0"`
+	MediaLimits      *service.MediaLimits       `json:"media_limits,omitempty"`
 	TimeWindows      []service.TokenPriceWindow `json:"time_windows,omitempty"`
 	Intervals        []pricingIntervalRequest   `json:"intervals"`
 }
@@ -122,6 +123,7 @@ type channelModelPricingResponse struct {
 	ImageInputPrice  *float64                   `json:"image_input_price"`
 	ImageOutputPrice *float64                   `json:"image_output_price"`
 	PerRequestPrice  *float64                   `json:"per_request_price"`
+	MediaLimits      *service.MediaLimits       `json:"media_limits,omitempty"`
 	TimeWindows      []service.TokenPriceWindow `json:"time_windows,omitempty"`
 	Intervals        []pricingIntervalResponse  `json:"intervals"`
 }
@@ -232,9 +234,9 @@ func pricingToResponse(p *service.ChannelModelPricing) channelModelPricingRespon
 		CacheReadPrice:   p.CacheReadPrice,
 		ImageInputPrice:  p.ImageInputPrice,
 		ImageOutputPrice: p.ImageOutputPrice,
-		TimeWindows:      p.TimeWindows,
-		PerRequestPrice:  p.PerRequestPrice,
-		Intervals:        intervals,
+		MediaLimits:      p.MediaLimits, TimeWindows: p.TimeWindows,
+		PerRequestPrice: p.PerRequestPrice,
+		Intervals:       intervals,
 	}
 }
 
@@ -289,9 +291,9 @@ func pricingRequestToService(reqs []channelModelPricingRequest) []service.Channe
 			CacheReadPrice:   r.CacheReadPrice,
 			ImageInputPrice:  r.ImageInputPrice,
 			ImageOutputPrice: r.ImageOutputPrice,
-			TimeWindows:      r.TimeWindows,
-			PerRequestPrice:  r.PerRequestPrice,
-			Intervals:        intervals,
+			MediaLimits:      r.MediaLimits, TimeWindows: r.TimeWindows,
+			PerRequestPrice: r.PerRequestPrice,
+			Intervals:       intervals,
 		})
 	}
 	return result

@@ -69,7 +69,7 @@ func portablePriceCards(prices []service.ChannelModelPricing, stats bool) []chan
 			Platform: p.Platform, Models: nonNilPricingSlice(p.Models), BillingMode: string(p.BillingMode),
 			InputPrice: p.InputPrice, OutputPrice: p.OutputPrice, CacheWritePrice: p.CacheWritePrice, CacheReadPrice: p.CacheReadPrice,
 			ImageInputPrice: p.ImageInputPrice, ImageOutputPrice: p.ImageOutputPrice, PerRequestPrice: p.PerRequestPrice,
-			TimeWindows: p.TimeWindows, Intervals: make([]pricingIntervalRequest, 0, len(p.Intervals)),
+			MediaLimits: p.MediaLimits, TimeWindows: p.TimeWindows, Intervals: make([]pricingIntervalRequest, 0, len(p.Intervals)),
 		}
 		// The empty legacy stats platform matches all platforms; do not rewrite it.
 		if card.Platform == "" && !stats {

@@ -1,5 +1,11 @@
 export default {
   videoWorkbench: {
+    noReferenceVideo: "不支持参考视频。",
+    notSupported: "不支持",
+    referenceCount: "已选 {used} / 最多 {max}",
+    noCountLimit: "模型未限制数量",
+    tooLong: "超过模型时长上限：最多 {max} 秒。",
+    durationGap: "当前分辨率支持：{ranges}。",
     protocol: '图片与视频协议', protocolSelect: '协议选择', protocolCompatible: '默认兼容协议',
     protocolHint: '按上游文档选择协议。默认兼容协议原样转发请求字段；Sora 使用 seconds/size 参数；8yes 的分辨率由模型名称决定。',
     title: '视频工作台', navLabel: '视频生成', workbench: '工作台', tasks: '任务列表',

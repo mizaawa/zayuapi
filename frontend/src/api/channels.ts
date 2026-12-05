@@ -39,6 +39,7 @@ export interface UserPricingInterval extends VideoClipDuration {
 }
 
 export interface UserSupportedModelPricing {
+  media_limits?: import('@/utils/mediaCapabilities').MediaLimits
   time_windows?: TokenWindow[]
   billing_mode: BillingMode
   input_price: number | null

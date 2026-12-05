@@ -67,7 +67,7 @@ func batchLoadAccountStatsModelPricing(ctx context.Context, q dbExec, ruleIDs []
 
 	rows, err := q.QueryContext(ctx,
 		`SELECT id, rule_id, platform, models, billing_mode, input_price, output_price,
-		        cache_write_price, cache_read_price, image_output_price, per_request_price, image_input_price, time_windows, created_at, updated_at
+		        cache_write_price, cache_read_price, image_output_price, per_request_price, image_input_price, time_windows, media_limits, created_at, updated_at
 		 FROM channel_account_stats_model_pricing WHERE rule_id = ANY($1) ORDER BY rule_id, id`,
 		pq.Array(ruleIDs),
 	)
@@ -84,7 +84,7 @@ func batchLoadAccountStatsModelPricing(ctx context.Context, q dbExec, ruleIDs []
 		if err := rows.Scan(
 			&p.ID, &ruleID, &p.Platform, &modelsJSON, &p.BillingMode,
 			&p.InputPrice, &p.OutputPrice, &p.CacheWritePrice, &p.CacheReadPrice,
-			&p.ImageOutputPrice, &p.PerRequestPrice, &p.ImageInputPrice, (*storedTimeWindows)(&p.TimeWindows), &p.CreatedAt, &p.UpdatedAt,
+			&p.ImageOutputPrice, &p.PerRequestPrice, &p.ImageInputPrice, (*storedTimeWindows)(&p.TimeWindows), storedMediaLimits{&p.MediaLimits}, &p.CreatedAt, &p.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan account stats model pricing: %w", err)
 		}
@@ -169,11 +169,11 @@ func createAccountStatsModelPricingTx(ctx context.Context, tx *sql.Tx, ruleID in
 	}
 	platform := pricing.Platform
 	err = tx.QueryRowContext(ctx,
-		`INSERT INTO channel_account_stats_model_pricing (rule_id, platform, models, billing_mode, input_price, output_price, cache_write_price, cache_read_price, image_output_price, per_request_price, image_input_price, time_windows)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id, created_at, updated_at`,
+		`INSERT INTO channel_account_stats_model_pricing (rule_id, platform, models, billing_mode, input_price, output_price, cache_write_price, cache_read_price, image_output_price, per_request_price, image_input_price, time_windows, media_limits)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id, created_at, updated_at`,
 		ruleID, platform, modelsJSON, billingMode,
 		pricing.InputPrice, pricing.OutputPrice, pricing.CacheWritePrice, pricing.CacheReadPrice,
-		pricing.ImageOutputPrice, pricing.PerRequestPrice, pricing.ImageInputPrice, storedTimeWindows(pricing.TimeWindows),
+		pricing.ImageOutputPrice, pricing.PerRequestPrice, pricing.ImageInputPrice, storedTimeWindows(pricing.TimeWindows), storedMediaLimits{&pricing.MediaLimits},
 	).Scan(&pricing.ID, &pricing.CreatedAt, &pricing.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("insert account stats model pricing: %w", err)

@@ -24,6 +24,7 @@ export interface PricingInterval extends VideoClipDuration {
 }
 
 export interface ChannelModelPricing {
+  media_limits?: import('@/utils/mediaCapabilities').MediaLimits
   time_windows?: TokenWindow[]
   id?: number
   platform: string

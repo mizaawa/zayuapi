@@ -43,11 +43,11 @@
 
         <div class="parameters-column">
           <div v-for="kind in mediaKinds" :key="kind.id" class="reference-field">
-            <div class="field-title"><span>{{ t(`videoWorkbench.${kind.id}`) }}</span><span>{{ references[kind.id].length }} / {{ referenceLimit(kind.id) }}</span></div>
-            <div class="reference-strip" :data-reference-kind="kind.id" @dragover.prevent @drop.prevent="kind.id === 'images' && onImageDrop($event)">
+            <div class="field-title"><span>{{ t(`videoWorkbench.${kind.id}`) }}</span><span>{{ referenceLimit(kind.id) === 0 ? t('videoWorkbench.notSupported') : Number.isFinite(referenceLimit(kind.id)) ? t('videoWorkbench.referenceCount', { used: references[kind.id].length, max: referenceLimit(kind.id) }) : t('videoWorkbench.noCountLimit') }}</span></div>
+            <div v-if="referenceLimit(kind.id) > 0 || references[kind.id].length" class="reference-strip" :data-reference-kind="kind.id" @dragover.prevent @drop.prevent="kind.id === 'images' && onImageDrop($event)">
               <div v-for="(reference, index) in references[kind.id]" :key="reference.id" class="reference-item" :title="reference.name">
                 <img v-if="kind.id === 'images' && reference.file" :src="reference.url" :alt="reference.name" />
-                <template v-else><Icon :name="reference.remoteURL ? 'link' : kind.id === 'videos' ? 'play' : 'document'" size="lg" /><span>{{ reference.name }}</span></template>
+                <template v-else><Icon :name="reference.remoteURL ? 'link' : 'document'" size="lg" /><span>{{ reference.name }}</span></template>
                 <button type="button" :title="t('videoWorkbench.removeReference')" :aria-label="t('videoWorkbench.removeReference')" @click="removeReference(kind.id, index)"><Icon name="x" size="xs" /></button>
               </div>
               <button v-if="references[kind.id].length < referenceLimit(kind.id)" class="reference-add" type="button" :aria-label="t(`videoWorkbench.${kind.addLabel}`)" :title="t(`videoWorkbench.${kind.addLabel}`)" :disabled="submitting" @click="fileInputs[kind.id]?.click()"><Icon name="plus" size="lg" /></button>
@@ -62,23 +62,11 @@
             <p v-if="references[kind.id].length > referenceLimit(kind.id)" class="validation-error">{{ t('videoWorkbench.uploadLimit', { max: referenceLimit(kind.id) }) }}</p>
             <p v-if="kind.id === 'images' && modelLimits?.requiresImage && !references.images.length" class="validation-error">{{ t('videoWorkbench.referenceImageRequired') }}</p>
           </div>
-          <fieldset class="parameter-field">
-            <legend>{{ t('videoWorkbench.aspectRatio') }}</legend>
-            <div class="segmented five ratio-options">
-              <button v-for="ratio in ratios" :key="ratio" type="button" :class="{ selected: form.ratio === ratio }" :aria-pressed="form.ratio === ratio" @click="form.ratio = ratio"><span class="ratio-outline" :style="ratioStyle(ratio)"></span>{{ ratio }}</button>
-            </div>
-            <div class="custom-ratio">
-              <button type="button" :class="{ selected: form.ratio === 'custom' }" :aria-pressed="form.ratio === 'custom'" @click="form.ratio = form.ratio === 'custom' ? '1:1' : 'custom'">{{ t('videoWorkbench.custom') }}</button>
-              <label for="video-width">{{ t('videoWorkbench.width') }}</label><input id="video-width" v-model.number="form.width" type="number" min="1" max="10000" step="1" :disabled="form.ratio !== 'custom'" />
-              <span>:</span><label for="video-height">{{ t('videoWorkbench.height') }}</label><input id="video-height" v-model.number="form.height" type="number" min="1" max="10000" step="1" :disabled="form.ratio !== 'custom'" />
-            </div>
-            <p v-if="!validRatio" class="validation-error">{{ t('videoWorkbench.invalidRatio') }}</p>
-            <p v-else-if="!validModelRatio" class="validation-error">{{ t('videoWorkbench.invalidModelRatio', { ratios: modelLimits?.ratios?.join(', ') }) }}</p>
-          </fieldset>
-          <fieldset class="parameter-field">
-            <legend>{{ t('videoWorkbench.resolution') }}</legend>
-            <Select id="video-resolution" v-model="form.resolution" :options="resolutionOptions" :aria-label="t('videoWorkbench.resolution')" />
-          </fieldset>
+          <p class="parameter-hint">{{ t('videoWorkbench.noReferenceVideo') }}</p>
+          <div class="dimensions-grid">
+            <div class="parameter-field"><label for="video-ratio">{{ t('videoWorkbench.aspectRatio') }}</label><Select id="video-ratio" v-model="form.ratio" :options="ratioOptions" :aria-label="t('videoWorkbench.aspectRatio')" /></div>
+            <div class="parameter-field"><label for="video-resolution">{{ t('videoWorkbench.resolution') }}</label><Select id="video-resolution" v-model="form.resolution" :options="resolutionOptions" :aria-label="t('videoWorkbench.resolution')" /></div>
+          </div>
           <fieldset class="parameter-field">
             <legend>{{ t('videoWorkbench.duration') }}</legend>
             <div class="segmented duration-options" :style="{ gridTemplateColumns: `repeat(${durations.length}, minmax(0, 1fr))` }">
@@ -89,9 +77,11 @@
               <input id="video-custom-duration" v-model.number="form.customDuration" type="number" :min="modelLimits?.minDuration ?? 1" :max="modelLimits?.maxDuration ?? 86400" step="1" :placeholder="t('videoWorkbench.customDurationPlaceholder')" />
               <span>s</span>
             </div>
-            <p v-if="form.duration === 'custom' && form.customDuration !== '' && !validDuration" class="validation-error">{{ modelLimits ? t(modelLimits.fixedDurations ? 'videoWorkbench.fixedModelDuration' : 'videoWorkbench.modelDuration', { min: modelLimits.minDuration, max: modelLimits.maxDuration, durations: modelLimits.durations.join(', ') }) : t('videoWorkbench.invalidDuration') }}</p>
+            <p v-if="overMax" class="validation-error" role="alert">{{ t('videoWorkbench.tooLong', { max: maximumSeconds }) }}</p>
+            <p v-else-if="tierGap" class="validation-error" role="alert">{{ t('videoWorkbench.durationGap', { ranges: durationTiers.map(t => t.start == null ? '—' : t.start + '–' + t.end + 's').join(', ') }) }}</p>
+            <p v-else-if="form.duration === 'custom' && form.customDuration !== '' && !validDuration" class="validation-error">{{ modelLimits ? t(modelLimits.fixedDurations ? 'videoWorkbench.fixedModelDuration' : 'videoWorkbench.modelDuration', { min: modelLimits.minDuration, max: modelLimits.maxDuration, durations: modelLimits.durations.join(', ') }) : t('videoWorkbench.invalidDuration') }}</p>
           </fieldset>
-          <p class="parameter-hint">{{ t('videoWorkbench.parameterHint') }}</p>
+
           <button class="create-task" type="submit" :disabled="!canSubmit"><Icon :name="submitting ? 'refresh' : 'sparkles'" size="sm" :class="{ 'animate-spin': submitting }" />{{ t(submitting ? 'videoWorkbench.submitting' : 'videoWorkbench.create') }}<Icon name="arrowRight" size="sm" /></button>
         </div>
       </form>
@@ -123,6 +113,7 @@
 </template>
 
 <script setup lang="ts">
+import { ratioKey } from '@/utils/mediaCapabilities'
 import { VIDEO_RESOLUTIONS } from '@/constants/channel'
 import { computed, onMounted, onUnmounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -143,28 +134,29 @@ import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import type { ApiKey } from '@/types'
 
-type MediaKind = 'images' | 'videos' | 'audios'
+type MediaKind = 'images' | 'audios'
 interface Reference { id: string; name: string; file?: File; url: string; remoteURL?: string }
 const { t } = useI18n()
 const authStore = useAuthStore(), appStore = useAppStore()
 const tab = ref<'workbench' | 'tasks'>('workbench')
 const statuses = ['all', 'queued', 'processing', 'completed', 'failed'] as const
-const ratios = ['1:1', '4:3', '3:4', '16:9', '9:16']
+const defaultRatios = ['1:1', '4:3', '3:4', '16:9', '9:16']
 const mediaKinds = [
   { id: 'images', addLabel: 'addImages', accept: 'image/png,image/jpeg,image/webp' },
-  { id: 'videos', addLabel: 'addVideos', accept: 'video/mp4,video/webm,video/quicktime' },
   { id: 'audios', addLabel: 'addAudios', accept: 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,audio/x-m4a,audio/webm,audio/flac,audio/x-flac' }
 ] as const
-const resolutionOptions = computed(() => ['auto', ...VIDEO_RESOLUTIONS].map(value => ({ value, label: value === 'auto' ? t('videoWorkbench.auto') : value })))
-const initialForm = { prompt: '', model: '', ratio: '1:1', width: 1, height: 1, resolution: 'auto', duration: 5 as number | 'custom', customDuration: '' as number | '' }
+const caps = computed(() => models.value.find(m => m.id === form.model)?.media_capabilities)
+const ratioOptions = computed(() => (caps.value?.ratios ?? modelLimits.value?.ratios ?? defaultRatios).filter(r => !modelLimits.value?.ratios || modelLimits.value.ratios.some(v => ratioKey(v) === ratioKey(r))).map(value => ({value, label:value})))
+const resolutionOptions = computed(() => (caps.value?.resolutions ?? ['auto', ...VIDEO_RESOLUTIONS]).map(value => ({ value, label: value === 'auto' ? t('videoWorkbench.auto') : value })))
+const initialForm = { prompt: '', model: '', ratio: '1:1', resolution: 'auto', duration: 5 as number | 'custom', customDuration: '' as number | '' }
 const form = reactive({ ...initialForm })
 const modelLimits = computed(() => miniMaxVideoModelLimits(form.model))
 const durations = computed(() => [...(modelLimits.value?.durations ?? [5, 10, 30, 60]), 'custom'] as (number | 'custom')[])
-const references = reactive<Record<MediaKind, Reference[]>>({ images: [], videos: [], audios: [] })
-const referenceURLs = reactive<Record<MediaKind, string>>({ images: '', videos: '', audios: '' })
-const referenceURLVisible = reactive<Record<MediaKind, boolean>>({ images: false, videos: false, audios: false })
+const references = reactive<Record<MediaKind, Reference[]>>({ images: [], audios: [] })
+const referenceURLs = reactive<Record<MediaKind, string>>({ images: '', audios: '' })
+const referenceURLVisible = reactive<Record<MediaKind, boolean>>({ images: false, audios: false })
 const fileInputs: Partial<Record<MediaKind, HTMLInputElement>> = {}
-const keys = ref<ApiKey[]>([]), models = ref<{ id: string }[]>([])
+const keys = ref<ApiKey[]>([]), models = ref<import('@/api/videoWorkbench').VideoModel[]>([])
 const selectedKeyId = ref<number | null>(null)
 const loadingKeys = ref(true), loadingModels = ref(false), loadingTasks = ref(false)
 const manualRefreshing = ref(false)
@@ -195,10 +187,18 @@ const unfinishedCount = computed(() => statusCount('processing') + statusCount('
 const visibleTasks = computed(() => tasks.value.filter(task => task.expires_at > now.value && (filter.value === 'all' || task.status === filter.value)))
 const { taskList, taskPage, pagedTasks, changeTaskPage } = useWorkbenchTaskPages(visibleTasks, filter)
 const seconds = computed(() => form.duration === 'custom' ? Number(form.customDuration) : form.duration)
-const validDuration = computed(() => Number.isSafeInteger(seconds.value) && seconds.value >= (modelLimits.value?.minDuration ?? 1) && seconds.value <= (modelLimits.value?.maxDuration ?? 86400) && (!modelLimits.value?.fixedDurations || modelLimits.value.durations.includes(seconds.value)))
-const validRatio = computed(() => form.ratio !== 'custom' || [form.width, form.height].every(n => Number.isSafeInteger(n) && n >= 1 && n <= 10000))
-const validModelRatio = computed(() => !modelLimits.value?.ratios || modelLimits.value.ratios.includes(form.ratio === 'custom' ? `${form.width}:${form.height}` : form.ratio))
-const canSubmit = computed(() => loaded.value && settings.enabled && !tasksError.value && !!selectedKey.value && models.value.some(model => model.id === form.model) && !!form.prompt.trim() && validDuration.value && validRatio.value && validModelRatio.value && (!modelLimits.value?.requiresImage || references.images.length > 0) && !loadingModels.value && !submitting.value && mediaKinds.every(kind => references[kind.id].length <= referenceLimit(kind.id)))
+const durationTiers = computed(() => (caps.value?.duration_tiers ?? []).filter(t => t.resolution === form.resolution))
+const maximumSeconds = computed(() => Math.min(caps.value?.max_seconds ?? Infinity, modelLimits.value?.maxDuration ?? Infinity, durationTiers.value.length ? Math.max(...durationTiers.value.map(t => t.end ?? Infinity)) : Infinity))
+const overMax = computed(() => Number.isFinite(maximumSeconds.value) && seconds.value > maximumSeconds.value)
+const tierGap = computed(() => durationTiers.value.length > 0 && !durationTiers.value.some(t => seconds.value >= (t.start ?? 1) && seconds.value <= (t.end ?? Infinity)))
+const validDuration = computed(() => !overMax.value && !tierGap.value && Number.isSafeInteger(seconds.value) && seconds.value >= (modelLimits.value?.minDuration ?? 1) && seconds.value <= (modelLimits.value?.maxDuration ?? 86400) && (!modelLimits.value?.fixedDurations || modelLimits.value.durations.includes(seconds.value)))
+const validDimensions = computed(() => ratioOptions.value.some(o => o.value === form.ratio) && resolutionOptions.value.some(o => o.value === form.resolution))
+function syncDimensions() {
+  if (!ratioOptions.value.some(o => o.value === form.ratio)) form.ratio = ratioOptions.value[0]?.value ?? ''
+  if (!resolutionOptions.value.some(o => o.value === form.resolution)) form.resolution = resolutionOptions.value[0]?.value ?? ''
+}
+watch([ratioOptions, resolutionOptions], syncDimensions, { immediate: true })
+const canSubmit = computed(() => loaded.value && settings.enabled && !tasksError.value && !!selectedKey.value && models.value.some(model => model.id === form.model) && !!form.prompt.trim() && validDuration.value && validDimensions.value && (!modelLimits.value?.requiresImage || references.images.length > 0) && !loadingModels.value && !submitting.value && mediaKinds.every(kind => references[kind.id].length <= referenceLimit(kind.id)))
 watch(() => form.model, () => {
   if (modelLimits.value && !validDuration.value) form.duration = modelLimits.value.defaultDuration
   else if (form.duration !== 'custom' && !durations.value.includes(form.duration)) {
@@ -206,9 +206,8 @@ watch(() => form.model, () => {
     form.duration = 'custom'
   }
 })
-function referenceLimit(kind: MediaKind) { return Math.min(settings[`max_reference_${kind}`], modelLimits.value?.[kind] ?? Infinity) }
+function referenceLimit(kind: MediaKind) { return Math.min((kind === 'images' ? caps.value?.max_images : caps.value?.max_audios) ?? Infinity, modelLimits.value?.[kind] ?? Infinity) }
 function statusCount(status: string) { return tasks.value.filter(task => task.expires_at > now.value && (status === 'all' || status === task.status)).length }
-function ratioStyle(ratio: string) { const [w = 1, h = 1] = ratio.split(':').map(Number); return { width: `${18 * w / Math.max(w, h)}px`, height: `${18 * h / Math.max(w, h)}px` } }
 function setFileInput(kind: MediaKind, element: Element | ComponentPublicInstance | null) { if (element instanceof HTMLInputElement) fileInputs[kind] = element }
 
 async function loadKeys() {
@@ -295,10 +294,10 @@ async function submit() {
   submitting.value = true
   const key = selectedKey.value.key, email = authStore.user?.email || ''
   const draft = { ...form }
-  const payload: VideoPayload = { model: form.model, prompt: form.prompt.trim(), ratio: form.ratio === 'custom' ? `${form.width}:${form.height}` : form.ratio, resolution: form.resolution, duration: seconds.value }
-  const snapshot = { images: [...references.images], videos: [...references.videos], audios: [...references.audios] }
+  const payload: VideoPayload = { model: form.model, prompt: form.prompt.trim(), ratio: form.ratio, resolution: form.resolution, duration: seconds.value }
+  const snapshot = { images: [...references.images], audios: [...references.audios] }
   try {
-    for (const [kind, field] of [['images', 'referenceImages'], ['videos', 'referenceVideos'], ['audios', 'referenceAudios']] as const) {
+    for (const [kind, field] of [['images', 'referenceImages'], ['audios', 'referenceAudios']] as const) {
       if (snapshot[kind].length) payload[field] = await Promise.all(snapshot[kind].map(ref => ref.remoteURL ?? readReference(ref.file!)))
     }
     if (disposed) return
@@ -310,6 +309,7 @@ async function submit() {
     if (Object.entries(draft).every(([field, value]) => form[field as keyof typeof form] === value) &&
       mediaKinds.every(({ id }) => references[id].length === snapshot[id].length && references[id].every((reference, index) => reference.id === snapshot[id][index]?.id))) {
       Object.assign(form, initialForm, { model: draft.model, duration: modelLimits.value?.defaultDuration ?? initialForm.duration })
+      syncDimensions()
       for (const { id } of mediaKinds) {
         references[id].forEach(reference => { if (reference.url) URL.revokeObjectURL(reference.url) })
         references[id] = []
@@ -347,6 +347,8 @@ onUnmounted(() => { disposed = true; lifecycle.abort(); modelAbort?.abort(); cle
 </script>
 
 <style scoped>
+.dimensions-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 540px) { .dimensions-grid { grid-template-columns: 1fr; } }
 .video-workbench { display: flex; flex-direction: column; max-width: 1320px; min-height: calc(100vh - 164px); margin: 0 auto; padding-bottom: calc(88px + env(safe-area-inset-bottom)); color: var(--md-sys-color-on-surface); letter-spacing: 0; }
 .workbench-heading,.heading-title,.activity { display: flex; align-items: center; }
 .workbench-heading { flex-shrink: 0; justify-content: space-between; gap: 16px; padding: 4px 0 26px; }

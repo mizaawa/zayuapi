@@ -14,7 +14,7 @@ const basePricing = {
 }
 
 describe('SupportedModelChip currency display', () => {
-  it('shows every clip tier, marks missing data and only quotes a legacy default on a range-free card', async () => {
+  it('shows every clip tier, marks missing data and only quotes a fallback on a card without resolution tiers', async () => {
     const base = { ...basePricing, billing_mode: 'video_per_request' as const }
     const tier = { min_tokens: 0, max_tokens: null, input_price: null, output_price: null, cache_write_price: null,
       cache_read_price: null, tier_label: '720p', per_request_price: 0.5 }
@@ -29,14 +29,14 @@ describe('SupportedModelChip currency display', () => {
     await trigger.trigger('mouseleave', { relatedTarget: tooltip.element })
     expect(tooltip.isVisible()).toBe(true)
     expect(tooltip.text()).toContain('videoClipPricing.anyDuration')
-    expect(tooltip.text()).toContain('$0.25')
+    expect(tooltip.text()).not.toContain('$0.25')
     await wrapper.setProps({ model: { ...model, pricing: { ...base, intervals: [
       { ...tier, start_seconds: 1, end_seconds: 4 }, { ...tier, start_seconds: 5, end_seconds: 9 },
       { ...tier, tier_label: '4k', start_seconds: 1 },
     ] } } })
     expect(tooltip.findAll('dt').map(dt => dt.text())).toEqual(['720p · 1–4 s', '720p · 5–9 s', '4k · videoClipPricing.unknownDuration'])
     expect(tooltip.findAll('dd').map(dd => dd.text())).toEqual(['$0.5 availableChannels.pricing.unitPerRequest', '$0.5 availableChannels.pricing.unitPerRequest', 'videoClipPricing.priceUnavailable'])
-    expect(tooltip.text()).toContain('videoClipPricing.unmatched')
+    expect(tooltip.text()).not.toContain('videoClipPricing.unmatched')
     expect(tooltip.text()).not.toContain('$0.25')
     wrapper.unmount()
   })

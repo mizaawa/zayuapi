@@ -76,9 +76,17 @@ func (s *OpenAIGatewayService) PrechargeMedia(ctx context.Context, input *OpenAI
 		copyInput.APIKey = s.apiKeyWithFreshGroupMediaPricing(ctx, input.APIKey)
 		card := s.resolveVideoPricing(ctx, copyInput.APIKey, openAIUsageBillingModels(input), input.Account)
 		copyInput.videoCard = card
+		if err := s.admissionCapabilities(ctx, copyInput.APIKey, card).validateVideo(card.model, input.Result); err != nil {
+			return nil, err
+		}
 		custom := isCustomVideoBillingRequest(copyInput.APIKey, input.Account)
 		resolution, seconds := videoUsageDimensions(card.model, input.Result, custom, card.pricing.hasVideoClipDurationTiers())
 		if err := s.validateVideoAdmission(ctx, copyInput.APIKey, input.Result.Model, custom, copyInput.videoCard, resolution, seconds); err != nil {
+			return nil, err
+		}
+	}
+	if input.Result.ImageCount > 0 && !isVideoUsageResult(input.Result) {
+		if err := s.validateImageResolution(ctx, input.APIKey, openAIUsageBillingModels(input), input.Result.ImageInputSize); err != nil {
 			return nil, err
 		}
 	}

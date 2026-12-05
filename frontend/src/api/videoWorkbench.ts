@@ -88,8 +88,9 @@ export async function listVideoTasks(signal?: AbortSignal) {
   const { data } = await apiClient.get<{ settings: VideoWorkbenchSettings; tasks: VideoTask[] }>('/video-workbench/tasks', { signal })
   return data
 }
-export async function listVideoModels(key: string, email: string, signal?: AbortSignal): Promise<ImageModel[]> {
-  const result = await gatewayRequest<{ data: ImageModel[] }>('/v1/models?workbench=video', key, email, {}, signal)
+export interface VideoModel extends ImageModel { media_capabilities?: import('@/utils/mediaCapabilities').MediaCapabilities }
+export async function listVideoModels(key: string, email: string, signal?: AbortSignal): Promise<VideoModel[]> {
+  const result = await gatewayRequest<{ data: VideoModel[] }>('/v1/models?workbench=video', key, email, {}, signal)
   if (!Array.isArray(result.data)) throw new Error('Invalid model response')
   // Custom groups may name video models freely; the group's model list is authoritative.
   return result.data.filter(model => typeof model?.id === 'string' && model.id.trim())

@@ -51,10 +51,11 @@ type modelPlazaOfficialPricing = userSupportedModelPricing
 
 // modelPlazaModel exposes effective billing prices and separate channel originals.
 type modelPlazaModel struct {
-	Name            string                     `json:"name"`
-	Platform        string                     `json:"platform"`
-	Pricing         *userSupportedModelPricing `json:"pricing"`
-	OfficialPricing *modelPlazaOfficialPricing `json:"official_pricing"`
+	MediaCapabilities *service.MediaCapabilities `json:"media_capabilities,omitempty"`
+	Name              string                     `json:"name"`
+	Platform          string                     `json:"platform"`
+	Pricing           *userSupportedModelPricing `json:"pricing"`
+	OfficialPricing   *modelPlazaOfficialPricing `json:"official_pricing"`
 	// ReferencePricing 是渠道未配置原价时的全局参考价,广场直接展示给用户。
 	ReferencePricing *modelPlazaOfficialPricing     `json:"reference_pricing"`
 	PricingSource    string                         `json:"pricing_source"`
@@ -63,6 +64,8 @@ type modelPlazaModel struct {
 
 // modelPlazaGroup 广场分组条目（白名单字段）。
 type modelPlazaGroup struct {
+	ImageWorkbenchEnabled   bool     `json:"image_workbench_enabled,omitempty"`
+	VideoWorkbenchEnabled   bool     `json:"video_workbench_enabled,omitempty"`
 	ID                      int64    `json:"id"`
 	Name                    string   `json:"name"`
 	Description             string   `json:"description"`
@@ -302,9 +305,9 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 	for i := range g.Models {
 		m := &g.Models[i]
 		models = append(models, modelPlazaModel{
-			Name:             m.Name,
-			Platform:         m.Platform,
-			Pricing:          toUserPricing(m.Pricing),
+			Name:     m.Name,
+			Platform: m.Platform,
+			Pricing:  toUserPricing(m.Pricing), MediaCapabilities: m.MediaCapabilities,
 			OfficialPricing:  toModelPlazaOfficialPricing(m.OfficialPricing),
 			ReferencePricing: toModelPlazaOfficialPricing(m.ReferencePricing),
 			PricingCurrency:  m.PricingCurrency,
@@ -312,7 +315,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 		})
 	}
 	dto := modelPlazaGroup{
-		ID:                      g.ID,
+		ID: g.ID, ImageWorkbenchEnabled: g.ImageWorkbenchEnabled, VideoWorkbenchEnabled: g.VideoWorkbenchEnabled,
 		Name:                    g.Name,
 		Description:             g.Description,
 		Platform:                g.Platform,

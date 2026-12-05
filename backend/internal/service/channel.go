@@ -72,6 +72,7 @@ type AccountStatsPricingRule struct {
 
 // ChannelModelPricing 渠道模型定价条目
 type ChannelModelPricing = domain.ModelPricing
+type MediaLimits = domain.MediaLimits
 
 // PricingInterval 定价区间（token 区间 / 按次分层 / 图片分辨率分层）
 type PricingInterval = domain.PricingInterval

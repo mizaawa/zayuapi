@@ -809,7 +809,7 @@ export default {
       cache: '缓存',
       cacheWrite: '写入',
       cacheRead: '读取',
-      paidPrice: '实付价格(折后)',
+      paidPrice: '实付价格',
       officialPrice: '渠道原价',
       channelPriceHint: '来自渠道定价的原价，未乘分组或用户倍率',
       groupPriceSource: '实付基价：分组定价',

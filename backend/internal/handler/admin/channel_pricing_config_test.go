@@ -377,6 +377,25 @@ func TestChannelPricingConfigVideoDurationRoundTripAndDiff(t *testing.T) {
 	put(`{"added":0,"modified":0,"removed":0}`)
 }
 
+func TestChannelPricingConfigMediaLimitsRoundTrip(t *testing.T) {
+	cards := []service.ChannelModelPricing{{Platform: "custom", Models: []string{"video"}, BillingMode: service.BillingModeVideo, PerRequestPrice: new(0.5), MediaLimits: &service.MediaLimits{MaxImages: new(0), MaxSeconds: new(6), Ratios: []string{"16:9", "9:16"}}}}
+	repo := &pricingConfigTestRepo{channel: &service.Channel{ID: 73, ModelPricing: cards, AccountStatsPricingRules: []service.AccountStatsPricingRule{{AccountIDs: []int64{3}, Pricing: cards}}}}
+	router := pricingRouter(repo)
+	export := pricingResponse(t, pricingHTTP(router, "GET", transferURL, ""), 200)
+	require.NotContains(t, string(export.Data), "max_audios")
+	var doc channelPricingConfig
+	require.NoError(t, json.Unmarshal(export.Data, &doc))
+	require.Equal(t, cards[0].MediaLimits, doc.ModelPricing[0].MediaLimits)
+	require.Equal(t, cards[0].MediaLimits, doc.AccountStatsPricingRules[0].Pricing[0].MediaLimits)
+	doc.ModelPricing[0].MediaLimits.MaxAudios = new(0)
+	body, err := json.Marshal(doc)
+	require.NoError(t, err)
+	result := pricingResponse(t, pricingHTTP(router, "PUT", transferURL, string(body)), 200)
+	require.JSONEq(t, `{"added":0,"modified":1,"removed":0}`, string(result.Data))
+	require.Equal(t, new(0), repo.submitted.ModelPricing[0].MediaLimits.MaxAudios)
+	require.Nil(t, repo.submitted.AccountStatsPricingRules[0].Pricing[0].MediaLimits.MaxAudios)
+}
+
 func TestChannelPricingConfigWeekdayDiff(t *testing.T) {
 	doc := func(days ...[]int) channelPricingConfig {
 		card := channelModelPricingRequest{Platform: "custom", Models: []string{"week-price"}, BillingMode: "token_peak", InputPrice: new(2e-6), OutputPrice: new(5e-6)}

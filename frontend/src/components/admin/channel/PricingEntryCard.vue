@@ -172,7 +172,7 @@
 
         <!-- Image/video mode -->
         <div v-else-if="entry.billing_mode === 'image' || isVideoMode(entry.billing_mode)">
-          <!-- Fallback when no resolution tier matches. -->
+          <!-- A configured resolution tier is an allowlist, not an optional quote. -->
           <label class="mt-3 block text-xs font-medium text-gray-500 dark:text-gray-400">
             {{ mediaDefaultPriceLabel }}
             <span class="ml-1 font-normal text-gray-400">{{ priceSymbol }}</span>
@@ -182,6 +182,15 @@
               type="number" step="any" min="0" class="input text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
           </div>
 
+          <div v-if="isVideoMode(entry.billing_mode)" class="mt-3">
+            <div class="grid gap-2 sm:grid-cols-3">
+              <label v-for="field in limitFields" :key="field" class="text-xs font-medium text-gray-500 dark:text-gray-400">
+                {{ t('admin.channels.form.' + field) }}
+                <input :data-limit="field" :value="entry.media_limits?.[field] ?? ''" type="number" min="0" step="1" class="input mt-1 text-sm" :placeholder="t('admin.channels.form.unlimited')" @input="setLimit(field, $event)" />
+              </label>
+            </div>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.limitHint') }}</p>
+          </div>
           <!-- Resolution tiers -->
           <div class="pricing-section-head mt-3">
             <label class="min-w-0 text-xs font-medium text-gray-500 dark:text-gray-400">
@@ -191,6 +200,7 @@
               <Icon name="plus" size="xs" :stroke-width="2" />{{ t('admin.channels.form.addTier') }}
             </button>
           </div>
+          <p v-if="entry.intervals?.length" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.resolutionAllowlistHint') }}</p>
           <p v-if="perClip" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.videoDurationHint') }}</p>
           <div v-if="entry.intervals && entry.intervals.length > 0" class="mt-2 space-y-2">
             <IntervalRow
@@ -203,6 +213,18 @@
               @update="updateInterval(idx, $event)"
               @remove="removeInterval(idx)"
             />
+          </div>
+          <div v-if="isVideoMode(entry.billing_mode)" class="mt-3">
+            <div class="pricing-section-head">
+              <span class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('admin.channels.form.allowedRatios') }}</span>
+              <button type="button" class="pricing-add-button btn btn-secondary btn-sm" @click="setRatios([...ratioRows, ':'])"><Icon name="plus" size="xs" />{{ t('admin.channels.form.addRatio') }}</button>
+            </div>
+            <div v-for="(ratio, i) in ratioRows" :key="i" class="mt-2 flex items-center gap-2 rounded-lg border border-gray-200 bg-white p-2 dark:border-dark-600 dark:bg-dark-800">
+              <input type="number" min="1" max="10000" step="1" class="input min-w-0 flex-1 text-sm" :aria-label="t('videoWorkbench.width')" placeholder="16" :value="ratio.split(':')[0]" @input="setRatioPart(i, 0, $event)" />
+              <span aria-hidden="true" class="text-gray-400">:</span>
+              <input type="number" min="1" max="10000" step="1" class="input min-w-0 flex-1 text-sm" :aria-label="t('videoWorkbench.height')" placeholder="9" :value="ratio.split(':')[1]" @input="setRatioPart(i, 1, $event)" />
+              <button type="button" class="p-2 text-gray-400 hover:text-red-500" :aria-label="t('common.delete')" @click="setRatios(ratioRows.filter((_, idx) => idx !== i))"><Icon name="trash" size="sm" /></button>
+            </div>
           </div>
         </div>
       </div>
@@ -261,6 +283,19 @@ const billingModeLabel = computed(() => {
 })
 
 const perClip = computed(() => props.entry.billing_mode === BILLING_MODE_VIDEO_PER_REQUEST)
+type LimitKey = 'max_images' | 'max_audios' | 'max_seconds'
+const limitFields = computed<LimitKey[]>(() => perClip.value ? ['max_images','max_audios'] : ['max_images','max_audios','max_seconds'])
+const ratioRows = computed(() => props.entry.media_limits?.ratios ?? [])
+function setLimit(key: LimitKey, event: Event) {
+  const el = event.target as HTMLInputElement
+  emit('update', { ...props.entry, media_limits: { ...props.entry.media_limits, [key]: el.value === '' && !el.validity.badInput ? undefined : el.valueAsNumber } })
+}
+function setRatios(ratios: string[]) { emit('update', { ...props.entry, media_limits: {...props.entry.media_limits, ratios} }) }
+function setRatioPart(i: number, side: number, event: Event) {
+  const rows = [...ratioRows.value], parts = rows[i]!.split(':')
+  parts[side] = (event.target as HTMLInputElement).value
+  rows[i] = parts.join(':'); setRatios(rows)
+}
 const mediaDefaultPriceLabel = computed(() => perClip.value ? t('admin.channels.form.defaultVideoPerRequestPrice')
   : props.entry.billing_mode === 'video' ? t('admin.channels.form.defaultVideoPrice') : t('admin.channels.form.defaultImagePrice'))
 const mediaTiersLabel = computed(() => perClip.value ? t('admin.channels.form.videoPerRequestTiers')
@@ -278,7 +313,7 @@ function changeBillingMode(mode: BillingMode) {
   if (mode === props.entry.billing_mode) return
   // Never silently reuse a per-second price as a per-clip price (or vice versa).
   const clearPrice = mode === BILLING_MODE_VIDEO_PER_REQUEST || perClip.value
-  emit('update', { ...props.entry, billing_mode: mode, intervals: [], time_windows: [],
+  emit('update', { ...props.entry, billing_mode: mode, intervals: [], time_windows: [], media_limits: isVideoMode(mode) && isVideoMode(props.entry.billing_mode) ? { ...props.entry.media_limits, max_seconds: undefined } : undefined,
     per_request_price: clearPrice ? null : props.entry.per_request_price })
 }
 
@@ -299,11 +334,9 @@ function addInterval() {
 
 function addMediaTier() {
   const intervals = [...(props.entry.intervals || [])]
-  const labels = props.entry.billing_mode === 'video'
-    ? ['480p', '720p', '1080p', '4k']
-    : ['1K', '2K', '4K', 'HD']
+  const imageResolution = ['1K','2K','4K'].find(label => !intervals.some(iv => iv.tier_label === label))
   intervals.push({
-    min_tokens: 0, max_tokens: null, tier_label: (perClip.value ? nextVideoResolution.value : labels[intervals.length]) || '',
+    min_tokens: 0, max_tokens: null, tier_label: (isVideoMode(props.entry.billing_mode) ? nextVideoResolution.value : imageResolution) || '',
     input_price: null, output_price: null, cache_write_price: null,
     cache_read_price: null, per_request_price: null,
     sort_order: intervals.length

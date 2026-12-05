@@ -290,6 +290,9 @@ type OpenAIForwardResult struct {
 	ImageSizeSource       string
 	ImageSizeBreakdown    map[string]int
 	VideoCount            int
+	VideoRatio            string
+	VideoReferenceImages  int
+	VideoReferenceAudios  int
 	VideoResolution       string
 	// VideoDurationSeconds is the requested output duration normalized against
 	// the selected model's supported billing range.

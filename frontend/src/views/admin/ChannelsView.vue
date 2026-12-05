@@ -1177,6 +1177,7 @@ function accountStatsRulesToAPI(): AccountStatsPricingRule[] {
             image_input_price: toAPIPrice(p.image_input_price, true),
             image_output_price: toAPIPrice(p.image_output_price, true),
             per_request_price: toAPIPrice(p.per_request_price, false),
+            media_limits: p.media_limits,
             time_windows: (p.time_windows || []).map(w => windowToAPI(w, mTokToPerToken)),
             intervals: toAPIIntervals(p)
           }))
@@ -1221,6 +1222,7 @@ function formToAPI(): { group_ids: number[], model_pricing: ChannelModelPricing[
         image_input_price: toAPIPrice(entry.image_input_price, true),
         image_output_price: toAPIPrice(entry.image_output_price, true),
         per_request_price: toAPIPrice(entry.per_request_price, false),
+        media_limits: entry.media_limits,
         time_windows: (entry.time_windows || []).map(w => windowToAPI(w, mTokToPerToken)),
         intervals: toAPIIntervals(entry)
       })
@@ -1356,6 +1358,7 @@ function apiToForm(channel: Channel): PlatformSection[] {
         image_input_price: fromAPIPrice(p.image_input_price, true),
         image_output_price: fromAPIPrice(p.image_output_price, true),
         per_request_price: fromAPIPrice(p.per_request_price, false),
+        media_limits: p.media_limits,
         time_windows: (p.time_windows || []).map(w => windowToForm(w, perTokenToMTok)),
         intervals: fromAPIIntervals(p.intervals || [])
       } as ModelPricingFormEntry))
@@ -1576,6 +1579,7 @@ function distributeRulesToPlatforms(apiRules: AccountStatsPricingRule[]) {
         image_input_price: fromAPIPrice(p.image_input_price, true),
         image_output_price: fromAPIPrice(p.image_output_price, true),
         per_request_price: fromAPIPrice(p.per_request_price, false),
+        media_limits: p.media_limits,
         time_windows: (p.time_windows || []).map(w => windowToForm(w, perTokenToMTok)),
         intervals: fromAPIIntervals(p.intervals || [])
       } as PricingFormEntry))

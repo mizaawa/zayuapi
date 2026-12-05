@@ -518,6 +518,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 		} else {
 			imageCfg, imageCfgErr = resolveOpenAIResponsesImageBillingConfigDetailedFromBody(body, billingModel)
 		}
+		if imageCfgErr == nil {
+			imageCfgErr = s.validateImageResolution(ctx, apiKey, usageBillingModelCandidates(imageCfg.Model, billingModel, reqModel), imageCfg.InputSize)
+		}
 		if imageCfgErr != nil {
 			setOpsUpstreamError(c, http.StatusBadRequest, imageCfgErr.Error(), "")
 			c.JSON(http.StatusBadRequest, gin.H{"error": gin.H{"type": "invalid_request_error", "message": imageCfgErr.Error(), "param": "size"}})

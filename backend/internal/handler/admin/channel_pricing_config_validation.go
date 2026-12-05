@@ -242,6 +242,9 @@ func (s *pricingSource) cards(path string, cards []service.ChannelModelPricing, 
 		if err := s.intervals(p, card); err != nil {
 			return err
 		}
+		if err := card.ValidateMediaLimits(); err != nil {
+			return s.invalid(p+".media_limits", err.Error())
+		}
 		if err := s.windows(p, card); err != nil {
 			return err
 		}

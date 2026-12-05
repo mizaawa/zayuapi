@@ -1,5 +1,11 @@
 export default {
   videoWorkbench: {
+    noReferenceVideo: "Reference video is not supported.",
+    notSupported: "Not supported",
+    referenceCount: "{used} selected · max {max}",
+    noCountLimit: "No model count limit",
+    tooLong: "Duration exceeds this model’s maximum of {max} seconds.",
+    durationGap: "Supported at this resolution: {ranges}.",
     protocol: 'Image and video protocol', protocolSelect: 'Protocol selection', protocolCompatible: 'Default compatible protocol',
     protocolHint: 'Match the provider documentation. The default compatible protocol forwards request fields unchanged. Sora uses seconds/size. For 8yes, the model name determines resolution.',
     title: 'Video Workbench', navLabel: 'Video Generation', workbench: 'Workbench', tasks: 'Tasks',

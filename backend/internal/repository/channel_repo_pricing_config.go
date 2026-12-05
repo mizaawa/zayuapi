@@ -240,9 +240,9 @@ func insertConfigCards(ctx context.Context, tx *sql.Tx, stats bool, cards []conf
     FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY ORDER BY ordinality
  ), inserted AS (
     INSERT INTO %[1]s (id, %[3]s, platform, models, billing_mode, input_price, output_price, cache_write_price,
-       cache_read_price, image_input_price, image_output_price, per_request_price, time_windows)
+       cache_read_price, image_input_price, image_output_price, per_request_price, time_windows, media_limits)
     SELECT cards.id, (cards.card->>'parent_id')::bigint, p.platform, p.models, p.billing_mode, p.input_price, p.output_price,
-       p.cache_write_price, p.cache_read_price, p.image_input_price, p.image_output_price, p.per_request_price, COALESCE(p.time_windows,'[]'::jsonb)
+       p.cache_write_price, p.cache_read_price, p.image_input_price, p.image_output_price, p.per_request_price, COALESCE(p.time_windows,'[]'::jsonb), p.media_limits
     FROM cards CROSS JOIN LATERAL jsonb_populate_record(NULL::%[1]s, cards.card) p RETURNING id
  )
  INSERT INTO %[2]s (pricing_id, min_tokens, max_tokens, tier_label, start_seconds, end_seconds, input_price, output_price, cache_write_price, cache_read_price, per_request_price, sort_order)

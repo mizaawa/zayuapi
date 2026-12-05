@@ -43,7 +43,7 @@ const videoEntry = (intervals: IntervalFormEntry[] = []): PricingFormEntry => ({
 })
 
 describe('channel video pricing controls', () => {
-  it('creates the four standard video resolution tiers in order', async () => {
+  it('creates the standard video resolution tiers in order', async () => {
     const wrapper = mount(PricingEntryCard, {
       props: { entry: videoEntry(), platform: 'custom' },
       global: {
@@ -60,7 +60,7 @@ describe('channel video pricing controls', () => {
       button.text().includes('admin.channels.form.addTier')
     ))
 
-    for (const expected of ['480p', '720p', '1080p', '4k']) {
+    for (const expected of VIDEO_RESOLUTIONS) {
       const button = addTier()
       if (!button) throw new Error('Add tier button not found')
       await button.trigger('click')
@@ -151,15 +151,14 @@ describe('channel video pricing controls', () => {
     expect(iv).not.toHaveProperty('end_seconds')
   })
 
-  it('labels video tiers as resolutions and shows all standard placeholders', () => {
+  it('labels video tiers as resolutions and offers all standard options without token bounds', () => {
     const wrapper = mount(IntervalRow, {
       props: { interval: emptyInterval('480p'), mode: 'video' },
       global: { stubs: { Icon: true } },
     })
 
     expect(wrapper.text()).toContain('admin.channels.form.resolution')
-    expect(wrapper.get('input[type="text"]').attributes('placeholder')).toBe(
-      '480p / 720p / 1080p / 4k',
-    )
+    expect(wrapper.getComponent(Select).props('options').map(o => o.value)).toEqual([...VIDEO_RESOLUTIONS])
+    expect(wrapper.findAll('input[type="number"]')).toHaveLength(1)
   })
 })

@@ -22,10 +22,10 @@
         <span class="plaza-group-main">
           <span class="plaza-group-titlebar">
             <span class="plaza-group-name">{{ group.name }}</span>
-            <span v-if="fastRateEnabled" class="plaza-badge plaza-badge-fast" :title="fastRateNote">
+            <span v-if="fastRateEnabled && !mediaGroup" class="plaza-badge plaza-badge-fast" :title="fastRateNote">
               Fast ×{{ group.fast_rate_multiplier ?? 2 }}
             </span>
-            <span v-if="fastRateEnabled" class="plaza-badge plaza-badge-fast" :title="ultraRateNote">
+            <span v-if="fastRateEnabled && !mediaGroup" class="plaza-badge plaza-badge-fast" :title="ultraRateNote">
               UltraFast ×{{ group.ultrafast_rate_multiplier ?? 8 }}
             </span>
             <span
@@ -51,17 +51,17 @@
               {{ t('modelPlaza.detail.modelCount', { count: group.models.length }) }}
             </span>
             <span
-              v-if="peakNote"
+              v-if="peakNote && !mediaGroup"
               class="inline-flex items-center gap-1 text-amber-700"
             >
               <Icon name="clock" size="xs" class="h-3 w-3" />
               {{ peakNote }}
             </span>
-            <span v-if="fastRateEnabled" class="plaza-fast-note">
+            <span v-if="fastRateEnabled && !mediaGroup" class="plaza-fast-note">
               {{ fastRateNote }}
             </span>
-            <span v-if="fastRateEnabled" class="plaza-fast-note">{{ ultraRateNote }}</span>
-            <span v-if="forcedSpeed" class="plaza-fast-note">{{ t(fastRateEnabled ? 'modelPlaza.detail.forcedSpeedNote' : 'modelPlaza.detail.forcedSpeedStandardNote', { speed: forcedSpeed }) }}</span>
+            <span v-if="fastRateEnabled && !mediaGroup" class="plaza-fast-note">{{ ultraRateNote }}</span>
+            <span v-if="forcedSpeed && !mediaGroup" class="plaza-fast-note">{{ t(fastRateEnabled ? 'modelPlaza.detail.forcedSpeedNote' : 'modelPlaza.detail.forcedSpeedStandardNote', { speed: forcedSpeed }) }}</span>
           </span>
           <!-- 收起时先露出前几个模型,不用展开也知道这个分组里有什么。 -->
           <span v-if="!expanded && previewModels.length > 0" class="plaza-group-preview">
@@ -75,7 +75,7 @@
         </span>
 
         <span class="plaza-group-side">
-          <span class="plaza-rate" :title="t('modelPlaza.detail.effectiveRate')">
+          <span v-if="!mediaGroup" class="plaza-rate" :title="t('modelPlaza.detail.effectiveRate')">
             <span v-if="hasCustomRate" class="plaza-rate-list">{{ group.rate_multiplier }}x</span>
             <span class="plaza-rate-value">{{ effectiveRate }}x</span>
           </span>
@@ -92,6 +92,7 @@
       <PlazaModelPricingTable
         v-if="group.models.length > 0"
         :models="group.models"
+        :media-group="mediaGroup"
         :platform="group.platform"
         :rate-multiplier="group.rate_multiplier"
         :user-rate-multiplier="group.user_rate_multiplier ?? null"
@@ -137,6 +138,7 @@ const pricingToggleLabel = computed(() =>
   props.group.name ? `${props.group.name}: ${pricingActionLabel.value}` : pricingActionLabel.value
 )
 
+const mediaGroup = computed(() => !!(props.group.image_workbench_enabled || props.group.video_workbench_enabled))
 const effectiveRate = computed(() => props.group.user_rate_multiplier ?? props.group.rate_multiplier)
 const hasCustomRate = computed(
   () => props.group.user_rate_multiplier != null && props.group.user_rate_multiplier !== props.group.rate_multiplier

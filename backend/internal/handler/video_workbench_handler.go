@@ -61,7 +61,7 @@ func (h *VideoWorkbenchHandler) SetAuthRefresh(refresh func(*gin.Context) error)
 
 type videoWorkbenchPayload = service.VideoWorkbenchPayload
 
-func parseVideoWorkbenchPayload(body []byte, policy service.VideoWorkbenchRuntime) (*videoWorkbenchPayload, error) {
+func parseVideoWorkbenchPayload(body []byte, _ service.VideoWorkbenchRuntime) (*videoWorkbenchPayload, error) {
 	var p videoWorkbenchPayload
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
@@ -102,18 +102,13 @@ func parseVideoWorkbenchPayload(body []byte, policy service.VideoWorkbenchRuntim
 	if err := p.ValidateModel(); err != nil {
 		return nil, err
 	}
+	if len(p.ReferenceVideos) > 0 {
+		return nil, errors.New("reference video is not supported in the video workbench")
+	}
 	for _, media := range []struct {
 		values []string
-		limit  int
 		kind   string
-	}{
-		{p.ReferenceImages, policy.MaxReferenceImages, "image"},
-		{p.ReferenceVideos, policy.MaxReferenceVideos, "video"},
-		{p.ReferenceAudios, policy.MaxReferenceAudios, "audio"},
-	} {
-		if len(media.values) > media.limit {
-			return nil, fmt.Errorf("too many reference %ss (maximum %d)", media.kind, media.limit)
-		}
+	}{{p.ReferenceImages, "image"}, {p.ReferenceAudios, "audio"}} {
 		for _, raw := range media.values {
 			if !validVideoWorkbenchReference(raw, media.kind) {
 				return nil, fmt.Errorf("invalid reference %s upload", media.kind)

@@ -49,8 +49,8 @@
       </div>
     </div>
 
-    <!-- 三级:倍率(当前组合下不存在的置灰) -->
-    <div class="plaza-filter-row">
+    <!-- 媒体分组只展示实付价，不提供倍率筛选。 -->
+    <div v-if="rates.length && (groupId === 'all' || groups.some(g => g.id === groupId && g.rate != null))" class="plaza-filter-row">
       <span class="plaza-filter-label">{{ t('modelPlaza.filters.rateLabel') }}</span>
       <div class="plaza-filter-options">
         <button
@@ -118,7 +118,7 @@ const props = defineProps<{
   /** 数据中出现的平台(去重排序后)。 */
   platforms: string[]
   /** 全量分组(含平台与生效倍率),三个维度的置灰联动由此推导。 */
-  groups: Array<{ id: number; name: string; platform: string; rate: number }>
+  groups: Array<{ id: number; name: string; platform: string; rate: number | null }>
   /** 全量生效倍率去重升序。 */
   rates: number[]
   platform: string
@@ -150,7 +150,7 @@ function platformEnabled(p: string): boolean {
   )
 }
 
-function groupEnabled(g: { platform: string; rate: number }): boolean {
+function groupEnabled(g: { platform: string; rate: number | null }): boolean {
   return (
     (props.platform === 'all' || g.platform === props.platform) &&
     (props.rate === 'all' || g.rate === props.rate)

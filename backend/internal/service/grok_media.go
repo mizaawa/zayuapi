@@ -96,20 +96,23 @@ type GrokMediaRequestInfo struct {
 	// the supported canonical values or aliases. ResolutionProvided lets
 	// callers distinguish an omitted resolution from an explicitly invalid
 	// value; both are intentionally represented by ResolutionValid=false.
-	RawResolution      string
-	ResolutionValid    bool
-	ResolutionProvided bool
-	grokRawResolution  string
-	DurationSeconds    int
-	RawDurationSeconds int
-	InputImageURLs     []string
-	ReferenceVideoURLs []string
-	HasReferenceVideo  bool
-	ReferenceAudioURLs []string
-	HasReferenceAudio  bool
-	MaskImageURL       string
-	Uploads            []OpenAIImagesUpload
-	MaskUpload         *OpenAIImagesUpload
+	RawResolution       string
+	ResolutionValid     bool
+	ResolutionProvided  bool
+	grokRawResolution   string
+	DurationSeconds     int
+	RawDurationSeconds  int
+	InputImageURLs      []string
+	ReferenceVideoURLs  []string
+	HasReferenceVideo   bool
+	AspectRatio         string
+	ImageFileReferences int // opaque provider file IDs are references, not URLs
+	AudioUploads        int
+	ReferenceAudioURLs  []string
+	HasReferenceAudio   bool
+	MaskImageURL        string
+	Uploads             []OpenAIImagesUpload
+	MaskUpload          *OpenAIImagesUpload
 }
 
 func (r GrokMediaRequestInfo) ModerationBody() []byte {
@@ -203,6 +206,7 @@ func parseGrokMediaJSONRequest(body []byte, info *GrokMediaRequestInfo) {
 	info.Model = strings.TrimSpace(gjson.GetBytes(body, "model").String())
 	info.Prompt = strings.TrimSpace(gjson.GetBytes(body, "prompt").String())
 	info.Size = strings.TrimSpace(gjson.GetBytes(body, "size").String())
+	info.AspectRatio = firstNonEmpty(gjson.GetBytes(body, "ratio").String(), gjson.GetBytes(body, "aspect_ratio").String(), gjson.GetBytes(body, "metadata.ratio").String())
 	resolution := gjson.GetBytes(body, "resolution")
 	resolutionName := gjson.GetBytes(body, "resolution_name")
 	setGrokMediaResolutionFields(
@@ -264,6 +268,17 @@ func parseGrokMediaJSONRequest(body []byte, info *GrokMediaRequestInfo) {
 			}
 		}
 	}
+	for _, field := range []string{"metadata.first_frame_image", "metadata.last_frame_image"} {
+		appendJSONImageURLs(gjson.GetBytes(body, field))
+	}
+	for _, item := range gjson.GetBytes(body, "metadata.content").Array() {
+		switch item.Get("type").Str {
+		case "image_url":
+			appendJSONImageURLs(item.Get("image_url"))
+		case "audio_url":
+			info.ReferenceAudioURLs = append(info.ReferenceAudioURLs, item.Get("audio_url.url").Str)
+		}
+	}
 	appendJSONImageURLs(gjson.GetBytes(body, "image"))
 	appendJSONImageURLs(gjson.GetBytes(body, "images"))
 	appendJSONImageURLs(gjson.GetBytes(body, "image_url"))
@@ -271,7 +286,13 @@ func parseGrokMediaJSONRequest(body []byte, info *GrokMediaRequestInfo) {
 	appendJSONImageURLs(gjson.GetBytes(body, "reference_images"))
 	appendJSONImageURLs(gjson.GetBytes(body, "referenceImages"))
 	appendJSONImageURLs(gjson.GetBytes(body, "image_refs"))
-	appendJSONImageURLs(gjson.GetBytes(body, "input_reference"))
+	inputRef := gjson.GetBytes(body, "input_reference")
+	appendJSONImageURLs(inputRef)
+	for _, item := range inputRef.Array() {
+		if item.IsObject() && item.Get("file_id").String() != "" && grokMediaJSONImageURL(item) == "" {
+			info.ImageFileReferences++
+		}
+	}
 	appendJSONImageURLs(gjson.GetBytes(body, "reference_image_urls"))
 	appendJSONImageURLs(gjson.GetBytes(body, "first_frame_image_url"))
 	appendJSONImageURLs(gjson.GetBytes(body, "last_frame_image_url"))
@@ -392,9 +413,10 @@ func parseGrokMediaMultipartRequest(contentType string, body []byte, info *GrokM
 			}
 			if name == "referenceAudios" || name == "reference_audios" || name == "audio_refs" || name == "reference_audio_urls" || name == "referenceAudioURLs" {
 				info.HasReferenceAudio = true
+				info.AudioUploads++
 				continue
 			}
-			if name == "image" || name == "input_reference" || name == "referenceImages" || name == "reference_images" || strings.HasPrefix(name, "image[") || strings.HasPrefix(name, "referenceImages[") {
+			if name == "image" || name == "image_refs" || name == "input_reference" || name == "referenceImages" || name == "reference_images" || strings.HasPrefix(name, "image[") || strings.HasPrefix(name, "referenceImages[") {
 				info.Uploads = append(info.Uploads, upload)
 			}
 			continue
@@ -408,6 +430,8 @@ func parseGrokMediaMultipartRequest(contentType string, body []byte, info *GrokM
 			info.Prompt = value
 		case "size":
 			info.Size = value
+		case "aspect_ratio", "ratio":
+			info.AspectRatio = value
 		case "resolution":
 			resolution = value
 			resolutionProvided = true
@@ -430,7 +454,7 @@ func parseGrokMediaMultipartRequest(contentType string, body []byte, info *GrokM
 			if value != "" {
 				info.InputImageURLs = append(info.InputImageURLs, value)
 			}
-		case "referenceImages", "reference_images", "image_refs":
+		case "input_reference", "referenceImages", "reference_images", "image_refs":
 			info.InputImageURLs = append(info.InputImageURLs, grokMediaMultipartReferenceURLs(value)...)
 		case "referenceVideos", "reference_videos", "video_refs":
 			info.ReferenceVideoURLs = append(info.ReferenceVideoURLs, grokMediaMultipartReferenceURLs(value)...)

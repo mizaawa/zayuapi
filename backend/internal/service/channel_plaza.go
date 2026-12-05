@@ -13,10 +13,11 @@ type PlazaOfficialPricing = ChannelModelPricing
 
 // PlazaModel keeps the selected channel's original price and effective billing base separate.
 type PlazaModel struct {
-	Name            string
-	Platform        string
-	Pricing         *ChannelModelPricing
-	OfficialPricing *PlazaOfficialPricing
+	MediaCapabilities *MediaCapabilities
+	Name              string
+	Platform          string
+	Pricing           *ChannelModelPricing
+	OfficialPricing   *PlazaOfficialPricing
 	// ReferencePricing 是全局定价里的参考价,仅在渠道未配置原价时填充;
 	// 广场原价列直接展示它,不再提示「未配置」。
 	ReferencePricing *PlazaOfficialPricing
@@ -30,6 +31,8 @@ type PlazaModel struct {
 // 关联渠道的支持模型（普通分组按分组平台隔离；持久化为 Composite 的 Custom 分组仅
 // 展示 Custom 平台定价）。
 type PlazaGroup struct {
+	ImageWorkbenchEnabled   bool
+	VideoWorkbenchEnabled   bool
 	ID                      int64
 	Name                    string
 	Description             string
@@ -98,7 +101,7 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 	for i := range groups {
 		g := &groups[i]
 		byGroup[g.ID] = &PlazaGroup{
-			ID:                      g.ID,
+			ID: g.ID, ImageWorkbenchEnabled: g.ImageWorkbenchEnabled, VideoWorkbenchEnabled: g.VideoWorkbenchEnabled,
 			Name:                    g.Name,
 			Description:             g.Description,
 			Platform:                g.Platform,
@@ -215,12 +218,13 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 					(pricing.BillingMode == BillingModeVideo && (g.VideoPrice480P != nil || g.VideoPrice720P != nil || g.VideoPrice1080P != nil))) {
 					source = "group"
 				}
+				caps := effectiveMediaCapabilities(pricing, original)
 				pricing = plazaVideoDisplayPricing(plazaImageDisplayPricing(pricing, g), g)
 				if !plazaHasConfiguredPrice(pricing) {
 					source = "unavailable"
 				}
 				candidate := PlazaModel{
-					Name: m.Name, Platform: m.Platform, Pricing: pricing,
+					Name: m.Name, Platform: m.Platform, Pricing: pricing, MediaCapabilities: caps,
 					OfficialPricing: original, ReferencePricing: reference, PricingSource: source,
 					PricingCurrency: ch.PricingCurrency(m.Platform),
 				}
@@ -255,13 +259,14 @@ func (s *ChannelService) ListPlazaGroups(ctx context.Context) ([]PlazaGroup, err
 				continue
 			}
 			idx[key] = len(pg.Models)
-			pricing := plazaVideoDisplayPricing(plazaImageDisplayPricing(g.GetModelPricing(m.Name), g), g)
+			raw := g.GetModelPricing(m.Name)
+			pricing := plazaVideoDisplayPricing(plazaImageDisplayPricing(raw, g), g)
 			source := "group"
 			if !plazaHasConfiguredPrice(pricing) {
 				source = "unavailable"
 			}
 			pg.Models = append(pg.Models, PlazaModel{
-				Name:             m.Name,
+				Name: m.Name, MediaCapabilities: mediaCapabilities(raw),
 				Platform:         m.Platform,
 				Pricing:          pricing,
 				ReferencePricing: s.plazaReferencePricing(m.Name, pricing),

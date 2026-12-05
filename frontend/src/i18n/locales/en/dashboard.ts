@@ -804,7 +804,7 @@ export default {
       cache: 'Cache',
       cacheWrite: 'Write',
       cacheRead: 'Read',
-      paidPrice: 'Your Price (Discounted)',
+      paidPrice: 'Your Price',
       officialPrice: 'Channel Original Price',
       channelPriceHint: 'Configured channel price before group or personal rates',
       groupPriceSource: 'Billing base: group pricing',

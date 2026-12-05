@@ -43,6 +43,11 @@ func (h *GatewayHandler) workbenchModels(c *gin.Context, group *service.Group, p
 			continue
 		}
 		item := gin.H{"id": model, "object": "model", "owned_by": platform, "created": created}
+		if kind == "video" {
+			if cap := h.gatewayService.WorkbenchMediaCapabilities(c.Request.Context(), group, model); cap != nil {
+				item["media_capabilities"] = cap
+			}
+		}
 		_, declared := declarations[model]
 		if declared || (kind == "video" && service.GroupHasWorkbenchModelPricing(group, platform, kind)) {
 			item["media_type"] = kind

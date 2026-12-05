@@ -131,13 +131,13 @@ const groupOptions = computed(() =>
     id: g.id,
     name: g.name,
     platform: g.platform,
-    rate: effectiveRate(g)
+    rate: g.image_workbench_enabled || g.video_workbench_enabled ? null : effectiveRate(g)
   }))
 )
 
 /** 全量生效倍率;当前组合下不可用的项由 FilterBar 置灰而非隐藏。 */
 const rates = computed(() =>
-  [...new Set(orderedGroups.value.map(effectiveRate))].sort((a, b) => a - b)
+  [...new Set(groupOptions.value.map(g => g.rate).filter((rate): rate is number => rate !== null))].sort((a, b) => a - b)
 )
 
 /** 数据刷新后选中的倍率可能不复存在,重置为全部。 */
@@ -156,7 +156,7 @@ const filteredGroups = computed(() => {
     groups = groups.filter((g) => g.id === selectedGroupId.value)
   }
   if (selectedRate.value !== 'all') {
-    groups = groups.filter((g) => effectiveRate(g) === selectedRate.value)
+    groups = groups.filter((g) => !g.image_workbench_enabled && !g.video_workbench_enabled && effectiveRate(g) === selectedRate.value)
   }
   // 模型名搜索:分组内只留命中的模型,整组无命中则隐藏该分组。
   const q = searchQuery.value.trim().toLowerCase()

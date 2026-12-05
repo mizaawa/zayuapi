@@ -62,6 +62,8 @@ func TestReplacePricingConfigPostgresRoundTripAndNoOp(t *testing.T) {
 		{Name: "custom rule", GroupIDs: []int64{custom}, AccountIDs: []int64{aid}, Pricing: []service.ChannelModelPricing{{Platform: "custom", Models: []string{"m"}, ImageInputPrice: &price, Intervals: []service.PricingInterval{{InputPrice: &zero}}}}},
 		{Name: "legacy wildcard", AccountIDs: []int64{aid}, Pricing: []service.ChannelModelPricing{{Platform: "", Models: []string{"old"}}, {Platform: "composite", Models: []string{"other"}, TimeWindows: c.ModelPricing[0].TimeWindows, BillingMode: service.BillingModeTokenPeak, InputPrice: &price, OutputPrice: &price}}},
 	}
+	c.ModelPricing[1].MediaLimits = &service.MediaLimits{MaxImages: new(0), Ratios: []string{"16:9"}}
+	c.AccountStatsPricingRules[0].Pricing = append(c.AccountStatsPricingRules[0].Pricing, service.ChannelModelPricing{Platform: "custom", Models: []string{"video-stats"}, BillingMode: service.BillingModeVideo, PerRequestPrice: &price, MediaLimits: &service.MediaLimits{MaxAudios: new(0), MaxSeconds: new(6)}})
 	before, after, changed, err := r.ReplacePricingConfig(ctx, old.ID, c)
 	require.NoError(t, err)
 	require.True(t, changed)
@@ -76,6 +78,8 @@ func TestReplacePricingConfigPostgresRoundTripAndNoOp(t *testing.T) {
 	require.Equal(t, old.CreatedAt, after.CreatedAt)
 	require.Equal(t, map[string]any{"unrelated": true, "bedrock_cc_compat": true}, after.FeaturesConfig)
 	require.Equal(t, c.ModelMapping, after.ModelMapping)
+	require.Equal(t, c.ModelPricing[1].MediaLimits, after.ModelPricing[1].MediaLimits)
+	require.Equal(t, c.AccountStatsPricingRules[0].Pricing[1].MediaLimits, after.AccountStatsPricingRules[0].Pricing[1].MediaLimits)
 	require.Equal(t, []int64{custom}, after.GroupIDs)
 	require.Len(t, after.ModelPricing, 2)
 	require.Equal(t, "antigravity", after.ModelPricing[0].Platform)

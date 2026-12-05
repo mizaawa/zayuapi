@@ -153,6 +153,9 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	if imageIntent {
 		var imageCfgErr error
 		imageCfg, imageCfgErr := resolveOpenAIResponsesImageBillingConfigDetailedFromBody(body, reqModel)
+		if imageCfgErr == nil {
+			imageCfgErr = s.validateImageResolution(ctx, apiKey, usageBillingModelCandidates(imageCfg.Model, reqModel), imageCfg.InputSize)
+		}
 		if imageCfgErr != nil {
 			setOpsUpstreamError(c, http.StatusBadRequest, imageCfgErr.Error(), "")
 			c.JSON(http.StatusBadRequest, gin.H{

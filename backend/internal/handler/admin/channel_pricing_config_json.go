@@ -84,7 +84,7 @@ func (s *pricingSource) require(path string, names ...string) error {
 // accepts case variants, duplicate keys and null in a bool/int/string slot.
 var pricingJSONFields = func() map[reflect.Type]map[string]reflect.Type {
 	m := map[reflect.Type]map[string]reflect.Type{}
-	for _, obj := range []any{channelPricingConfig{}, channelModelPricingRequest{}, pricingIntervalRequest{}, service.TokenPriceWindow{}, accountStatsPricingRuleRequest{}} {
+	for _, obj := range []any{channelPricingConfig{}, channelModelPricingRequest{}, pricingIntervalRequest{}, service.TokenPriceWindow{}, service.MediaLimits{}, accountStatsPricingRuleRequest{}} {
 		t := reflect.TypeOf(obj)
 		fields := map[string]reflect.Type{}
 		for i := 0; i < t.NumField(); i++ {

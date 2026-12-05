@@ -74,6 +74,7 @@ type userSupportedModelPricing struct {
 	ImageInputPrice  *float64                   `json:"image_input_price"`
 	ImageOutputPrice *float64                   `json:"image_output_price"`
 	PerRequestPrice  *float64                   `json:"per_request_price"`
+	MediaLimits      *service.MediaLimits       `json:"media_limits,omitempty"`
 	TimeWindows      []service.TokenPriceWindow `json:"time_windows,omitempty"`
 	Intervals        []userPricingIntervalDTO   `json:"intervals"`
 }
@@ -301,8 +302,8 @@ func toUserPricing(p *service.ChannelModelPricing) *userSupportedModelPricing {
 		CacheReadPrice:   p.CacheReadPrice,
 		ImageInputPrice:  p.ImageInputPrice,
 		ImageOutputPrice: p.ImageOutputPrice,
-		TimeWindows:      p.TimeWindows,
-		PerRequestPrice:  p.PerRequestPrice,
-		Intervals:        intervals,
+		MediaLimits:      p.MediaLimits, TimeWindows: p.TimeWindows,
+		PerRequestPrice: p.PerRequestPrice,
+		Intervals:       intervals,
 	}
 }

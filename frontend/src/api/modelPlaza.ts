@@ -17,6 +17,7 @@ export type PlazaOfficialPricing = Pick<UserSupportedModelPricing,
   & Partial<UserSupportedModelPricing>
 
 export interface PlazaModel {
+  media_capabilities?: import('@/utils/mediaCapabilities').MediaCapabilities
   name: string
   platform: string
   pricing: UserSupportedModelPricing | null
@@ -30,6 +31,8 @@ export interface PlazaModel {
 }
 
 export interface ModelPlazaGroup {
+  image_workbench_enabled?: boolean
+  video_workbench_enabled?: boolean
   id: number
   name: string
   description: string

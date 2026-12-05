@@ -38,18 +38,18 @@
 
       <!-- Per-request / Image mode: tier label + context range + price -->
       <template v-else>
-        <template v-if="mode === BILLING_MODE_VIDEO_PER_REQUEST">
+        <template v-if="mode === BILLING_MODE_VIDEO_PER_REQUEST || mode === 'video' || mode === 'image'">
           <div class="interval-field">
             <span class="interval-label">{{ t('admin.channels.form.resolution') }}</span>
-            <Select :model-value="interval.tier_label.trim().toLowerCase()" :options="resolutionOptions"
+            <Select :model-value="mode === 'image' ? interval.tier_label : interval.tier_label.trim().toLowerCase()" :options="resolutionOptions"
               :aria-label="t('admin.channels.form.resolution')" @update:model-value="emitField('tier_label', String($event))" />
           </div>
-          <label class="interval-field">
+          <label v-if="mode === BILLING_MODE_VIDEO_PER_REQUEST" class="interval-field">
             <span class="interval-label">{{ t('admin.channels.form.startSeconds') }}</span>
             <input :value="interval.start_seconds ?? ''" @input="emitSeconds('start_seconds', $event)"
               type="number" min="1" :max="MAX_CLIP_SECONDS" step="1" class="input text-xs" />
           </label>
-          <label class="interval-field">
+          <label v-if="mode === BILLING_MODE_VIDEO_PER_REQUEST" class="interval-field">
             <span class="interval-label">{{ t('admin.channels.form.endSeconds') }}</span>
             <input :value="interval.end_seconds ?? ''" @input="emitSeconds('end_seconds', $event)"
               type="number" min="1" :max="MAX_CLIP_SECONDS" step="1" class="input text-xs" />
@@ -57,9 +57,9 @@
         </template>
         <template v-else>
           <label class="interval-field">
-            <span class="interval-label">{{ mode === 'image' || mode === 'video' ? t('admin.channels.form.resolution') : t('admin.channels.form.tierLabel') }}</span>
+            <span class="interval-label">{{ t('admin.channels.form.tierLabel') }}</span>
             <input :value="interval.tier_label" @input="emitField('tier_label', ($event.target as HTMLInputElement).value)"
-              type="text" class="input text-xs" :placeholder="mode === 'image' ? '1K / 2K / 4K' : mode === 'video' ? '480p / 720p / 1080p / 4k' : ''" />
+              type="text" class="input text-xs" />
           </label>
           <label class="interval-field">
             <span class="interval-label">{{ t('admin.channels.form.minTokens') }}</span>
@@ -95,7 +95,12 @@ import type { BillingMode } from '@/api/admin/channels'
 import type { PlatformPricingCurrency } from '@/utils/channelPricingCurrency'
 
 const { t } = useI18n()
-const resolutionOptions = VIDEO_RESOLUTIONS.map(value => ({ value, label: value }))
+const resolutionOptions = computed(() => {
+  const values = props.mode === 'image' ? ['1K','2K','4K'] : [...VIDEO_RESOLUTIONS] as string[]
+  const current = props.interval.tier_label.trim()
+  if (current && !values.some(v => v.toLowerCase() === current.toLowerCase())) values.push(current)
+  return values.map(value => ({ value, label: value }))
+})
 
 const props = defineProps<{
   interval: IntervalFormEntry

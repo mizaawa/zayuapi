@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/tidwall/gjson"
 )
 
@@ -51,6 +52,9 @@ func validateVideoBillingFieldsForEndpoint(body []byte, contentType string, seed
 	}
 	// Compare explicit tiers, not model suffixes, automatic defaults or
 	// provider-specific labels. Legacy adapters still resolve those themselves.
+	if a, b := fields["ratio"], fields["aspect_ratio"]; a != "" && b != "" && a != b && (domain.RatioKey(a) == "" || domain.RatioKey(a) != domain.RatioKey(b)) {
+		return fmt.Errorf("conflicting video aspect ratios")
+	}
 	var resolution string
 	for _, name := range []string{"resolution", "resolution_name", "size"} {
 		if tier, ok := normalizeVideoBillingResolution(fields[name]); ok {
@@ -157,7 +161,7 @@ func (fields videoBillingFields) readMultipart(body []byte, contentType string) 
 		default:
 			return fmt.Errorf("invalid video %s encoding", name)
 		}
-		if name == "model" || name == "ratio" || name == "aspect_ratio" {
+		if name == "model" {
 			// Their contents are adapter-specific; just rule out truncation by the media reader.
 			n, err := io.Copy(io.Discard, io.LimitReader(part, openAIImageMaxUploadPartSize+1))
 			if err != nil || n > openAIImageMaxUploadPartSize {

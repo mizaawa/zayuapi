@@ -52,6 +52,7 @@ type ModelPricing struct {
 	ImageInputPrice  *float64           `json:"image_input_price"`
 	ImageOutputPrice *float64           `json:"image_output_price"`
 	PerRequestPrice  *float64           `json:"per_request_price"`
+	MediaLimits      *MediaLimits       `json:"media_limits,omitempty"`
 	TimeWindows      []TokenPriceWindow `json:"time_windows,omitempty"`
 	Intervals        []PricingInterval  `json:"intervals"`
 	CreatedAt        time.Time          `json:"created_at"`
@@ -104,6 +105,7 @@ func (p *ModelPricing) GetTierByLabel(label string) *PricingInterval {
 // Clone copies mutable slices; price pointers are shared and must be read-only.
 func (p ModelPricing) Clone() ModelPricing {
 	cp := p
+	cp.MediaLimits = p.MediaLimits.Clone()
 	cp.TimeWindows = slices.Clone(p.TimeWindows)
 	for i := range cp.TimeWindows {
 		cp.TimeWindows[i].Weekdays = slices.Clone(p.TimeWindows[i].Weekdays)

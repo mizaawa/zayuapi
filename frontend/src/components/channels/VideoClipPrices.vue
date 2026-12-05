@@ -10,8 +10,8 @@
         <dd class="font-mono">{{ amount(pricing.per_request_price) }}</dd>
       </div>
     </dl>
-    <p v-if="!hasDefault" class="font-sans text-gray-500 dark:text-gray-400">
-      {{ t(tiers.length ? 'videoClipPricing.unmatched' : 'videoClipPricing.priceUnavailable') }}
+    <p v-if="!hasDefault && !tiers.length" class="font-sans text-gray-500 dark:text-gray-400">
+      {{ t('videoClipPricing.priceUnavailable') }}
     </p>
   </div>
 </template>
@@ -41,7 +41,7 @@ const tiers = computed(() => (props.pricing.intervals ?? []).map(tier => {
     price: kind !== 'invalid' && resolution ? tier.per_request_price : null }
 }))
 // A card with any duration range only prices listed matches; its legacy default is dormant.
-const hasDefault = computed(() => tiers.value.every(tier => tier.kind === 'any') && validPrice(props.pricing.per_request_price))
+const hasDefault = computed(() => tiers.value.length === 0 && validPrice(props.pricing.per_request_price))
 
 function validPrice(price: number | null | undefined): price is number {
   return price != null && Number.isFinite(price) && price >= 0

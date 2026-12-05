@@ -357,6 +357,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		if imageIntent {
 			var imageCfgErr error
 			imageCfg, imageCfgErr := resolveOpenAIResponsesImageBillingConfigDetailedFromBody(normalized, originalModel)
+			if imageCfgErr == nil {
+				imageCfgErr = s.validateImageResolution(ctx, apiKey, usageBillingModelCandidates(imageCfg.Model, originalModel), imageCfg.InputSize)
+			}
 			if imageCfgErr != nil {
 				return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, imageCfgErr.Error(), imageCfgErr)
 			}

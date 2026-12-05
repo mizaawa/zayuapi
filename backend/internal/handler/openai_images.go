@@ -132,7 +132,7 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 	workbenchBilling := newImageWorkbenchFailureBilling(h, c, apiKey, subscription, requestModel, parsed.Size, parsed.N, channelMapping, body)
 	if parsed.Resolution != "" {
-		workbenchBilling.size = parsed.SizeTier
+		workbenchBilling.size = parsed.Resolution
 	}
 	defer workbenchBilling.finish()
 

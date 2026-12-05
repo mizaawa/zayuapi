@@ -1,5 +1,6 @@
 import { BILLING_MODE_VIDEO_PER_REQUEST, VIDEO_RESOLUTIONS, isTokenMode } from '@/constants/channel'
 import { clipDurationKind, MAX_CLIP_SECONDS, type VideoClipDuration } from '@/utils/videoClipPricing'
+import { ratioKey } from '@/utils/mediaCapabilities'
 import type { TokenWindowForm } from '@/utils/tokenPriceWindows'
 import type { BillingMode, PricingInterval } from '@/api/admin/channels'
 
@@ -18,6 +19,7 @@ export interface IntervalFormEntry extends VideoClipDuration {
 }
 
 export interface PricingFormEntry {
+  media_limits?: import('@/utils/mediaCapabilities').MediaLimits
   time_windows?: TokenWindowForm[]
   models: string[]
   billing_mode: BillingMode
@@ -190,6 +192,12 @@ function validateClipTiers(intervals: IntervalFormEntry[], t: TranslateFn): stri
 
 export function validatePricingTiers(entry: PricingFormEntry, t: TranslateFn): string | null {
   const { billing_mode: mode, intervals, per_request_price: price } = entry
+  if (entry.media_limits) {
+    const m = entry.media_limits
+    if ([m.max_images,m.max_audios,m.max_seconds].some(n => n != null && (!Number.isSafeInteger(n) || n < 0 || n > 2147483647))) return t('admin.channels.form.invalidMediaLimit')
+    const ratios = (m.ratios ?? []).map(ratioKey)
+    if (ratios.includes('') || new Set(ratios).size !== ratios.length) return t('admin.channels.form.invalidMediaRatio')
+  }
   if (!isTokenMode(mode) && (price == null || price === '') &&
       !intervals.some(tier => tier.per_request_price != null && tier.per_request_price !== '')) {
     return t('admin.channels.form.perRequestPriceRequired')

@@ -2335,6 +2335,10 @@ func extractQuotaResetSeconds(err error) int {
 }
 
 func billingErrorDetails(err error) (status int, code, message string, retryAfter int) {
+	var invalid *service.MediaRequestValidationError
+	if errors.As(err, &invalid) {
+		return http.StatusBadRequest, "invalid_request_error", invalid.Error(), 0
+	}
 	if errors.Is(err, service.ErrBillingServiceUnavailable) {
 		msg := pkgerrors.Message(err)
 		if msg == "" {

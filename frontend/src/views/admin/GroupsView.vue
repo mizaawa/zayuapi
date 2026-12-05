@@ -4590,6 +4590,7 @@ const groupPricingFromAPI = (
     image_input_price: perTokenToMTok(entry.image_input_price),
     image_output_price: perTokenToMTok(entry.image_output_price),
     per_request_price: entry.per_request_price,
+    media_limits: entry.media_limits,
     intervals: apiIntervalsToForm(entry.intervals || []),
   }));
 
@@ -4610,6 +4611,7 @@ const groupPricingToAPI = (
       image_input_price: mTokToPerToken(entry.image_input_price),
       image_output_price: mTokToPerToken(entry.image_output_price),
       per_request_price: toNullableNumber(entry.per_request_price),
+      media_limits: entry.media_limits,
       intervals:
         entry.billing_mode === "token"
           ? []

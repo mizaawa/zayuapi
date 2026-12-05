@@ -17,13 +17,13 @@ func TestVideoWorkbenchReferenceURLs(t *testing.T) {
 	} {
 		payload := map[string]any{
 			"model": "videos-mini-480p", "prompt": "waves", "duration": 4,
-			"referenceImages": []string{raw}, "referenceVideos": []string{raw}, "referenceAudios": []string{raw},
+			"referenceImages": []string{raw}, "referenceAudios": []string{raw},
 		}
 		body, err := json.Marshal(payload)
 		require.NoError(t, err)
 		parsed, err := parseVideoWorkbenchPayload(body, policy)
 		require.NoError(t, err)
-		require.Equal(t, []string{raw}, parsed.ReferenceVideos)
+		require.Equal(t, []string{raw}, parsed.ReferenceAudios)
 	}
 	for _, raw := range []string{
 		"https://127.0.0.1/a", "http://169.254.169.254/a", "https://10.0.0.1/a",

@@ -39,6 +39,7 @@ func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 	info.DurationSeconds, info.RawDurationSeconds = media.DurationSeconds, media.RawDurationSeconds
 	info.Resolution, info.ResolutionValid = media.Resolution, media.ResolutionValid
 	info.N = media.N
+	info.AspectRatio = strings.TrimSpace(gjson.GetBytes(body, "ratio").String()) // Ark uses ratio, not aspect_ratio.
 	var texts []string
 	for _, item := range content.Array() {
 		switch strings.TrimSpace(item.Get("type").String()) {
@@ -50,6 +51,8 @@ func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 			if imageURL := strings.TrimSpace(item.Get("image_url.url").String()); imageURL != "" {
 				info.InputImageURLs = append(info.InputImageURLs, imageURL)
 			}
+		case "audio_url":
+			info.ReferenceAudioURLs = append(info.ReferenceAudioURLs, item.Get("audio_url.url").String())
 		case "video_url":
 			info.HasReferenceVideo = true
 		}

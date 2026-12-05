@@ -29,7 +29,7 @@ func TestVideoClipGatewayRejectsBeforeReserveOrUpstream(t *testing.T) {
 		{"grok", service.PlatformGrok, "", "grok-imagine-video", `"duration":7,"resolution":"720p"`, "duration"},
 		{"custom", service.PlatformCustom, "", "grok-imagine-video", `"duration":7,"resolution_name":"hd"`, "duration"},
 		{"sora", service.PlatformCustom, "sora", "sora-2", `"seconds":"8","size":"1280x720"`, "duration"},
-		{"8yes uses model not UI resolution", service.PlatformCustom, "8yes", "videos-mini-480p", `"duration":5,"resolution":"720p"`, "duration"},
+		{"8yes uses model not UI resolution", service.PlatformCustom, "8yes", "videos-mini-480p", `"duration":5,"resolution":"720p"`, "allowed: 720p"},
 		{"Sora conflicting aliases", service.PlatformCustom, "sora", "relay-video", `"duration":4,"resolution":"480p","resolution_name":"720p"`, "conflicting video resolutions"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

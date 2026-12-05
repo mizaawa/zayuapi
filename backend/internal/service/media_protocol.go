@@ -72,8 +72,19 @@ func VideoGenerationBillingResult(ctx context.Context, account *Account, endpoin
 }
 
 func (p *preparedMediaRequest) videoBillingResult() *OpenAIForwardResult {
-	return &OpenAIForwardResult{Model: p.requestModel, BillingModel: p.requestModel, UpstreamModel: p.upstreamModel, VideoCount: p.info.N,
-		VideoResolution: p.info.GrokResolution, VideoDurationSeconds: p.info.DurationSeconds, VideoPriceMultiplier: VideoReferencePriceMultiplier(p.info.Model, p.info.HasReferenceVideo)}
+	ratio := p.info.AspectRatio
+	if ratio == "" {
+		ratio = strings.ReplaceAll(strings.ToLower(p.info.Size), "x", ":")
+	}
+	if p.soraBridge.Ratio != "" {
+		ratio = p.soraBridge.Ratio
+	}
+	return &OpenAIForwardResult{
+		Model: p.requestModel, BillingModel: p.requestModel, UpstreamModel: p.upstreamModel,
+		VideoCount: p.info.N, VideoResolution: p.info.GrokResolution, VideoDurationSeconds: p.info.DurationSeconds,
+		VideoRatio: ratio, VideoReferenceImages: len(p.info.InputImageURLs) + len(p.info.Uploads) + p.info.ImageFileReferences, VideoReferenceAudios: len(p.info.ReferenceAudioURLs) + p.info.AudioUploads,
+		VideoPriceMultiplier: VideoReferencePriceMultiplier(p.info.Model, p.info.HasReferenceVideo),
+	}
 }
 
 func normalizeSoraVideoRequestInfo(info GrokMediaRequestInfo) GrokMediaRequestInfo {

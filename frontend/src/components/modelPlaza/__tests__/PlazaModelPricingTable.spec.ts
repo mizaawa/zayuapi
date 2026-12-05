@@ -320,7 +320,7 @@ describe('PlazaModelPricingTable', () => {
     expect(paid.findAll('dd').map(dd => dd.text())).toEqual(['¥2.00 modelPlaza.table.perUnitRequest', '¥0.00 modelPlaza.table.perUnitRequest'])
     expect(original.findAll('dt').map(dt => dt.text())).toEqual(['720p · 2–3 s', '4k · videoClipPricing.anyDuration'])
     expect(original.findAll('dd').map(dd => dd.text())).toEqual(Array(2).fill('$4.00 modelPlaza.table.perUnitRequest'))
-    for (const cell of [paid, original]) expect(cell.text()).toContain('videoClipPricing.unmatched')
+    for (const cell of [paid, original]) expect(cell.text()).not.toContain('videoClipPricing.unmatched')
   })
 
   it('preserves resolution tiers and per-second units for video prices', () => {

@@ -6516,20 +6516,6 @@
               <label for="video-workbench-max-concurrent" class="input-label">{{ t('admin.settings.features.videoWorkbench.maxConcurrent') }}</label>
               <input id="video-workbench-max-concurrent" v-model.number="form.video_workbench_max_concurrent" type="number" min="1" max="100" step="1" class="input" />
             </div>
-            <div class="grid gap-5 md:grid-cols-3">
-              <div>
-                <label for="video-workbench-max-reference-images" class="input-label">{{ t('admin.settings.features.videoWorkbench.maxReferenceImages') }}</label>
-                <input id="video-workbench-max-reference-images" v-model.number="form.video_workbench_max_reference_images" type="number" min="1" max="100" step="1" class="input" />
-              </div>
-              <div>
-                <label for="video-workbench-max-reference-videos" class="input-label">{{ t('admin.settings.features.videoWorkbench.maxReferenceVideos') }}</label>
-                <input id="video-workbench-max-reference-videos" v-model.number="form.video_workbench_max_reference_videos" type="number" min="1" max="100" step="1" class="input" />
-              </div>
-              <div>
-                <label for="video-workbench-max-reference-audios" class="input-label">{{ t('admin.settings.features.videoWorkbench.maxReferenceAudios') }}</label>
-                <input id="video-workbench-max-reference-audios" v-model.number="form.video_workbench_max_reference_audios" type="number" min="1" max="100" step="1" class="input" />
-              </div>
-            </div>
             <div>
               <label for="video-workbench-retention" class="input-label">{{ t('admin.settings.features.videoWorkbench.retentionMinutes') }}</label>
               <input id="video-workbench-retention" v-model.number="form.video_workbench_retention_minutes" type="number" min="1" max="10080" step="1" class="input" />
@@ -10465,7 +10451,7 @@ async function saveSettings() {
   saving.value = true;
   let permissionUpdateError: unknown;
   try {
-    const videoLimits = [form.video_workbench_max_concurrent, form.video_workbench_max_reference_images, form.video_workbench_max_reference_videos, form.video_workbench_max_reference_audios];
+    const videoLimits = [form.video_workbench_max_concurrent];
     if (videoLimits.some(value => !Number.isSafeInteger(value) || value < 1 || value > 100) || !Number.isSafeInteger(form.video_workbench_retention_minutes) || form.video_workbench_retention_minutes < 1 || form.video_workbench_retention_minutes > 10080) {
       appStore.showError(t('admin.settings.features.videoWorkbench.invalidLimits'));
       return;

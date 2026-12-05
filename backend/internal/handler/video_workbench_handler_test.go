@@ -398,7 +398,9 @@ func TestVideoWorkbenchPayloadEnforcesMediaLimitsAndSafeFields(t *testing.T) {
 	_, err = parseVideoWorkbenchPayload([]byte(fmt.Sprintf(`{%s,"referenceImages":[%q]}`, base, png)), policy)
 	require.NoError(t, err)
 	_, err = parseVideoWorkbenchPayload([]byte(fmt.Sprintf(`{%s,"referenceImages":[%q,%q]}`, base, png, png)), policy)
-	require.Error(t, err)
+	require.NoError(t, err, "legacy global count is not a model admission limit")
+	_, err = parseVideoWorkbenchPayload([]byte(fmt.Sprintf(`{%s,"referenceVideos":["https://cdn.example/clip.mp4"]}`, base)), policy)
+	require.ErrorContains(t, err, "reference video is not supported")
 	mp4 := base64.StdEncoding.EncodeToString([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'm', 'p', '4', '2', 0, 0, 0, 0, 'm', 'p', '4', '2', 'i', 's', 'o', 'm'})
 	require.True(t, validVideoWorkbenchReference("data:video/mp4;base64,"+mp4, "video"))
 	for _, duration := range []string{"0", "-1", "1.5", "86401", "null", `"60"`} {

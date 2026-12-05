@@ -231,6 +231,9 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 		req.Resolution = "4k"
 	}
 	if tier, valid := ClassifyImageBillingTier(req.Resolution); valid {
+		if sizeTier, ok := ClassifyImageBillingTier(req.Size); req.ExplicitSize && ok && sizeTier != tier {
+			return nil, fmt.Errorf("image size and resolution specify different tiers")
+		}
 		req.SizeTier = tier
 	} else if req.Resolution != "" && isCompatibleImageGenerationModel(req.Model) {
 		return nil, fmt.Errorf("image resolution must be 1k, 2k or 4k")
