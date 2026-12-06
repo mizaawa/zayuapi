@@ -164,7 +164,7 @@ func (s *OpenAIGatewayService) ForwardSeedance(
 	} else {
 		bodyReader = bytes.NewReader(nil)
 	}
-	upstreamReq, err := http.NewRequestWithContext(upstreamCtx, method, targetURL, bodyReader)
+	upstreamReq, err := http.NewRequestWithContext(WithHTTPUpstreamRedirectsDisabled(upstreamCtx), method, targetURL, bodyReader)
 	if err != nil {
 		return nil, err
 	}
@@ -192,11 +192,15 @@ func (s *OpenAIGatewayService) ForwardSeedance(
 	if err != nil {
 		return nil, err
 	}
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, fmt.Errorf("video task redirect is not allowed")
+	}
 	if resp.StatusCode >= 400 {
-		s.WriteCustomRawUpstreamResponse(c, resp.StatusCode, resp.Header, responseBody)
+		s.writeCustomSanitizedErrorResponse(c, resp.StatusCode, resp.Header, responseBody, account)
 		return nil, fmt.Errorf("seedance upstream status %d", resp.StatusCode)
 	}
 
+	resp.Header = videoTaskResponseHeaders(resp.Header)
 	result := &OpenAIForwardResult{
 		RequestID:       requestIDHeader,
 		Model:           requestModel,
@@ -207,16 +211,23 @@ func (s *OpenAIGatewayService) ForwardSeedance(
 	}
 	if endpoint == SeedanceEndpointCreate {
 		id := strings.TrimSpace(gjson.GetBytes(responseBody, "id").String())
-		if id == "" {
-			return nil, fmt.Errorf("seedance create response missing task ID")
+		// A 2xx may already represent paid work. Let the common creation
+		// handler retain the hold unless the provider explicitly reports failure.
+		if id != "" && validateUpstreamPathSegment("Seedance task ID", id) == nil {
+			result.ResponseID = SeedanceTaskKey(id)
 		}
-		result.ResponseID = SeedanceTaskKey(id)
 		units := prepared.videoBillingResult()
 		result.VideoCount, result.VideoDurationSeconds, result.VideoResolution, result.VideoPriceMultiplier = units.VideoCount, units.VideoDurationSeconds, units.VideoResolution, units.VideoPriceMultiplier
 	} else {
-		result.ResponseID = SeedanceTaskKey(strings.TrimPrefix(strings.TrimSpace(taskID), "seedance:"))
+		publicID := strings.TrimPrefix(strings.TrimSpace(taskID), "seedance:")
+		if endpoint == SeedanceEndpointStatus || len(bytes.TrimSpace(responseBody)) > 0 {
+			if err := validateVideoTaskResponse(responseBody, publicID, ""); err != nil {
+				return nil, err
+			}
+		}
+		result.ResponseID = SeedanceTaskKey(publicID)
 		result.UpstreamModel = strings.TrimSpace(gjson.GetBytes(responseBody, "model").String())
-		if strings.EqualFold(strings.TrimSpace(gjson.GetBytes(responseBody, "status").String()), "succeeded") {
+		if endpoint == SeedanceEndpointStatus && ReadVideoTaskStatus(responseBody) == VideoStatusCompleted {
 			result.Usage.OutputTokens = max(0, int(gjson.GetBytes(responseBody, "usage.completion_tokens").Int()))
 		}
 	}

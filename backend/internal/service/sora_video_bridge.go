@@ -10,7 +10,6 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/soravideo"
 	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 )
 
 // The separate inbound namespace opts into Sora's wire contract. Native
@@ -136,31 +135,22 @@ func normalizeSoraBridgeVideoRequest(account *Account, body []byte, contentType 
 	return converted, "application/json", err
 }
 
-func normalizeSoraBridgeVideoResponse(endpoint GrokMediaEndpoint, requestID string, request soraBridgeVideoRequest, body []byte) ([]byte, error) {
+func normalizeSoraBridgeVideoResponse(account *Account, endpoint GrokMediaEndpoint, requestID string, request soraBridgeVideoRequest, body []byte) ([]byte, error) {
 	if !gjson.ValidBytes(body) {
 		return nil, fmt.Errorf("video upstream returned invalid task JSON")
 	}
-	id := requestID
-	if endpoint.IsVideoGenerationRequest() {
-		id = extractGrokMediaVideoRequestID(body)
-	} else {
-		// Some providers also expose a private task_id which is not pollable.
-		returnedID := firstNonEmpty(gjson.GetBytes(body, "id").String(), gjson.GetBytes(body, "data.id").String(), gjson.GetBytes(body, "video.id").String())
-		if returnedID != "" && returnedID != requestID {
-			return nil, fmt.Errorf("video upstream returned a different task ID")
-		}
-	}
+	id := requestID // Already selected/validated against the native protocol before bridging.
 	if id == "" {
 		return nil, fmt.Errorf("video upstream response is missing a task ID")
 	}
-	canonicalStatus := soraBridgeVideoStatus(body)
-	if canonicalStatus == "" {
+	canonicalStatus := ReadVideoTaskStatus(body)
+	if canonicalStatus == videoStatusMissing || canonicalStatus == videoStatusUnknown {
 		if !endpoint.IsVideoGenerationRequest() {
 			return nil, fmt.Errorf("video upstream returned an unsupported task status")
 		}
 		// A successful creation with an ID may already represent paid work.
 		// Bind it before publishing a response, even for an unknown status.
-		canonicalStatus = "queued"
+		canonicalStatus = videoStatusQueued
 	}
 	result := map[string]any{"id": id, "object": "video", "status": canonicalStatus}
 	if endpoint.IsVideoGenerationRequest() {
@@ -191,53 +181,16 @@ func normalizeSoraBridgeVideoResponse(endpoint GrokMediaEndpoint, requestID stri
 	if progress := gjson.GetBytes(body, "progress"); progress.Type == gjson.Number && progress.Float() >= 0 && progress.Float() <= 100 {
 		result["progress"] = progress.Int()
 	}
-	if canonicalStatus == "completed" {
+	if canonicalStatus == VideoStatusCompleted {
 		result["content_url"] = "/v1/sora/videos/" + url.PathEscape(id) + "/content"
 	}
-	if canonicalStatus == "failed" {
+	if canonicalStatus == VideoStatusFailed {
 		message := firstNonEmpty(gjson.GetBytes(body, "error.message").String(), gjson.GetBytes(body, "message").String(), gjson.GetBytes(body, "reason").String())
 		if message == "" {
 			message = "Video generation failed"
 		}
 		code := firstNonEmpty(gjson.GetBytes(body, "error.code").String(), "video_generation_failed")
-		result["error"] = map[string]string{"code": truncateString(code, 64), "message": truncateString(sanitizeUpstreamErrorMessage(message), 512)}
+		result["error"] = map[string]string{"code": truncateString(sanitizeUpstreamClientMessage(code, account), 64), "message": truncateString(sanitizeUpstreamClientMessage(message, account), 512)}
 	}
 	return json.Marshal(result)
-}
-
-func soraBridgeVideoStatus(body []byte) string {
-	status := firstNonEmpty(
-		gjson.GetBytes(body, "status").String(), gjson.GetBytes(body, "data.status").String(),
-		gjson.GetBytes(body, "video.status").String(), gjson.GetBytes(body, "state").String(),
-		gjson.GetBytes(body, "data.state").String(),
-	)
-	if GrokMediaVideoStatusFailed(body) {
-		status = "failed"
-	}
-	canonicalStatus := ""
-	switch strings.ToLower(strings.TrimSpace(status)) {
-	case "queued", "pending", "waiting", "submitted", "created":
-		canonicalStatus = "queued"
-	case "in_progress", "processing", "running", "generating", "started":
-		canonicalStatus = "in_progress"
-	case "completed", "succeeded", "success", "done", "finished":
-		canonicalStatus = "completed"
-	case "failed", "failure", "fail", "error", "cancelled", "canceled", "expired":
-		canonicalStatus = "failed"
-	}
-	return canonicalStatus
-}
-
-// Download fallback consumes the original URL fields, while sharing the same
-// state aliases as polling. Native requests remain byte-for-byte unaffected.
-func soraBridgeDownloadStatus(ctx context.Context, body []byte) []byte {
-	if !IsSoraVideoBridge(ctx) {
-		return body
-	}
-	if status := soraBridgeVideoStatus(body); status != "" {
-		if out, err := sjson.SetBytes(body, "status", status); err == nil {
-			return out
-		}
-	}
-	return body
 }

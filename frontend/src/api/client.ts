@@ -41,6 +41,17 @@ const getUserTimezone = (): string => {
 
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    // Resolve the same destination as Axios before attaching any session data.
+    // The deployment may host its API on a different origin from the UI.
+    const base = new URL(getAPIBaseURL(), window.location.origin)
+    const destination = new URL(axios.getUri({
+      baseURL: config.baseURL, url: config.url, allowAbsoluteUrls: config.allowAbsoluteUrls,
+    }), window.location.origin)
+    if (!['https:', 'http:'].includes(destination.protocol) || destination.origin !== base.origin ||
+      destination.username || destination.password) {
+      throw new AxiosError('Request is outside the configured API origin', 'ERR_API_ORIGIN')
+    }
+
     // Attach token from localStorage
     const token = localStorage.getItem('auth_token')
     if (token && config.headers) {
@@ -125,6 +136,7 @@ apiClient.interceptors.response.use(
   async (error: AxiosError<ApiResponse<unknown>>) => {
     // Request cancellation: keep the original axios cancellation error so callers can ignore it.
     // Otherwise we'd misclassify it as a generic "network error".
+    if (error.code === 'ERR_API_ORIGIN') return Promise.reject({ status: 0, code: error.code, message: error.message })
     if (error.code === 'ERR_CANCELED' || axios.isCancel(error)) {
       return Promise.reject(error)
     }

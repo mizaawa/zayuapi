@@ -23,7 +23,7 @@ func (s *failedVideoDeliveryStorage) Write(context.Context, string, io.Reader, t
 
 func TestVideoWorkbenchDeliveryControlsBilling(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, scenario := range []string{"success", "content-rejected", "interrupted-content", "storage-failed", "panic", "expired-queue"} {
+	for _, scenario := range []string{"success", "polled-finished", "polled-failed", "content-rejected", "interrupted-content", "storage-failed", "panic", "expired-queue"} {
 		t.Run(scenario, func(t *testing.T) {
 			openAI, ledger, key := newWorkbenchBillingHandler(t, service.PlatformCustom, &workbenchBillingUpstream{statuses: []int{200}})
 			store := &videoHandlerStore{tasks: make(map[string]service.VideoWorkbenchRecord)}
@@ -36,6 +36,7 @@ func TestVideoWorkbenchDeliveryControlsBilling(t *testing.T) {
 				return service.VideoWorkbenchRuntime{Enabled: true, MaxConcurrent: 3, RetentionMinutes: 15}
 			})
 			h := NewVideoWorkbenchHandler(tasks, openAI)
+			h.pollInterval = time.Millisecond
 			h.SetAuthRefresh(func(*gin.Context) error { return nil })
 			task, err := tasks.Create(context.Background(), key.UserID, service.VideoWorkbenchMetadata{APIKeyID: key.ID, Model: "grok-imagine-video", Duration: 5})
 			require.NoError(t, err)
@@ -50,6 +51,7 @@ func TestVideoWorkbenchDeliveryControlsBilling(t *testing.T) {
 			require.NoError(t, ledger.ReserveMedia(context.Background(), reservation))
 			c, _ := workbenchBillingContext(key, service.PlatformCustom, "")
 			c.Set(mediaPrechargeContextKey, reservation)
+			polls := 0
 			h.execute = func(c *gin.Context, operation string) {
 				require.Empty(t, ledger.commands, "billing must wait until content is saved")
 				switch operation {
@@ -57,7 +59,21 @@ func TestVideoWorkbenchDeliveryControlsBilling(t *testing.T) {
 					if scenario == "panic" {
 						panic("fixture worker interruption")
 					}
+					if scenario == "polled-finished" || scenario == "polled-failed" {
+						c.JSON(http.StatusOK, gin.H{"id": "upstream-task", "status": "queued"})
+						return
+					}
 					c.JSON(http.StatusOK, gin.H{"id": "upstream-task", "status": "completed", "duration": 3})
+				case "status":
+					polls++
+					require.LessOrEqual(t, polls, 3)
+					if scenario == "polled-failed" {
+						c.JSON(http.StatusOK, gin.H{"status": "finished", "data": gin.H{"state": "cancelled"}})
+					} else if polls == 1 {
+						c.JSON(http.StatusOK, gin.H{"status": "finished", "data": gin.H{"state": "running"}})
+					} else {
+						c.JSON(http.StatusOK, gin.H{"status": "finished", "duration": 3})
+					}
 				case "content":
 					if scenario == "content-rejected" {
 						c.JSON(http.StatusForbidden, gin.H{"error": "unsupported protocol"})
@@ -77,7 +93,10 @@ func TestVideoWorkbenchDeliveryControlsBilling(t *testing.T) {
 			listed, err := tasks.List(context.Background(), key.UserID)
 			require.NoError(t, err)
 			require.Len(t, listed, 1)
-			if scenario == "success" {
+			if scenario == "success" || scenario == "polled-finished" {
+				if scenario == "polled-finished" {
+					require.Equal(t, 2, polls)
+				}
 				require.Equal(t, "completed", listed[0].Status)
 				require.Len(t, ledger.commands, 1)
 				require.InDelta(t, .3, ledger.commands[0].BalanceCost, 1e-8)
@@ -86,6 +105,8 @@ func TestVideoWorkbenchDeliveryControlsBilling(t *testing.T) {
 				require.Equal(t, "failed", listed[0].Status)
 				if scenario == "panic" || scenario == "expired-queue" {
 					require.Equal(t, "interrupted", listed[0].ErrorCode)
+				} else if scenario == "polled-failed" {
+					require.Equal(t, "generation_failed", listed[0].ErrorCode)
 				} else {
 					require.Equal(t, "storage_failed", listed[0].ErrorCode)
 				}

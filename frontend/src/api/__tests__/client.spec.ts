@@ -39,6 +39,26 @@ describe('API Client', () => {
       )
     })
 
+    it('only sends credentials to the configured API, including split-origin deployments', async () => {
+      vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.test/custom/api')
+      vi.resetModules()
+      const client = (await import('@/api/client')).apiClient
+      localStorage.setItem('auth_token', 'fixture-session')
+      const adapter = vi.fn().mockResolvedValue({ data: {}, status: 200, headers: {} })
+      for (const [url, baseURL] of [
+        ['https://other.example.test/content', undefined], ['//other.example.test/api/v1', undefined],
+        ['/video-workbench/tasks', 'https://other.example.test/'], ['/login', window.location.origin],
+        ['https://name@api.example.test/content', undefined], ['http://api.example.test/content', undefined],
+      ] as const) {
+        await expect(client.get(url, { baseURL, adapter })).rejects.toMatchObject({ code: 'ERR_API_ORIGIN' })
+      }
+      expect(adapter).not.toHaveBeenCalled()
+      for (const url of ['/video-workbench/tasks', 'https://api.example.test/custom/api/video-workbench/tasks']) {
+        await client.get(url, { adapter })
+        expect(adapter.mock.lastCall?.[0].headers.get('Authorization')).toBe('Bearer fixture-session')
+      }
+    })
+
     it('自动附加 Authorization 头', async () => {
       localStorage.setItem('auth_token', 'my-jwt-token')
 
@@ -243,7 +263,7 @@ describe('API Client', () => {
   // --- 响应拦截器 ---
 
   describe('响应拦截器', () => {
-    it.each(['/payment/checkout-info', '/api/v1/payment/public/orders/resolve', 'https://api.example.test/api/v1/payment/orders/7'])(
+    it.each(['/payment/checkout-info', '/api/v1/payment/public/orders/resolve', `${window.location.origin}/api/v1/payment/orders/7`])(
       'requests payment access confirmation for an indistinguishable 404 on %s', async url => {
         const denied = vi.fn()
         window.addEventListener('payment-access-denied', denied)

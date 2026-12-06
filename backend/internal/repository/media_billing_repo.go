@@ -369,7 +369,8 @@ func (r *usageBillingRepository) BindMediaTask(ctx context.Context, id, task str
 
 func (r *usageBillingRepository) FindMediaTask(ctx context.Context, task string, userID, keyID int64) (*service.MediaBillingReservation, error) {
 	var data []byte
-	err := r.db.QueryRowContext(ctx, `SELECT quote FROM media_billing_reservations WHERE task_id=$1 AND user_id=$2 AND api_key_id=$3`, task, userID, keyID).Scan(&data)
+	var endpoint string
+	err := r.db.QueryRowContext(ctx, `SELECT quote,endpoint FROM media_billing_reservations WHERE task_id=$1 AND user_id=$2 AND api_key_id=$3`, task, userID, keyID).Scan(&data, &endpoint)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -380,7 +381,7 @@ func (r *usageBillingRepository) FindMediaTask(ctx context.Context, task string,
 	if err := json.Unmarshal(data, &result); err != nil {
 		return nil, err
 	}
-	result.TaskID = task
+	result.TaskID, result.Endpoint = task, service.GrokMediaEndpoint(endpoint)
 	return &result, nil
 }
 

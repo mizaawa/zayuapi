@@ -417,6 +417,8 @@ func TestVideoWorkbenchResponseKeepsUpstreamURLsAndErrorsPrivate(t *testing.T) {
 	for _, id := range []string{"../private", "https://example.com/private", "task/../content", "task?token=secret"} {
 		require.Empty(t, videoWorkbenchResponseID([]byte(fmt.Sprintf(`{"id":%q}`, id))))
 	}
+	require.Empty(t, videoWorkbenchResponseID([]byte(`{"id":"not/a/task","task_id":"private"}`)))
+	require.Equal(t, "legacy-id", videoWorkbenchResponseID([]byte(`{"video":{"request_id":"legacy-id"}}`)))
 	require.Equal(t, "task-standard-id", videoWorkbenchResponseID([]byte(`{"id":"task-standard-id","request_id":"other"}`)))
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())

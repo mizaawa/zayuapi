@@ -155,3 +155,42 @@ func TestVideoClipWorkbenchPersistsAndSettlesAdaptedDimensions(t *testing.T) {
 	require.Equal(t, r.Quote.Usage.VideoResolution, r.VideoOutcome.Usage.VideoResolution)
 	require.Len(t, ledger.commands, 1)
 }
+
+func TestGrokVideoCreationIsNotReplayedAfterUpstreamError(t *testing.T) {
+	const model = "grok-imagine-video"
+	upstream := &workbenchBillingUpstream{statuses: []int{503, 200}}
+	h, ledger, key := newWorkbenchBillingHandler(t, service.PlatformGrok, upstream)
+	configureClipCard(key, service.PlatformGrok, model)
+	c, w := workbenchBillingContext(key, service.PlatformGrok, "")
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", strings.NewReader(`{"model":"grok-imagine-video","prompt":"waves","resolution":"720p","duration":5}`)).WithContext(c.Request.Context())
+	c.Request.Header.Set("Content-Type", "application/json")
+	h.GrokVideoGeneration(c)
+	require.GreaterOrEqual(t, w.Code, 400, w.Body.String())
+	require.Equal(t, 1, upstream.calls)
+	require.Empty(t, ledger.commands)
+	require.Equal(t, 1, ledger.refunded)
+}
+
+func TestSeedanceMissingIDRetainsAcceptedHoldButRefundsConfirmedFailure(t *testing.T) {
+	for _, tc := range []struct {
+		state   string
+		refunds int
+	}{{"queued", 0}, {"failed", 1}} {
+		t.Run(tc.state, func(t *testing.T) {
+			upstream := &workbenchBillingUpstream{statuses: []int{200}, body: `{"status":"` + tc.state + `"}`}
+			h, ledger, key := newWorkbenchBillingHandler(t, service.PlatformCustom, upstream)
+			const model = "seedance-720p"
+			configureClipCard(key, service.PlatformCustom, model)
+			c, w := workbenchBillingContext(key, service.PlatformCustom, "")
+			ctx := service.WithCompositeRouteDecision(c.Request.Context(), service.CompositeRouteDecision{Matched: true, GroupID: key.Group.ID, PublicModel: model, TargetPlatform: service.PlatformCustom, UpstreamModel: model})
+			c.Request = httptest.NewRequest(http.MethodPost, "/api/v3/contents/generations/tasks", strings.NewReader(`{"model":"seedance-720p","content":[{"type":"text","text":"waves"}],"resolution":"720p","duration":5}`)).WithContext(ctx)
+			c.Request.Header.Set("Content-Type", "application/json")
+			h.SeedanceTasks(c)
+			require.Equal(t, 502, w.Code, w.Body.String())
+			require.Equal(t, 1, upstream.calls)
+			require.Equal(t, tc.refunds, ledger.refunded)
+			require.Len(t, ledger.reservations, 1-tc.refunds)
+			require.Empty(t, ledger.commands)
+		})
+	}
+}

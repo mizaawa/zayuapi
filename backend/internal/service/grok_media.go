@@ -724,19 +724,6 @@ func (s *OpenAIGatewayService) ReverseGrokMediaVideoBilling(
 	return applied, nil
 }
 
-func GrokMediaVideoStatusFailed(body []byte) bool {
-	if len(body) == 0 || !gjson.ValidBytes(body) {
-		return false
-	}
-	for _, path := range []string{"status", "data.status", "video.status", "state", "data.state"} {
-		switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, path).String())) {
-		case "failed", "failure", "fail", "error", "cancelled", "canceled", "expired":
-			return true
-		}
-	}
-	return false
-}
-
 func (s *OpenAIGatewayService) BindGrokMediaVideoRequestAccount(
 	ctx context.Context,
 	groupID *int64,
@@ -1009,6 +996,9 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	}
 	upstreamCtx, releaseUpstreamCtx := videoMediaUpstreamContext(ctx)
 	defer releaseUpstreamCtx()
+	if endpoint.IsVideoGenerationRequest() || endpoint == GrokMediaEndpointVideoStatus {
+		upstreamCtx = WithHTTPUpstreamRedirectsDisabled(upstreamCtx)
+	}
 	upstreamReq, err := http.NewRequestWithContext(upstreamCtx, endpoint.httpMethod(), targetURL, bodyReader)
 	if err != nil {
 		return nil, err
@@ -1041,6 +1031,9 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 	defer func() { _ = resp.Body.Close() }()
 
 	requestIDHeader := firstNonEmpty(resp.Header.Get("x-request-id"), resp.Header.Get("xai-request-id"))
+	if (endpoint.IsVideoGenerationRequest() || endpoint == GrokMediaEndpointVideoStatus) && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, fmt.Errorf("video task redirect is not allowed")
+	}
 	if endpoint == GrokMediaEndpointVideoStatus {
 		if err := s.normalizeCompatibleVideoStatusResponse(account, requestID, resp); err != nil {
 			return nil, err
@@ -1068,12 +1061,20 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 			}
 		}
 	}
+	if endpoint == GrokMediaEndpointVideoStatus {
+		if err := validateVideoTaskResponse(respBody, requestID, account.MediaProtocol()); err != nil {
+			return nil, err
+		}
+	}
 	if endpoint == GrokMediaEndpointVideoStatus && account.Platform == PlatformGrok {
 		respBody = rewriteGrokMediaVideoContentURLs(
 			respBody,
 			requestID,
 			grokMediaContentProxyURL(c, requestID),
 		)
+	}
+	if endpoint.IsVideoGenerationRequest() || endpoint == GrokMediaEndpointVideoStatus {
+		resp.Header = videoTaskResponseHeaders(resp.Header)
 	}
 	usage := grokMediaUsageFromResponse(endpoint, prepared.info, respBody)
 	if account.MediaProtocol() == "8yes" && endpoint.IsVideoGenerationRequest() {
@@ -1085,18 +1086,10 @@ func (s *OpenAIGatewayService) ForwardGrokMedia(
 		if model, ok := RequestedPublicModelFromContext(ctx); ok {
 			soraBridgeRequest.Model = model
 		}
-		respBody, err = normalizeSoraBridgeVideoResponse(endpoint, requestID, soraBridgeRequest, respBody)
+		respBody, err = normalizeSoraBridgeVideoResponse(account, endpoint, firstNonEmpty(usage.ResponseID, requestID), soraBridgeRequest, respBody)
 		if err != nil {
 			return nil, err
 		}
-		resp.Header = resp.Header.Clone()
-		if resp.Header == nil {
-			resp.Header = make(http.Header)
-		}
-		resp.Header.Set("Content-Type", "application/json")
-		resp.Header.Del("Content-Length")
-		resp.Header.Del("Content-Encoding")
-		resp.Header.Del("ETag")
 	}
 	result := &OpenAIForwardResult{
 		RequestID:            requestIDHeader,
@@ -1205,6 +1198,12 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 			return nil, err
 		}
 
+		if err := validateVideoTaskResponse(statusBody, requestID, account.MediaProtocol()); err != nil {
+			return nil, err
+		}
+		if ReadVideoTaskStatus(statusBody) != VideoStatusCompleted {
+			return nil, fmt.Errorf("video content is not ready")
+		}
 		contentURL, err = grokMediaSignedVideoContentURL(statusBody, requestID)
 		if err != nil {
 			SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
@@ -1278,7 +1277,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 	if contentResp == nil {
 		return nil, fmt.Errorf("grok media content upstream returned an empty response")
 	}
-	if account.Platform == PlatformCustom && (account.MediaProtocol() == "sora" || IsSoraVideoBridge(ctx)) && ((contentResp.StatusCode >= 400 && contentResp.StatusCode != http.StatusRequestedRangeNotSatisfiable) || isVideoContentJSONResponse(contentResp)) {
+	if account.Platform == PlatformCustom && (account.MediaProtocol() == "sora" || IsSoraVideoBridge(ctx)) && ((contentResp.StatusCode >= 400 && contentResp.StatusCode != http.StatusRequestedRangeNotSatisfiable) || (contentResp.StatusCode >= 200 && contentResp.StatusCode < 300 && isVideoContentJSONResponse(contentResp))) {
 		fallbackResp, fallbackErr := s.customMediaVideoContentFallback(upstreamCtx, account, token, requestID, contentReq, contentResp)
 		if fallbackErr != nil {
 			_ = contentResp.Body.Close()
@@ -1299,7 +1298,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 		if locationErr != nil {
 			return nil, fmt.Errorf("unsafe video content redirect")
 		}
-		contentResp, err = s.customMediaVideoContentDownload(upstreamCtx, account, token, contentReq, location.String())
+		contentResp, err = s.customMediaVideoContentDownload(upstreamCtx, account, token, requestID, contentReq, location.String())
 		if err != nil {
 			return nil, fmt.Errorf("video content download failed")
 		}
@@ -1312,7 +1311,7 @@ func (s *OpenAIGatewayService) forwardGrokMediaVideoContent(
 	if contentResp.StatusCode >= 400 && contentResp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
 		return s.handleGrokMediaErrorResponse(ctx, contentResp, c, account, contentRequestID, "")
 	}
-	if account.Platform == PlatformCustom && isVideoContentJSONResponse(contentResp) {
+	if contentResp.StatusCode != http.StatusRequestedRangeNotSatisfiable && isVideoContentJSONResponse(contentResp) {
 		return nil, fmt.Errorf("video content upstream returned JSON instead of a video file")
 	}
 
@@ -1778,7 +1777,7 @@ func grokMediaUsageFromResponse(endpoint GrokMediaEndpoint, requestInfo GrokMedi
 		meta.ImageInputSize = requestInfo.Size
 		meta.ImageOutputSizes = collectOpenAIResponseImageOutputSizesFromJSONBytes(responseBody)
 	case GrokMediaEndpointVideosGenerations, GrokMediaEndpointVideosEdits, GrokMediaEndpointVideosExtensions:
-		meta.ResponseID = extractGrokMediaVideoRequestID(responseBody)
+		meta.ResponseID = VideoTaskResponseID(responseBody)
 		meta.VideoCount = requestInfo.N
 		if meta.VideoCount <= 0 {
 			meta.VideoCount = 1
@@ -1800,7 +1799,8 @@ func grokMediaUsageFromResponse(endpoint GrokMediaEndpoint, requestInfo GrokMedi
 	return meta
 }
 
-func extractGrokMediaVideoRequestID(body []byte) string {
+// VideoTaskResponseID selects the public creation ID before legacy aliases.
+func VideoTaskResponseID(body []byte) string {
 	if len(body) == 0 || !gjson.ValidBytes(body) {
 		return ""
 	}
@@ -1871,7 +1871,7 @@ func (s *OpenAIGatewayService) handleGrokMediaErrorResponse(
 		clientBody, clientHeaders := body, resp.Header
 		if IsSoraVideoBridge(ctx) {
 			clientBody, _ = json.Marshal(map[string]any{"error": map[string]string{
-				"type": grokMediaErrorType(resp.StatusCode), "message": truncateString(upstreamMsg, 512),
+				"type": grokMediaErrorType(resp.StatusCode), "message": truncateString(sanitizeUpstreamClientMessage(upstreamMsg, account), 512),
 				"code": "upstream_error",
 			}})
 			clientHeaders = resp.Header.Clone()
@@ -1891,9 +1891,10 @@ func (s *OpenAIGatewayService) handleGrokMediaErrorResponse(
 				!shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
 			)
 			failoverErr.RawResponsePassthrough = true
+			failoverErr.clientAccount = account
 			return nil, failoverErr
 		}
-		s.WriteCustomRawUpstreamResponse(c, resp.StatusCode, clientHeaders, clientBody)
+		s.writeCustomSanitizedErrorResponse(c, resp.StatusCode, clientHeaders, clientBody, account)
 		return nil, fmt.Errorf("custom media upstream error: %d", resp.StatusCode)
 	}
 	if account.Platform == PlatformGrok && isGrokContentPolicyRejection(resp.StatusCode, body) {
@@ -1971,7 +1972,7 @@ func (s *OpenAIGatewayService) handleGrokMediaErrorResponse(
 	}
 
 	MarkResponseCommitted(c)
-	writeGrokMediaErrorResponse(c, resp.StatusCode, grokMediaErrorType(resp.StatusCode), upstreamMsg)
+	writeGrokMediaErrorResponse(c, resp.StatusCode, grokMediaErrorType(resp.StatusCode), sanitizeUpstreamClientMessage(upstreamMsg, account))
 	return nil, fmt.Errorf("upstream error: %d %s", resp.StatusCode, upstreamMsg)
 }
 
@@ -2021,13 +2022,19 @@ func writeGrokMediaContentResponse(c *gin.Context, resp *http.Response) error {
 		return fmt.Errorf("grok media content response is incomplete")
 	}
 
-	for _, name := range []string{
-		"Content-Type",
-		"Content-Length",
-		"Content-Range",
-		"Accept-Ranges",
-		"Content-Disposition",
-	} {
+	// Never serve an upstream document as active same-origin content or
+	// accept a provider-selected filename. Keep range and binary semantics.
+	typ, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	switch typ {
+	case "video/mp4", "video/webm", "video/quicktime", "video/mpeg", "video/x-matroska", "video/ogg":
+	default:
+		typ = "application/octet-stream"
+	}
+	c.Header("Content-Type", typ)
+	c.Header("Content-Disposition", "attachment")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "private, no-store")
+	for _, name := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {
 		if value := strings.TrimSpace(resp.Header.Get(name)); value != "" {
 			c.Header(name, value)
 		}
@@ -2035,13 +2042,21 @@ func writeGrokMediaContentResponse(c *gin.Context, resp *http.Response) error {
 	if strings.TrimSpace(c.Writer.Header().Get("Content-Length")) == "" && resp.ContentLength >= 0 {
 		c.Header("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
 	}
-	if strings.TrimSpace(c.Writer.Header().Get("Content-Type")) == "" {
-		c.Header("Content-Type", "application/octet-stream")
-	}
 	c.Status(resp.StatusCode)
 	MarkResponseCommitted(c)
-	_, err := io.Copy(c.Writer, resp.Body)
-	if err == nil {
+	n, err := io.Copy(c.Writer, resp.Body)
+	if err == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent) {
+		if n == 0 {
+			return io.ErrUnexpectedEOF
+		}
+		if rawLength := resp.Header.Get("Content-Length"); rawLength != "" {
+			length, parseErr := strconv.ParseInt(rawLength, 10, 64)
+			if parseErr != nil || n != length {
+				return io.ErrUnexpectedEOF
+			}
+		} else if resp.ContentLength > 0 && n != resp.ContentLength {
+			return io.ErrUnexpectedEOF
+		}
 		c.Set(GrokMediaContentCompleteKey, true)
 	}
 	return err

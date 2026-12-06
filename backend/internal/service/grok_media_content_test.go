@@ -111,7 +111,8 @@ func TestForwardGrokMediaContentUsesUpstreamCredentialAndStreamsRange(t *testing
 	require.Equal(t, "13", recorder.Header().Get("Content-Length"))
 	require.Equal(t, "bytes 0-12/100", recorder.Header().Get("Content-Range"))
 	require.Equal(t, "bytes", recorder.Header().Get("Accept-Ranges"))
-	require.Equal(t, `attachment; filename="task-1.mp4"`, recorder.Header().Get("Content-Disposition"))
+	require.Equal(t, "attachment", recorder.Header().Get("Content-Disposition"))
+	require.Equal(t, "nosniff", recorder.Header().Get("X-Content-Type-Options"))
 	require.True(t, IsResponseCommitted(c))
 }
 

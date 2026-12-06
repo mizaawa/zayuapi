@@ -434,6 +434,13 @@ func (s *OpenAIGatewayService) ReconcileMediaTask(ctx context.Context, taskID st
 	if err != nil || r == nil {
 		return false, err
 	}
+	expected := taskID
+	if r.Endpoint.IsSeedance() {
+		expected = strings.TrimPrefix(expected, "seedance:")
+	}
+	if err := validateVideoTaskResponse(body, expected, r.MediaProtocol); err != nil {
+		return true, err
+	}
 	return true, s.settleMediaStatus(ctx, r, body)
 }
 
@@ -460,17 +467,7 @@ func (s *OpenAIGatewayService) settleMediaStatus(ctx context.Context, r *MediaBi
 }
 
 func mediaVideoStatusQuote(r *MediaBillingReservation, body []byte) (MediaBillingQuote, bool) {
-	if GrokMediaVideoStatusFailed(body) {
-		return MediaBillingQuote{}, false
-	}
-	complete := false
-	for _, path := range []string{"status", "data.status", "video.status", "state", "data.state"} {
-		switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, path).String())) {
-		case "completed", "succeeded", "success", "done":
-			complete = true
-		}
-	}
-	if !complete {
+	if ReadVideoTaskStatus(body) != VideoStatusCompleted {
 		return MediaBillingQuote{}, false
 	}
 	quote := r.Quote

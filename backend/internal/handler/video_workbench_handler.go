@@ -422,39 +422,26 @@ func videoWorkbenchGatewayContext(c *gin.Context, body []byte, operation, id str
 }
 
 func videoWorkbenchResponseID(body []byte) string {
-	for _, path := range []string{"id", "data.id", "video.id", "request_id", "data.request_id", "task_id", "data.task_id"} {
-		id := gjson.GetBytes(body, path).String()
-		if id == "" || len(id) > 256 {
+	id := service.VideoTaskResponseID(body)
+	if id == "" || len(id) > 256 {
+		return ""
+	}
+	for _, r := range id {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
 			continue
 		}
-		valid := true
-		for _, r := range id {
-			if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' {
-				continue
-			}
-			valid = false
-			break
-		}
-		if valid {
-			return id
-		}
+		return ""
 	}
-	return ""
+	return id
 }
 
 func videoWorkbenchResponseState(body []byte) string {
-	// Use the same terminal failure rule as billing, including whitespace and
-	// conflicting nested envelopes, so a failed task never starts delivery.
-	if service.GrokMediaVideoStatusFailed(body) {
-		return "failed"
+	switch status := service.ReadVideoTaskStatus(body); status {
+	case service.VideoStatusCompleted, service.VideoStatusFailed:
+		return string(status)
+	default:
+		return "processing"
 	}
-	for _, path := range []string{"status", "data.status", "video.status", "state", "data.state"} {
-		switch strings.ToLower(strings.TrimSpace(gjson.GetBytes(body, path).String())) {
-		case "completed", "succeeded", "success", "done":
-			return "completed"
-		}
-	}
-	return "processing"
 }
 
 func videoWorkbenchErrorCode(body []byte, status int, fallback string) string {

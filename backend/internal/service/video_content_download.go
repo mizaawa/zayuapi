@@ -84,12 +84,12 @@ func (s *OpenAIGatewayService) customMediaVideoContentFallback(ctx context.Conte
 		if err != nil {
 			return nil, err
 		}
-		target, _, err := customMediaVideoContentURL(soraBridgeDownloadStatus(ctx, body), original.URL, false)
+		target, _, err := customMediaVideoContentURL(body, original.URL, requestID, account.MediaProtocol(), false)
 		if err != nil {
 			return nil, err
 		}
 		if target != "" {
-			return s.customMediaVideoContentDownload(ctx, account, token, original, target)
+			return s.customMediaVideoContentDownload(ctx, account, token, requestID, original, target)
 		}
 	}
 	statusURL, err := s.buildCompatibleMediaURL(account, GrokMediaEndpointVideoStatus, requestID)
@@ -122,16 +122,17 @@ func (s *OpenAIGatewayService) customMediaVideoContentFallback(ctx context.Conte
 	if err != nil {
 		return nil, fmt.Errorf("read video content fallback status: %w", err)
 	}
-	target, _, err := customMediaVideoContentURL(soraBridgeDownloadStatus(ctx, body), original.URL, true)
+	target, _, err := customMediaVideoContentURL(body, original.URL, requestID, account.MediaProtocol(), true)
 	if err != nil || target == "" {
 		return nil, err
 	}
-	return s.customMediaVideoContentDownload(ctx, account, token, original, target)
+	return s.customMediaVideoContentDownload(ctx, account, token, requestID, original, target)
 }
 
-func (s *OpenAIGatewayService) customMediaVideoContentDownload(ctx context.Context, account *Account, token string, original *http.Request, raw string) (*http.Response, error) {
+func (s *OpenAIGatewayService) customMediaVideoContentDownload(ctx context.Context, account *Account, token, requestID string, original *http.Request, raw string) (*http.Response, error) {
 	seen := map[string]bool{original.URL.String(): true}
 	base := original.URL
+	allowCredentials := true
 	for attempt := 0; attempt < 5; attempt++ {
 		target, err := resolveVideoContentDownloadURL(raw, base)
 		if err != nil {
@@ -147,6 +148,11 @@ func (s *OpenAIGatewayService) customMediaVideoContentDownload(ctx context.Conte
 		}
 		var resp *http.Response
 		if isSameProviderVideoContentURL(target, original.URL) {
+			// A CDN can redirect its own download, not authorize another
+			// authenticated request to a private provider content route.
+			if !allowCredentials {
+				return nil, fmt.Errorf("untrusted video content redirect to provider")
+			}
 			req.Header.Set("Authorization", "Bearer "+token)
 			account.ApplyHeaderOverrides(req.Header)
 			proxyURL := ""
@@ -155,6 +161,7 @@ func (s *OpenAIGatewayService) customMediaVideoContentDownload(ctx context.Conte
 			}
 			resp, err = s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
 		} else {
+			allowCredentials = false
 			// Each hop is rebuilt with only download headers. Even a same-origin
 			// asset route must not receive account credentials or overrides.
 			resp, err = videoContentDownloadHTTPClient.Do(req) // #nosec G704 -- Public HTTPS URL validated per hop; safeDialContext rejects private DNS results and redirects are disabled.
@@ -174,7 +181,7 @@ func (s *OpenAIGatewayService) customMediaVideoContentDownload(ctx context.Conte
 			if readErr != nil {
 				return nil, readErr
 			}
-			raw, _, err = customMediaVideoContentURL(soraBridgeDownloadStatus(ctx, body), target, false)
+			raw, _, err = customMediaVideoContentURL(body, target, requestID, account.MediaProtocol(), false)
 			if err != nil || raw == "" {
 				return nil, fmt.Errorf("video content upstream returned JSON instead of a video file")
 			}
@@ -186,12 +193,15 @@ func (s *OpenAIGatewayService) customMediaVideoContentDownload(ctx context.Conte
 	return nil, fmt.Errorf("too many video content redirects")
 }
 
-func customMediaVideoContentURL(body []byte, canonical *url.URL, requireCompleted bool) (string, bool, error) {
-	if canonical == nil || !gjson.ValidBytes(body) {
-		return "", false, nil
+func customMediaVideoContentURL(body []byte, canonical *url.URL, requestID, protocol string, requireCompleted bool) (string, bool, error) {
+	if canonical == nil {
+		return "", false, fmt.Errorf("missing video content URL")
 	}
-	status := strings.ToLower(firstNonEmpty(gjson.GetBytes(body, "status").String(), gjson.GetBytes(body, "data.status").String()))
-	if status != "completed" && status != "succeeded" && status != "success" && status != "done" && (requireCompleted || status != "") {
+	if err := validateVideoTaskResponse(body, requestID, protocol); err != nil {
+		return "", false, err
+	}
+	status := ReadVideoTaskStatus(body)
+	if status != VideoStatusCompleted && (requireCompleted || status != videoStatusMissing) {
 		return "", false, nil
 	}
 	for _, field := range []string{"video.url", "video_url", "download_url", "output.url", "output.video_url", "metadata.url", "url", "data.video.url", "data.video_url", "data.download_url", "data.metadata.url", "data.url", "data.0.video.url", "data.0.video_url", "data.0.download_url", "data.0.metadata.url", "data.0.url"} {

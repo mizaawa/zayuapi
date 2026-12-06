@@ -134,7 +134,7 @@ func TestCustomVideoContentRejectsUnsafeURLAndTraversal(t *testing.T) {
 		t.Run(raw, func(t *testing.T) {
 			body, err := json.Marshal(map[string]any{"status": "completed", "metadata": map[string]string{"url": raw}})
 			require.NoError(t, err)
-			_, _, err = customMediaVideoContentURL(body, canonical, true)
+			_, _, err = customMediaVideoContentURL(body, canonical, "public-id", "sora", true)
 			require.Error(t, err)
 		})
 	}
@@ -154,7 +154,7 @@ func TestCustomVideoContentRecognizesURLFieldsAndExactCredentialBoundary(t *test
 		`{"data":{"download_url":"/v1/videos/internal-id/content"}}`,
 		`{"data":[{"url":"/v1/videos/internal-id/content"}]}`,
 	} {
-		target, authenticated, err := customMediaVideoContentURL([]byte(body), canonical, false)
+		target, authenticated, err := customMediaVideoContentURL([]byte(body), canonical, "public-id", "sora", false)
 		require.NoError(t, err)
 		require.Equal(t, "https://relay.example/v1/videos/internal-id/content", target)
 		require.True(t, authenticated)
@@ -164,7 +164,7 @@ func TestCustomVideoContentRecognizesURLFieldsAndExactCredentialBoundary(t *test
 		require.NoError(t, err)
 		require.False(t, isSameProviderVideoContentURL(target, canonical), raw)
 	}
-	_, _, err = customMediaVideoContentURL([]byte(`{"status":"failed","metadata":{"url":"https://cdn.example/video.mp4"}}`), canonical, true)
+	_, _, err = customMediaVideoContentURL([]byte(`{"status":"failed","metadata":{"url":"https://cdn.example/video.mp4"}}`), canonical, "public-id", "sora", true)
 	require.NoError(t, err)
 }
 
@@ -178,8 +178,88 @@ func TestCustomVideoContentRedirectLoopIsRejected(t *testing.T) {
 	original, err := http.NewRequest(http.MethodGet, "https://relay.example/v1/videos/public-id/content", nil)
 	require.NoError(t, err)
 
-	_, err = svc.customMediaVideoContentDownload(context.Background(), account, "secret", original, "/v1/videos/internal-id/content")
+	_, err = svc.customMediaVideoContentDownload(context.Background(), account, "secret", "public-id", original, "/v1/videos/internal-id/content")
 
 	require.ErrorContains(t, err, "repeated video content URL")
 	require.Len(t, upstream.requests, 1)
+}
+
+func TestVideoDownloadRejectsUnverifiedEnvelopesBeforeFetchingFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name, body            string
+		grok, contentEnvelope bool
+	}{
+		{"grok-other", `{"request_id":"other","status":"finished"}`, true, false},
+		{"grok-pending", `{"status":"finished","video":{"state":"running"}}`, true, false},
+		{"custom-status-other", `{"id":"other","status":"finished","url":"/v1/videos/private/content"}`, false, false},
+		{"custom-status-failed", `{"status":"finished","data":{"state":"failed"},"url":"/v1/videos/private/content"}`, false, false},
+		{"custom-content-other", `{"data":[{"id":"other","url":"/v1/videos/private/content"}]}`, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account := customVideoTestAccount()
+			account.Credentials["media_protocol"] = "sora"
+			responses := []*http.Response{grokMediaContentStatusResponse(tc.body)}
+			if tc.grok {
+				account = grokMediaContentTestAccount()
+			} else if !tc.contentEnvelope {
+				responses = append([]*http.Response{videoContentDownloadTestResponse(404, "application/json", `{"error":"not available"}`)}, responses...)
+			}
+			expectedCalls := len(responses)
+			upstream := &grokMediaContentUpstreamStub{responses: responses}
+			svc := &OpenAIGatewayService{cfg: customVideoTestConfig(), httpUpstream: upstream}
+			c, w := grokMediaContentTestContext(http.MethodGet, "/v1/videos/public/content", nil)
+			_, err := svc.ForwardGrokMedia(context.Background(), c, account, GrokMediaEndpointVideoContent, "public", nil, "")
+			require.Error(t, err)
+			require.Len(t, upstream.requests, expectedCalls)
+			require.False(t, c.GetBool(GrokMediaContentCompleteKey))
+			require.NotContains(t, w.Body.String(), "private/content")
+		})
+	}
+}
+
+func TestVideoDownloadDoesNotRegrantProviderCredentialsAfterCDNHop(t *testing.T) {
+	upstream := &grokMediaContentUpstreamStub{response: grokMediaContentStatusResponse(`{"url":"https://cdn.example/file"}`)}
+	old := videoContentDownloadHTTPClient.Transport
+	t.Cleanup(func() { videoContentDownloadHTTPClient.Transport = old })
+	videoContentDownloadHTTPClient.Transport = videoContentDownloadTransport(func(req *http.Request) (*http.Response, error) {
+		require.Empty(t, req.Header.Get("Authorization"))
+		resp := videoContentDownloadTestResponse(302, "", "")
+		resp.Header.Set("Location", "https://relay.example/v1/videos/internal/content")
+		return resp, nil
+	})
+	account := customVideoTestAccount()
+	account.Credentials["base_url"] = "https://relay.example/v1"
+	account.Credentials["media_protocol"] = "sora"
+	svc := &OpenAIGatewayService{cfg: customVideoTestConfig(), httpUpstream: upstream}
+	c, _ := grokMediaContentTestContext(http.MethodGet, "/v1/videos/public/content", nil)
+	_, err := svc.ForwardGrokMedia(context.Background(), c, account, GrokMediaEndpointVideoContent, "public", nil, "")
+	require.ErrorContains(t, err, "untrusted video content redirect")
+	require.Len(t, upstream.requests, 1)
+}
+
+func TestVideoDownloadHeadersAndCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		name, typ, length string
+		code              int
+		complete, wantErr bool
+	}{
+		{"untrusted mime", "text/html", "4", 200, true, false}, {"truncated", "video/mp4", "12", 200, false, true},
+		{"partial range", "video/mp4", "4", 206, true, false}, {"unsatisfiable", "application/problem+json", "4", 416, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, w := grokMediaContentTestContext(http.MethodGet, "/v1/videos/id/content", nil)
+			resp := videoContentDownloadTestResponse(tc.code, tc.typ, "data")
+			resp.Header.Set("Content-Disposition", `inline; filename="page.html"`)
+			resp.Header.Set("Content-Length", tc.length)
+			err := writeGrokMediaContentResponse(c, resp)
+			require.Equal(t, tc.wantErr, err != nil)
+			require.Equal(t, tc.complete, c.GetBool(GrokMediaContentCompleteKey))
+			require.Equal(t, "attachment", w.Header().Get("Content-Disposition"))
+			require.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))
+			require.Equal(t, "private, no-store", w.Header().Get("Cache-Control"))
+			if tc.typ != "video/mp4" {
+				require.Equal(t, "application/octet-stream", w.Header().Get("Content-Type"))
+			}
+		})
+	}
 }

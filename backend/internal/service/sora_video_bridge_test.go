@@ -136,19 +136,19 @@ func TestSoraBridgeKeepsNativeSoraAndValidatesBeforeBilling(t *testing.T) {
 	_, err = VideoPrechargeRequestInfo(WithSoraVideoBridge(context.Background()), account, body, "application/json")
 	var validation *SoraVideoBridgeValidationError
 	require.ErrorAs(t, err, &validation)
-	_, err = normalizeSoraBridgeVideoResponse(GrokMediaEndpointVideoStatus, "owner-task", soraBridgeVideoRequest{}, []byte(`{"id":"different-task","status":"completed"}`))
+	err = validateVideoTaskResponse([]byte(`{"id":"different-task","status":"completed"}`), "owner-task", "8yes")
 	require.ErrorContains(t, err, "different task ID")
 }
 
 func TestSoraBridgeImmediateCompletionRetainsActualBillingMetadata(t *testing.T) {
-	body, err := normalizeSoraBridgeVideoResponse(GrokMediaEndpointVideosGenerations, "", soraBridgeVideoRequest{
+	body, err := normalizeSoraBridgeVideoResponse(customVideoTestAccount(), GrokMediaEndpointVideosGenerations, "task-1", soraBridgeVideoRequest{
 		Model: "custom-video", Seconds: 8, Size: "1280x720",
 	}, []byte(`{"id":"task-1","status":"completed","video":{"duration":10,"resolution":"1080p"}}`))
 	require.NoError(t, err)
 	require.Equal(t, int64(10), gjson.GetBytes(body, "duration").Int())
 	require.Equal(t, "10", gjson.GetBytes(body, "seconds").String())
 	require.Equal(t, "1080p", gjson.GetBytes(body, "resolution").String())
-	body, err = normalizeSoraBridgeVideoResponse(GrokMediaEndpointVideoStatus, "task-1", soraBridgeVideoRequest{}, []byte(`{"status":"completed","data":{"state":"failed"}}`))
+	body, err = normalizeSoraBridgeVideoResponse(customVideoTestAccount(), GrokMediaEndpointVideoStatus, "task-1", soraBridgeVideoRequest{}, []byte(`{"status":"completed","data":{"state":"failed"}}`))
 	require.NoError(t, err)
 	require.True(t, GrokMediaVideoStatusFailed(body), "failure wins over contradictory success fields")
 }

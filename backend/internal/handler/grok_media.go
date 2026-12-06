@@ -495,11 +495,12 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 				if failoverErr.ShouldReportAccountScheduleFailure() {
 					h.gatewayService.ReportOpenAIAccountScheduleResult(account.ID, grokMediaScheduleModel(account, routingModel, nil), false, nil)
 				}
-				// Creating an asynchronous Custom video is not replay-safe: a
-				// transport error, 429, or 5xx may occur after the upstream has
-				// accepted the task. Retrying another account can create and bill
-				// duplicate videos, so always terminate after the first attempt.
-				if endpoint.IsVideoGenerationRequest() && (targetPlatform == service.PlatformCustom || endpoint.IsSeedance()) {
+				// A video POST may have been accepted before a transport/5xx
+				// error. Do not replay it. Native Grok can still fail over on
+				// an explicit rate limit or a pre-dispatch credential failure.
+				safeGrokFailover := targetPlatform == service.PlatformGrok &&
+					(failoverErr.Stage == service.GatewayFailureStageAccountAuth || failoverErr.StatusCode == http.StatusTooManyRequests)
+				if endpoint.IsVideoGenerationRequest() && !safeGrokFailover {
 					h.handleFailoverExhausted(c, failoverErr, false)
 					return
 				}
@@ -623,6 +624,10 @@ func (h *OpenAIGatewayHandler) handleGrokMedia(c *gin.Context, endpoint service.
 			}
 			h.gatewayService.WriteBufferedGrokMediaResponse(c, result)
 		} else if endpoint == service.SeedanceEndpointCreate {
+			if result.ResponseID == "" {
+				h.errorResponse(c, http.StatusBadGateway, "upstream_error", "Video response is missing a task ID")
+				return
+			}
 			if err := h.gatewayService.BindGrokMediaVideoRequestAccount(
 				requestCtx, apiKey.GroupID, result.ResponseID, subject.UserID, apiKey.ID, account.ID,
 			); err != nil {

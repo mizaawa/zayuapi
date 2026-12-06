@@ -25,6 +25,10 @@ func TestVideoWorkbenchResponseStateMatchesBillingTerminalStates(t *testing.T) {
 		{"processing", `{"status":"in_progress"}`, "processing"},
 		{"pending", `{"status":"pending"}`, "processing"},
 		{"missing status", `{}`, "processing"},
+		{"nested finished", `{"video":{"state":" FINISHED "}}`, "completed"},
+		{"unverified success", `{"status":"finished","data":{"state":"pending"}}`, "processing"},
+		{"unknown is not delivery", `{"status":"new-state","video":{"status":"done"}}`, "processing"},
+		{"malformed success", `{"status":"completed"} {}`, "processing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, tc.want, videoWorkbenchResponseState([]byte(tc.body)))

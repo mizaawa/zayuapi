@@ -1252,7 +1252,7 @@ func TestExtractGrokMediaVideoRequestIDPrefersStandardID(t *testing.T) {
 		"video":{"request_id":"video-request-id","id":"video-id","task_id":"video-task-id"}
 	}`)
 
-	require.Equal(t, "id", extractGrokMediaVideoRequestID(body))
+	require.Equal(t, "id", VideoTaskResponseID(body))
 }
 
 func TestForwardGrokMediaVideoGenerationPreservesImageToVideoModel(t *testing.T) {
