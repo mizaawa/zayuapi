@@ -34,9 +34,14 @@ const { t } = useI18n()
 const tiers = computed(() => (props.pricing.intervals ?? []).map(tier => {
   const kind = clipDurationKind(tier)
   const resolution = tier.tier_label?.trim()
-  const duration = kind === 'range'
-    ? t('videoClipPricing.secondsRange', { start: tier.start_seconds, end: tier.end_seconds })
-    : t(kind === 'any' ? 'videoClipPricing.anyDuration' : 'videoClipPricing.unknownDuration')
+  let duration: string
+  if (kind !== 'range') {
+    duration = t(kind === 'any' ? 'videoClipPricing.anyDuration' : 'videoClipPricing.unknownDuration')
+  } else if (tier.start_seconds === tier.end_seconds) {
+    duration = t('videoWorkbench.seconds', { count: tier.start_seconds })
+  } else {
+    duration = t('videoClipPricing.secondsRange', { start: tier.start_seconds, end: tier.end_seconds })
+  }
   return { kind, resolution: resolution || t('videoClipPricing.unknownResolution'), duration,
     price: kind !== 'invalid' && resolution ? tier.per_request_price : null }
 }))

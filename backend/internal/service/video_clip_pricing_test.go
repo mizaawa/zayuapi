@@ -14,6 +14,7 @@ func TestVideoClipCostUsesInclusiveSecondsAndCountsClips(t *testing.T) {
 		{TierLabel: "720p", StartSeconds: &twelve, EndSeconds: &twenty, PerRequestPrice: &long},
 		{TierLabel: "720p", StartSeconds: &one, EndSeconds: &ten, PerRequestPrice: &short},
 		{TierLabel: "1080p", PerRequestPrice: &free},
+		{TierLabel: "480p", StartSeconds: &ten, EndSeconds: &ten, PerRequestPrice: &short},
 	}
 	pricing := &ChannelModelPricing{BillingMode: BillingModeVideoPerRequest, Intervals: tiers, PerRequestPrice: &fallback}
 	resolved := &ResolvedPricing{Mode: pricing.BillingMode, channelPricing: pricing, RequestTiers: tiers, DefaultPerRequestPrice: fallback}
@@ -24,6 +25,7 @@ func TestVideoClipCostUsesInclusiveSecondsAndCountsClips(t *testing.T) {
 		match bool
 	}{
 		{" 720P ", one, short, true}, {"720p", ten, short, true}, {"720p", 11, 0, false}, {"720p", twelve, long, true}, {"720p", twenty, long, true},
+		{"480p", 9, 0, false}, {"480p", 10, short, true}, {"480p", 11, 0, false},
 		{"720p", 0, 0, false}, {"720p", 21, 0, false}, {"1080p", 11, free, true}, {"4k", 1, 0, false}, {"", 1, 0, false},
 	} {
 		input := CostInput{Model: "clip", Resolved: resolved, Resolver: &ModelPricingResolver{}, SizeTier: tc.label, VideoDurationSeconds: tc.sec, RequestCount: 2, RateMultiplier: 1.5}

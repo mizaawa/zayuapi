@@ -280,7 +280,7 @@ function videoFacts(m: PlazaModel) {
   const native = miniMaxVideoModelLimits(m.name)
   const references = (['images', 'audios', 'videos'] as const).map(kind => {
     const limit = videoReferenceLimit(kind, m.media_capabilities, native)
-    const value = limit === 0 ? t('videoWorkbench.notSupported') : Number.isFinite(limit) ? String(limit) : t('admin.channels.form.unlimited')
+    const value = limit === 0 ? t('videoWorkbench.notSupported') : Number.isFinite(limit) ? `0-${limit}` : t('admin.channels.form.unlimited')
     return { label: t(`videoWorkbench.${kind}`), value }
   })
   const ranges = videoDurationRanges(m.media_capabilities, native)

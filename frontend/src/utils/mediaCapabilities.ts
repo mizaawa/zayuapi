@@ -57,7 +57,8 @@ export function videoDurationRanges(
   const merged: DurationRange[] = []
   for (const r of ranges.filter(r => r.min <= r.max).sort((a, b) => a.min - b.min)) {
     const previous = merged.at(-1)
-    if (previous && r.min <= previous.max + 1) previous.max = Math.max(previous.max, r.max)
+    // Merge overlapping options, not adjacent tiers: [5,5] and [6,6] are distinct fixed choices.
+    if (previous && r.min <= previous.max) previous.max = Math.max(previous.max, r.max)
     else merged.push(r)
   }
   return merged
