@@ -82,7 +82,10 @@ func (p *preparedMediaRequest) videoBillingResult() *OpenAIForwardResult {
 	return &OpenAIForwardResult{
 		Model: p.requestModel, BillingModel: p.requestModel, UpstreamModel: p.upstreamModel,
 		VideoCount: p.info.N, VideoResolution: p.info.GrokResolution, VideoDurationSeconds: p.info.DurationSeconds,
-		VideoRatio: ratio, VideoReferenceImages: len(p.info.InputImageURLs) + len(p.info.Uploads) + p.info.ImageFileReferences, VideoReferenceAudios: len(p.info.ReferenceAudioURLs) + p.info.AudioUploads,
+		VideoRatio:           ratio,
+		VideoReferenceImages: len(p.info.InputImageURLs) + len(p.info.Uploads) + p.info.ImageFileReferences,
+		VideoReferenceAudios: len(p.info.ReferenceAudioURLs) + p.info.AudioUploads,
+		VideoReferenceVideos: len(p.info.ReferenceVideoURLs) + p.info.VideoUploads,
 		VideoPriceMultiplier: VideoReferencePriceMultiplier(p.info.Model, p.info.HasReferenceVideo),
 	}
 }

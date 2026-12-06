@@ -204,10 +204,12 @@ func TestVideoWorkbenchGenerationOwnershipAndDownloadHTTP(t *testing.T) {
 		router.ServeHTTP(w, r)
 		return w
 	}
-	created := request("POST", "/v1/video-workbench/tasks", "owner", `{"model":"custom-video","prompt":"waves","duration":60,"ratio":"16:9"}`)
+	created := request("POST", "/v1/video-workbench/tasks", "owner", `{"model":"custom-video","prompt":"waves","duration":60,"ratio":"16:9","referenceVideos":["https://cdn.example/clip.mp4"]}`)
 	require.Equal(t, 202, created.Code, created.Body.String())
 	var task service.VideoWorkbenchTask
 	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &task))
+	require.Equal(t, 1, task.Workbench.ReferenceVideos)
+	require.NotContains(t, created.Body.String(), "cdn.example")
 	require.Eventually(t, func() bool {
 		tasks, err := svc.List(context.Background(), 7)
 		return err == nil && len(tasks) == 1 && tasks[0].Status == "completed"
@@ -399,10 +401,11 @@ func TestVideoWorkbenchPayloadEnforcesMediaLimitsAndSafeFields(t *testing.T) {
 	require.NoError(t, err)
 	_, err = parseVideoWorkbenchPayload([]byte(fmt.Sprintf(`{%s,"referenceImages":[%q,%q]}`, base, png, png)), policy)
 	require.NoError(t, err, "legacy global count is not a model admission limit")
-	_, err = parseVideoWorkbenchPayload([]byte(fmt.Sprintf(`{%s,"referenceVideos":["https://cdn.example/clip.mp4"]}`, base)), policy)
-	require.ErrorContains(t, err, "reference video is not supported")
 	mp4 := base64.StdEncoding.EncodeToString([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'm', 'p', '4', '2', 0, 0, 0, 0, 'm', 'p', '4', '2', 'i', 's', 'o', 'm'})
-	require.True(t, validVideoWorkbenchReference("data:video/mp4;base64,"+mp4, "video"))
+	videos := []string{"data:video/mp4;base64," + mp4, "https://cdn.example/clip.mp4"}
+	valid, err = parseVideoWorkbenchPayload([]byte(fmt.Sprintf(`{%s,"referenceVideos":[%q,%q]}`, base, videos[0], videos[1])), policy)
+	require.NoError(t, err, "legacy global count is not a model admission limit")
+	require.Equal(t, videos, valid.ReferenceVideos)
 	for _, duration := range []string{"0", "-1", "1.5", "86401", "null", `"60"`} {
 		_, err := parseVideoWorkbenchPayload([]byte(strings.Replace("{"+base+"}", `"duration":60`, `"duration":`+duration, 1)), policy)
 		require.Error(t, err)

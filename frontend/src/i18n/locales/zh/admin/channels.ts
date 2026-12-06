@@ -223,6 +223,7 @@ export default {
         resolutionAllowlistHint: '仅放行已配置的分辨率。',
         max_images: "最多参考图片",
         max_audios: "最多参考音频",
+        max_videos: "最多参考视频",
         max_seconds: "视频最大时长（秒）",
         unlimited: "不限",
         limitHint: "留空不限；0 表示不允许。",

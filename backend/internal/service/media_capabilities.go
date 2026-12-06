@@ -14,6 +14,7 @@ import (
 type MediaCapabilities struct {
 	MaxImages     *int                `json:"max_images,omitempty"`
 	MaxAudios     *int                `json:"max_audios,omitempty"`
+	MaxVideos     *int                `json:"max_videos,omitempty"`
 	MaxSeconds    *int                `json:"max_seconds,omitempty"`
 	Ratios        []string            `json:"ratios"`
 	Resolutions   []string            `json:"resolutions"`
@@ -31,7 +32,7 @@ func mediaCapabilities(card *ChannelModelPricing) *MediaCapabilities {
 	}
 	c := &MediaCapabilities{}
 	if m := card.MediaLimits; m != nil {
-		c.MaxImages, c.MaxAudios, c.MaxSeconds = m.MaxImages, m.MaxAudios, m.MaxSeconds
+		c.MaxImages, c.MaxAudios, c.MaxVideos, c.MaxSeconds = m.MaxImages, m.MaxAudios, m.MaxVideos, m.MaxSeconds
 		if len(m.Ratios) > 0 {
 			c.Ratios = slices.Clone(m.Ratios)
 		}
@@ -139,6 +140,7 @@ func effectiveMediaCapabilities(card, channel *ChannelModelPricing) *MediaCapabi
 	}
 	c.MaxImages = tighterLimit(c.MaxImages, other.MaxImages)
 	c.MaxAudios = tighterLimit(c.MaxAudios, other.MaxAudios)
+	c.MaxVideos = tighterLimit(c.MaxVideos, other.MaxVideos)
 	c.MaxSeconds = tighterLimit(c.MaxSeconds, other.MaxSeconds)
 	c.Ratios = intersectMediaOptions(c.Ratios, other.Ratios, domain.RatioKey)
 	c.Resolutions = intersectMediaOptions(c.Resolutions, other.Resolutions, strings.ToLower)
@@ -207,7 +209,11 @@ func (c *MediaCapabilities) validateVideo(model string, r *OpenAIForwardResult) 
 		name  string
 		count int
 		limit *int
-	}{{"reference images", r.VideoReferenceImages, c.MaxImages}, {"reference audios", r.VideoReferenceAudios, c.MaxAudios}} {
+	}{
+		{"reference images", r.VideoReferenceImages, c.MaxImages},
+		{"reference audios", r.VideoReferenceAudios, c.MaxAudios},
+		{"reference videos", r.VideoReferenceVideos, c.MaxVideos},
+	} {
 		if p.limit != nil && p.count > *p.limit {
 			return &MediaRequestValidationError{Err: fmt.Errorf("model %q accepts at most %d %s (received %d)", model, *p.limit, p.name, p.count)}
 		}

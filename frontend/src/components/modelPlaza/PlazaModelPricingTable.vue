@@ -102,6 +102,11 @@
                 {{ billingModeLabel(m) }}
               </span>
             </div>
+            <dl v-if="isVideoMode(billingMode(m))" class="mt-1 space-y-0.5 text-[10px] text-gray-500 dark:text-dark-400">
+              <div v-for="fact in videoReferenceFacts(m)" :key="fact.label" class="flex flex-wrap gap-x-1">
+                <dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd>
+              </div>
+            </dl>
             <p v-if="m.pricing_source === 'group'" class="mt-1 text-[10px] text-gray-400 dark:text-dark-500">
               {{ t('modelPlaza.table.groupPriceSource') }}
             </p>
@@ -234,6 +239,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatScaled } from '@/utils/pricing'
+import { miniMaxVideoModelLimits, videoReferenceLimit } from '@/utils/mediaCapabilities'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import VideoClipPrices from '@/components/channels/VideoClipPrices.vue'
 import PlazaOriginalPriceCells from './PlazaOriginalPriceCells.vue'
@@ -270,15 +276,22 @@ const props = defineProps<{
 
 const { t } = useI18n()
 
+function videoReferenceFacts(m: PlazaModel) {
+  const native = miniMaxVideoModelLimits(m.name)
+  return (['images', 'audios', 'videos'] as const).map(kind => {
+    const limit = videoReferenceLimit(kind, m.media_capabilities, native)
+    const value = limit === 0 ? t('videoWorkbench.notSupported') : Number.isFinite(limit) ? String(limit) : t('admin.channels.form.unlimited')
+    return { label: t(`videoWorkbench.${kind}`), value }
+  })
+}
 function mediaFacts(m: PlazaModel) {
   const cap = m.media_capabilities, unlimited = t('admin.channels.form.unlimited')
   const opts = (arr?: string[] | null) => arr == null ? unlimited : arr.join(' / ') || t('videoWorkbench.notSupported')
-  const count = (n?: number | null) => n == null ? unlimited : n === 0 ? t('videoWorkbench.notSupported') : String(n)
   const facts = [{ label:t('videoWorkbench.resolution'), value:opts(cap?.resolutions) }]
   if (isVideoMode(billingMode(m))) {
     const tiers = cap?.duration_tiers ?? [], rangedMax = tiers.length && tiers.every(t => t.end != null) ? Math.max(...tiers.map(t => t.end!)) : null
     const max = cap?.max_seconds ?? rangedMax
-    facts.push({label:t('videoWorkbench.aspectRatio'),value:opts(cap?.ratios)}, {label:t('videoWorkbench.images'),value:count(cap?.max_images)}, {label:t('videoWorkbench.audios'),value:count(cap?.max_audios)}, {label:t('videoWorkbench.duration'),value:max == null ? unlimited : t('videoWorkbench.seconds',{count:max})})
+    facts.push({label:t('videoWorkbench.aspectRatio'),value:opts(cap?.ratios)}, ...videoReferenceFacts(m), {label:t('videoWorkbench.duration'),value:max == null ? unlimited : t('videoWorkbench.seconds',{count:max})})
   }
   return facts
 }

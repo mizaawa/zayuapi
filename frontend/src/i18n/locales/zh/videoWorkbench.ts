@@ -1,10 +1,10 @@
 export default {
   videoWorkbench: {
-    noReferenceVideo: "不支持参考视频。",
     unsupportedByModel: '此模型不支持',
     notSupported: "不支持",
     imageCount: '已选 {used} / {max} 张',
     audioCount: '已选 {used} / {max} 段',
+    videoCount: '已选 {used} / {max} 段',
     noCountLimit: '数量不限',
     tooLong: "超过模型时长上限：最多 {max} 秒。",
     durationGap: "当前分辨率支持：{ranges}。",

@@ -50,6 +50,8 @@ FRONTEND_CRITICAL_VITEST := \
 	src/views/user/__tests__/UsageView.spec.ts \
 	src/views/user/__tests__/ImageWorkbenchView.spec.ts \
 	src/views/user/__tests__/VideoWorkbenchView.spec.ts \
+	src/components/admin/channel/__tests__/PricingEntryCard.video.spec.ts \
+	src/components/modelPlaza/__tests__/PlazaModelPricingTable.spec.ts \
 	src/views/user/__tests__/LeaderboardView.spec.ts \
 	src/components/user/__tests__/ImageWorkbenchTaskRow.spec.ts \
 	src/utils/__tests__/imageWorkbench.spec.ts \

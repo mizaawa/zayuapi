@@ -293,6 +293,7 @@ type OpenAIForwardResult struct {
 	VideoRatio            string
 	VideoReferenceImages  int
 	VideoReferenceAudios  int
+	VideoReferenceVideos  int
 	VideoResolution       string
 	// VideoDurationSeconds is the requested output duration normalized against
 	// the selected model's supported billing range.

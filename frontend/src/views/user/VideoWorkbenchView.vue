@@ -47,7 +47,7 @@
               <span>{{ t(`videoWorkbench.${kind.id}`) }}</span>
               <span class="reference-status" :class="{ 'reference-status--unavailable': referenceLimit(kind.id) === 0 }" aria-live="polite">
                 <Icon :name="referenceLimit(kind.id) === 0 ? kind.unavailableIcon : kind.icon" size="sm" aria-hidden="true" />
-                {{ referenceStatusText(kind.id) }}
+                {{ referenceStatusText(kind) }}
               </span>
             </div>
             <div v-if="referenceLimit(kind.id) > 0 || references[kind.id].length" class="reference-strip" :data-reference-kind="kind.id" @dragover.prevent @drop.prevent="kind.id === 'images' && onImageDrop($event)">
@@ -58,9 +58,9 @@
               </div>
               <button v-if="references[kind.id].length < referenceLimit(kind.id)" class="reference-add" type="button" :aria-label="t(`videoWorkbench.${kind.addLabel}`)" :title="t(`videoWorkbench.${kind.addLabel}`)" :disabled="submitting" @click="fileInputs[kind.id]?.click()"><Icon name="plus" size="lg" /></button>
               <button v-if="references[kind.id].length < referenceLimit(kind.id)" class="reference-add" type="button" :aria-label="t('videoWorkbench.addReferenceURL')" :title="t('videoWorkbench.addReferenceURL')" :aria-expanded="referenceURLVisible[kind.id]" :disabled="submitting" @click="referenceURLVisible[kind.id] = !referenceURLVisible[kind.id]"><Icon name="link" size="lg" /></button>
-              <input :ref="element => setFileInput(kind.id, element)" type="file" multiple :accept="kind.accept" class="sr-only" tabindex="-1" :aria-label="t(`videoWorkbench.${kind.addLabel}`)" @change="onFileChange(kind.id, $event)" />
+              <input :ref="element => setFileInput(kind.id, element)" type="file" multiple :accept="kind.accept" :disabled="submitting || references[kind.id].length >= referenceLimit(kind.id)" class="sr-only" tabindex="-1" :aria-label="t(`videoWorkbench.${kind.addLabel}`)" @change="onFileChange(kind.id, $event)" />
             </div>
-            <div v-if="referenceURLVisible[kind.id]" class="reference-url">
+            <div v-if="referenceURLVisible[kind.id] && references[kind.id].length < referenceLimit(kind.id)" class="reference-url">
               <label class="sr-only" :for="`video-reference-url-${kind.id}`">{{ t('videoWorkbench.referenceURL') }}</label>
               <input :id="`video-reference-url-${kind.id}`" v-model="referenceURLs[kind.id]" type="url" maxlength="8192" placeholder="https://" :disabled="submitting" @keydown.enter.prevent="addReferenceURL(kind.id)" />
               <button type="button" class="icon-button" :title="t('videoWorkbench.addReferenceURL')" :aria-label="t('videoWorkbench.addReferenceURL')" :disabled="submitting || !referenceURLs[kind.id].trim()" @click="addReferenceURL(kind.id)"><Icon name="plus" size="sm" /></button>
@@ -68,7 +68,7 @@
             <p v-if="references[kind.id].length > referenceLimit(kind.id)" class="validation-error">{{ t('videoWorkbench.uploadLimit', { max: referenceLimit(kind.id) }) }}</p>
             <p v-if="kind.id === 'images' && modelLimits?.requiresImage && !references.images.length" class="validation-error">{{ t('videoWorkbench.referenceImageRequired') }}</p>
           </div>
-          <p class="parameter-hint reference-note"><Icon name="infoCircle" size="xs" aria-hidden="true" />{{ t('videoWorkbench.noReferenceVideo') }}</p>
+          <p class="parameter-hint reference-note"><Icon name="infoCircle" size="xs" aria-hidden="true" />{{ t('videoWorkbench.parameterHint') }}</p>
           <div class="dimensions-grid">
             <div class="parameter-field"><label for="video-ratio">{{ t('videoWorkbench.aspectRatio') }}</label><Select id="video-ratio" v-model="form.ratio" :options="ratioOptions" :aria-label="t('videoWorkbench.aspectRatio')" /></div>
             <div class="parameter-field"><label for="video-resolution">{{ t('videoWorkbench.resolution') }}</label><Select id="video-resolution" v-model="form.resolution" :options="resolutionOptions" :aria-label="t('videoWorkbench.resolution')" /></div>
@@ -119,7 +119,7 @@
 </template>
 
 <script setup lang="ts">
-import { ratioKey } from '@/utils/mediaCapabilities'
+import { miniMaxVideoModelLimits, ratioKey, videoReferenceLimit, type VideoReferenceKind } from '@/utils/mediaCapabilities'
 import { VIDEO_RESOLUTIONS } from '@/constants/channel'
 import { computed, onMounted, onUnmounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -135,12 +135,11 @@ import { TASKS_PER_PAGE, useWorkbenchTaskPages } from '@/composables/useWorkbenc
 import VideoWorkbenchTaskRow from '@/components/user/VideoWorkbenchTaskRow.vue'
 import { keysAPI } from '@/api/keys'
 import { saveBlob } from '@/api/batchImage'
-import { listVideoTasks, listVideoModels, submitVideoTask, downloadVideoTask, deleteVideoTask, safeWorkbenchLink, miniMaxVideoModelLimits, safeVideoTaskErrorCode, videoSubmissionErrorCode, type VideoTask, type VideoWorkbenchSettings, type VideoPayload } from '@/api/videoWorkbench'
+import { listVideoTasks, listVideoModels, submitVideoTask, downloadVideoTask, deleteVideoTask, safeWorkbenchLink, safeVideoTaskErrorCode, videoSubmissionErrorCode, type VideoTask, type VideoWorkbenchSettings, type VideoPayload } from '@/api/videoWorkbench'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import type { ApiKey } from '@/types'
 
-type MediaKind = 'images' | 'audios'
 interface Reference { id: string; name: string; file?: File; url: string; remoteURL?: string }
 const { t } = useI18n()
 const authStore = useAuthStore(), appStore = useAppStore()
@@ -148,8 +147,9 @@ const tab = ref<'workbench' | 'tasks'>('workbench')
 const statuses = ['all', 'queued', 'processing', 'completed', 'failed'] as const
 const defaultRatios = ['1:1', '4:3', '3:4', '16:9', '9:16']
 const mediaKinds = [
-  { id: 'images', icon: 'picture', unavailableIcon: 'pictureOff', addLabel: 'addImages', accept: 'image/png,image/jpeg,image/webp' },
-  { id: 'audios', icon: 'speaker', unavailableIcon: 'speakerMuted', addLabel: 'addAudios', accept: 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,audio/x-m4a,audio/webm,audio/flac,audio/x-flac' }
+  { id: 'images', payloadKey: 'referenceImages', countLabel: 'imageCount', icon: 'picture', unavailableIcon: 'pictureOff', addLabel: 'addImages', accept: 'image/png,image/jpeg,image/webp' },
+  { id: 'audios', payloadKey: 'referenceAudios', countLabel: 'audioCount', icon: 'speaker', unavailableIcon: 'speakerMuted', addLabel: 'addAudios', accept: 'audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/ogg,audio/mp4,audio/aac,audio/x-m4a,audio/webm,audio/flac,audio/x-flac' },
+  { id: 'videos', payloadKey: 'referenceVideos', countLabel: 'videoCount', icon: 'play', unavailableIcon: 'ban', addLabel: 'addVideos', accept: 'video/mp4,video/webm,video/quicktime' }
 ] as const
 const caps = computed(() => models.value.find(m => m.id === form.model)?.media_capabilities)
 const ratioOptions = computed(() => (caps.value?.ratios ?? modelLimits.value?.ratios ?? defaultRatios).filter(r => !modelLimits.value?.ratios || modelLimits.value.ratios.some(v => ratioKey(v) === ratioKey(r))).map(value => ({value, label:value})))
@@ -158,10 +158,10 @@ const initialForm = { prompt: '', model: '', ratio: '1:1', resolution: 'auto', d
 const form = reactive({ ...initialForm })
 const modelLimits = computed(() => miniMaxVideoModelLimits(form.model))
 const durations = computed(() => [...(modelLimits.value?.durations ?? [5, 10, 30, 60]), 'custom'] as (number | 'custom')[])
-const references = reactive<Record<MediaKind, Reference[]>>({ images: [], audios: [] })
-const referenceURLs = reactive<Record<MediaKind, string>>({ images: '', audios: '' })
-const referenceURLVisible = reactive<Record<MediaKind, boolean>>({ images: false, audios: false })
-const fileInputs: Partial<Record<MediaKind, HTMLInputElement>> = {}
+const references = reactive<Record<VideoReferenceKind, Reference[]>>({ images: [], audios: [], videos: [] })
+const referenceURLs = reactive<Record<VideoReferenceKind, string>>({ images: '', audios: '', videos: '' })
+const referenceURLVisible = reactive<Record<VideoReferenceKind, boolean>>({ images: false, audios: false, videos: false })
+const fileInputs: Partial<Record<VideoReferenceKind, HTMLInputElement>> = {}
 const keys = ref<ApiKey[]>([]), models = ref<import('@/api/videoWorkbench').VideoModel[]>([])
 const selectedKeyId = ref<number | null>(null)
 const loadingKeys = ref(true), loadingModels = ref(false), loadingTasks = ref(false)
@@ -212,15 +212,15 @@ watch(() => form.model, () => {
     form.duration = 'custom'
   }
 })
-function referenceLimit(kind: MediaKind) { return Math.min((kind === 'images' ? caps.value?.max_images : caps.value?.max_audios) ?? Infinity, modelLimits.value?.[kind] ?? Infinity) }
-function referenceStatusText(kind: MediaKind) {
-  const max = referenceLimit(kind)
+function referenceLimit(kind: VideoReferenceKind) { return videoReferenceLimit(kind, caps.value, modelLimits.value) }
+function referenceStatusText(kind: (typeof mediaKinds)[number]) {
+  const max = referenceLimit(kind.id)
   if (max === 0) return t('videoWorkbench.unsupportedByModel')
   if (!Number.isFinite(max)) return t('videoWorkbench.noCountLimit')
-  return t(kind === 'images' ? 'videoWorkbench.imageCount' : 'videoWorkbench.audioCount', { used: references[kind].length, max })
+  return t(`videoWorkbench.${kind.countLabel}`, { used: references[kind.id].length, max })
 }
 function statusCount(status: string) { return tasks.value.filter(task => task.expires_at > now.value && (status === 'all' || status === task.status)).length }
-function setFileInput(kind: MediaKind, element: Element | ComponentPublicInstance | null) { if (element instanceof HTMLInputElement) fileInputs[kind] = element }
+function setFileInput(kind: VideoReferenceKind, element: Element | ComponentPublicInstance | null) { if (element instanceof HTMLInputElement) fileInputs[kind] = element }
 
 async function loadKeys() {
   loadingKeys.value = true; keysError.value = false
@@ -270,7 +270,7 @@ function refreshManually() {
   refreshAnimationTimer = setTimeout(() => { manualRefreshing.value = false }, 1000)
   void refreshTasks()
 }
-function addFiles(kind: MediaKind, files: File[]) {
+function addFiles(kind: VideoReferenceKind, files: File[]) {
   if (submitting.value) return
   const accept = mediaKinds.find(item => item.id === kind)!.accept.split(',')
   for (const file of files) {
@@ -281,7 +281,7 @@ function addFiles(kind: MediaKind, files: File[]) {
     references[kind].push({ id: crypto.randomUUID(), name: file.name, file, url: kind === 'images' ? URL.createObjectURL(file) : '' })
   }
 }
-function addReferenceURL(kind: MediaKind) {
+function addReferenceURL(kind: VideoReferenceKind) {
   if (submitting.value) return
   if (references[kind].length >= referenceLimit(kind)) { appStore.showError(t('videoWorkbench.uploadLimit', { max: referenceLimit(kind) })); return }
   const url = safeWorkbenchLink(referenceURLs[kind].trim())
@@ -290,13 +290,13 @@ function addReferenceURL(kind: MediaKind) {
   referenceURLs[kind] = ''
   referenceURLVisible[kind] = false
 }
-function onFileChange(kind: MediaKind, event: Event) { const input = event.target as HTMLInputElement; addFiles(kind, Array.from(input.files || [])); input.value = '' }
+function onFileChange(kind: VideoReferenceKind, event: Event) { const input = event.target as HTMLInputElement; addFiles(kind, Array.from(input.files || [])); input.value = '' }
 function onImageDrop(event: DragEvent) { addFiles('images', Array.from(event.dataTransfer?.files || [])) }
 function onPaste(event: ClipboardEvent) {
   const files = Array.from(event.clipboardData?.items || []).filter(item => item.kind === 'file' && item.type.startsWith('image/')).map(item => item.getAsFile()).filter((file): file is File => !!file)
   if (files.length) { event.preventDefault(); addFiles('images', files) }
 }
-function removeReference(kind: MediaKind, index: number) { references[kind].splice(index, 1).forEach(ref => { if (ref.url) URL.revokeObjectURL(ref.url) }) }
+function removeReference(kind: VideoReferenceKind, index: number) { references[kind].splice(index, 1).forEach(ref => { if (ref.url) URL.revokeObjectURL(ref.url) }) }
 function readReference(file: File): Promise<string> {
   return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error(t('videoWorkbench.uploadRead'))); reader.readAsDataURL(file) })
 }
@@ -307,10 +307,10 @@ async function submit() {
   const key = selectedKey.value.key, email = authStore.user?.email || ''
   const draft = { ...form }
   const payload: VideoPayload = { model: form.model, prompt: form.prompt.trim(), ratio: form.ratio, resolution: form.resolution, duration: seconds.value }
-  const snapshot = { images: [...references.images], audios: [...references.audios] }
+  const snapshot = { images: [...references.images], audios: [...references.audios], videos: [...references.videos] }
   try {
-    for (const [kind, field] of [['images', 'referenceImages'], ['audios', 'referenceAudios']] as const) {
-      if (snapshot[kind].length) payload[field] = await Promise.all(snapshot[kind].map(ref => ref.remoteURL ?? readReference(ref.file!)))
+    for (const { id, payloadKey } of mediaKinds) {
+      if (snapshot[id].length) payload[payloadKey] = await Promise.all(snapshot[id].map(ref => ref.remoteURL ?? readReference(ref.file!)))
     }
     if (disposed) return
     const result = await submitVideoTask(key, email, payload)

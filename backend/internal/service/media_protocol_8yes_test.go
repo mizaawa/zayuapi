@@ -128,6 +128,10 @@ func TestEightYesUploadsBecomeMultipartAndPreserveBilling(t *testing.T) {
 	require.Len(t, info.Uploads, 1)
 	require.Equal(t, fields["referenceImages"], info.InputImageURLs)
 	require.Equal(t, fields["referenceVideos"], info.ReferenceVideoURLs)
+	units, err := VideoGenerationBillingResult(t.Context(), account, GrokMediaEndpointVideosGenerations, body, "application/json")
+	require.NoError(t, err)
+	require.Equal(t, 3, units.VideoReferenceVideos) // One upload and two URL parts.
+	require.Equal(t, 1.4, units.VideoPriceMultiplier)
 	// Native multipart callers go through the same normalization as browser uploads.
 	native, nativeType, err := normalizeEightYesVideoRequest(adapted, contentType)
 	require.NoError(t, err)

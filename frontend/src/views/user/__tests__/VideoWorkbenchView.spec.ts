@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.resetAllMocks(); vi.useFakeTimers()
   mocks.keys.mockResolvedValue({ items: [key], pages: 1 }); mocks.models.mockResolvedValue([{ id: 'custom-video' }]); mocks.list.mockResolvedValue({ settings: { ...settings }, tasks: [] }); mocks.submit.mockResolvedValue(task('new-task', 'queued'))
   vi.stubGlobal('URL', class extends URL { static createObjectURL = vi.fn(() => 'blob:reference'); static revokeObjectURL = vi.fn() })
-  vi.stubGlobal('FileReader', class { result = 'data:image/png;base64,aW1hZ2U='; onload?: () => void; readAsDataURL() { this.onload?.() } })
+  vi.stubGlobal('FileReader', class { result = ''; onload?: () => void; readAsDataURL(file: File) { this.result = `data:${file.type};base64,aW1hZ2U=`; this.onload?.() } })
 })
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
@@ -91,7 +91,7 @@ describe('VideoWorkbenchView', () => {
     wrapper.get('.video-workbench').element.dispatchEvent(paste); await flushPromises()
     expect(wrapper.findAll('[data-reference-kind="images"] .reference-item')).toHaveLength(1)
     expect(wrapper.findAll('[data-reference-kind="videos"] .reference-item')).toHaveLength(0)
-    expect(wrapper.find('[data-reference-kind="videos"]').exists()).toBe(false)
+    expect(wrapper.get('[data-reference-kind="videos"] input').attributes('accept')).toBe('video/mp4,video/webm,video/quicktime')
     expect(wrapper.findAll('[data-reference-kind="audios"] .reference-item')).toHaveLength(0)
   })
   it('keeps new work queued and enforces the selected model instead of global reference counts', async () => {
@@ -110,19 +110,21 @@ describe('VideoWorkbenchView', () => {
     expect(wrapper.get('.validation-error').text()).toBe('videoWorkbench.tooLong');expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(true)
     await wrapper.get('#video-custom-duration').setValue(6);expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(false)
   })
-  it('shows the selected model’s image and audio status and corresponding upload controls', async () => {
+  it('shows the selected model’s image, audio and video status and corresponding upload controls', async () => {
     mocks.models.mockResolvedValue([
-      { id: 'with-images', media_capabilities: { max_images: 1, max_audios: 0 } },
-      { id: 'with-audio', media_capabilities: { max_images: 0, max_audios: 2 } },
+      { id: 'with-images', media_capabilities: { max_images: 1, max_audios: 0, max_videos: 2 } },
+      { id: 'with-audio', media_capabilities: { max_images: 0, max_audios: 2, max_videos: 0 } },
       { id: 'unlimited' },
     ])
     const wrapper = create(); await flushPromises()
     const fields = wrapper.findAll('.reference-field')
-    const status = (kind: 'images' | 'audios') => fields.find(f => f.text().includes(`videoWorkbench.${kind}`))!.get('.reference-status')
-    const icon = (kind: 'images' | 'audios') => status(kind).get('icon-stub')
+    expect(fields.map(f => f.get('.reference-title > span').text())).toEqual(['videoWorkbench.images', 'videoWorkbench.audios', 'videoWorkbench.videos'])
+    const status = (kind: 'images' | 'audios' | 'videos') => fields.find(f => f.text().includes(`videoWorkbench.${kind}`))!.get('.reference-status')
+    const icon = (kind: 'images' | 'audios' | 'videos') => status(kind).get('icon-stub')
     await wrapper.get('#video-model').setValue('with-images')
     expect(icon('images').attributes('name')).toBe('picture')
     expect(status('images').text()).toBe('videoWorkbench.imageCount')
+    expect(status('videos').text()).toBe('videoWorkbench.videoCount')
     expect(icon('audios').attributes('name')).toBe('speakerMuted')
     expect(status('audios').text()).toBe('videoWorkbench.unsupportedByModel')
     expect(wrapper.find('[data-reference-kind="audios"]').exists()).toBe(false)
@@ -131,11 +133,13 @@ describe('VideoWorkbenchView', () => {
     expect(icon('images').attributes('name')).toBe('pictureOff')
     expect(icon('images').attributes('aria-hidden')).toBe('true')
     expect(wrapper.find('[data-reference-kind="images"]').exists()).toBe(false)
+    expect(status('videos').text()).toBe('videoWorkbench.unsupportedByModel')
+    expect(wrapper.find('[data-reference-kind="videos"]').exists()).toBe(false)
     expect(icon('audios').attributes('name')).toBe('speaker')
     expect(status('audios').text()).toBe('videoWorkbench.audioCount')
     expect(wrapper.get('[data-reference-kind="audios"] button[aria-label="videoWorkbench.addAudios"]').isVisible()).toBe(true)
     await wrapper.get('#video-model').setValue('unlimited')
-    for (const kind of ['images', 'audios'] as const) {
+    for (const kind of ['images', 'audios', 'videos'] as const) {
       expect(status(kind).text()).toBe('videoWorkbench.noCountLimit')
       expect(wrapper.find(`[data-reference-kind="${kind}"]`).exists()).toBe(true)
     }
@@ -143,21 +147,53 @@ describe('VideoWorkbenchView', () => {
   it('submits reference URLs without loading untrusted media in the browser', async () => {
     const wrapper = create(); await flushPromises()
     await wrapper.get('#video-prompt').setValue('waves')
-    for (const kind of ['images', 'audios']) {
+    for (const kind of ['images', 'audios', 'videos']) {
       await wrapper.get(`[data-reference-kind="${kind}"] button[aria-label="videoWorkbench.addReferenceURL"]`).trigger('click')
       await wrapper.get(`#video-reference-url-${kind}`).setValue(`https://cdn.example/${kind}?signature=abc`)
       await wrapper.get(`#video-reference-url-${kind}`).trigger('keydown', { key: 'Enter' })
     }
-    expect(wrapper.findAll('.reference-item')).toHaveLength(2)
+    expect(wrapper.findAll('.reference-item')).toHaveLength(3)
+    expect(wrapper.find('.reference-item video').exists()).toBe(false)
     expect(wrapper.find('.reference-item img').exists()).toBe(false)
     expect(wrapper.find('.reference-item a').exists()).toBe(false)
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(mocks.submit).toHaveBeenCalledWith('sk-video', 'owner@example.test', expect.objectContaining({
       referenceImages: ['https://cdn.example/images?signature=abc'],
       referenceAudios: ['https://cdn.example/audios?signature=abc'],
+      referenceVideos: ['https://cdn.example/videos?signature=abc'],
     }))
     expect(wrapper.findAll('.reference-item')).toHaveLength(0)
     expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
+  it('counts files and URLs together and requires removing excess videos when switching models', async () => {
+    mocks.list.mockResolvedValue({ settings: { ...settings, max_reference_videos: 1 }, tasks: [] })
+    mocks.models.mockResolvedValue([{ id: 'flexible', media_capabilities: { max_videos: null } }, { id: 'one', media_capabilities: { max_videos: 1 } }, { id: 'none', media_capabilities: { max_videos: 0 } }])
+    const wrapper = create(); await flushPromises()
+    await wrapper.get('#video-model').setValue('flexible')
+    await wrapper.get('#video-prompt').setValue('waves')
+    const strip = () => wrapper.get('[data-reference-kind="videos"]')
+    const input = strip().get('input')
+    Object.defineProperty(input.element, 'files', { value: [new File(['clip'], 'clip.mp4', { type: 'video/mp4' })] })
+    await input.trigger('change')
+    await strip().get('button[aria-label="videoWorkbench.addReferenceURL"]').trigger('click')
+    await wrapper.get('#video-reference-url-videos').setValue('https://cdn.example/other.mp4')
+    await wrapper.get('#video-reference-url-videos').trigger('keydown', { key: 'Enter' })
+    expect(strip().findAll('.reference-item')).toHaveLength(2)
+    expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(false)
+    await wrapper.get('#video-model').setValue('one')
+    expect(strip().find('.reference-add').exists()).toBe(false)
+    expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(true)
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.submit).not.toHaveBeenCalled()
+    await strip().get('.reference-item button').trigger('click')
+    expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(false)
+    await wrapper.get('#video-model').setValue('none')
+    expect(strip().find('.reference-add').exists()).toBe(false)
+    expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(true)
+    await strip().get('.reference-item button').trigger('click')
+    expect(wrapper.find('[data-reference-kind="videos"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(mocks.submit.mock.calls[0]?.[2]).not.toHaveProperty('referenceVideos')
   })
   it('rejects unsafe reference URL schemes and embedded credentials', async () => {
     const wrapper = create(); await flushPromises()
@@ -254,7 +290,7 @@ describe('VideoWorkbenchView', () => {
   })
 
   it('validates H3 custom duration and ratio while combining model and administrator media limits', async () => {
-    mocks.models.mockResolvedValue([{ id: 'minimax-h3-f' }])
+    mocks.models.mockResolvedValue([{ id: 'minimax-h3-f', media_capabilities: { max_videos: 8 } }])
     const wrapper = create(); await flushPromises(); await wrapper.get('#video-prompt').setValue('waves')
     await wrapper.findAll('.duration-options button')[4]!.trigger('click')
     expect(wrapper.get('#video-custom-duration').attributes()).toMatchObject({ min: '4', max: '15' })
@@ -263,7 +299,11 @@ describe('VideoWorkbenchView', () => {
     await wrapper.get('#video-custom-duration').setValue(14)
     expect(wrapper.find('#video-width').exists()).toBe(false)
     await wrapper.get('#video-ratio').setValue('21:9')
-    expect(wrapper.find('[data-reference-kind="videos"]').exists()).toBe(false)
+    const input = wrapper.get('[data-reference-kind="videos"] input')
+    Object.defineProperty(input.element, 'files', { value: [1, 2, 3, 4].map(i => new File(['video'], `${i}.mp4`, { type: 'video/mp4' })) })
+    await input.trigger('change')
+    expect(wrapper.findAll('[data-reference-kind="videos"] .reference-item')).toHaveLength(3)
+    expect(mocks.error).toHaveBeenCalledWith('videoWorkbench.uploadLimit')
     await wrapper.get('form').trigger('submit');await flushPromises()
     expect(mocks.submit).toHaveBeenCalledWith('sk-video','owner@example.test',expect.objectContaining({duration:14,ratio:'21:9'}))
   })
@@ -278,8 +318,8 @@ describe('VideoWorkbenchView', () => {
     mocks.models.mockResolvedValue([{ id: 'sd-2.0' }])
     const wrapper = create(); await flushPromises(); await wrapper.get('#video-prompt').setValue('waves')
     expect(wrapper.get('#video-resolution').findAll('option').map(option => option.attributes('value'))).toEqual(['auto', '480p', '720p', '768p', '1080p', '2k', '4k'])
-    expect(wrapper.findAll('.parameter-hint').map(hint => hint.text())).toEqual(['videoWorkbench.noReferenceVideo'])
-    expect(wrapper.find('[data-reference-kind="videos"]').exists()).toBe(false)
+    expect(wrapper.findAll('.parameter-hint').map(hint => hint.text())).toEqual(['videoWorkbench.parameterHint'])
+    expect(wrapper.get('[data-reference-kind="videos"] .reference-add').isVisible()).toBe(true)
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(mocks.submit).toHaveBeenCalledWith('sk-video', 'owner@example.test', expect.objectContaining({ model: 'sd-2.0', duration: 5, resolution: 'auto' }))
     expect(wrapper.get('#video-workbench-tab').attributes('aria-selected')).toBe('true')
@@ -327,12 +367,12 @@ describe('VideoWorkbenchView', () => {
     const wrapper = create(); await flushPromises()
     await wrapper.get('#video-prompt').setValue('waves')
     await wrapper.findAll('.duration-options button')[3]!.trigger('click')
-    for (const [kind, type] of [['images', 'image/png'], ['audios', 'audio/mpeg']]) {
+    for (const [kind, type] of [['images', 'image/png'], ['audios', 'audio/mpeg'], ['videos', 'video/mp4']]) {
       const input = wrapper.get(`[data-reference-kind="${kind}"] input`)
       Object.defineProperty(input.element, 'files', { value: [new File(['ref'], 'reference', { type })], configurable: true })
       await input.trigger('change')
     }
-    expect(wrapper.findAll('.reference-item')).toHaveLength(2)
+    expect(wrapper.findAll('.reference-item')).toHaveLength(3)
     await wrapper.get('form').trigger('submit'); await flushPromises()
     expect(wrapper.get('#video-workbench-tab').attributes('aria-selected')).toBe('true')
     expect(wrapper.get<HTMLTextAreaElement>('#video-prompt').element.value).toBe('')
@@ -340,7 +380,7 @@ describe('VideoWorkbenchView', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:reference')
     expect(wrapper.get('.duration-options button.selected').text()).toBe('5s')
     expect(wrapper.get<HTMLSelectElement>('#video-model').element.value).toBe('custom-video')
-    expect(mocks.submit).toHaveBeenCalledWith('sk-video', 'owner@example.test', expect.objectContaining({ duration: 60, referenceImages: ['data:image/png;base64,aW1hZ2U='], referenceAudios: ['data:image/png;base64,aW1hZ2U='] }))
+    expect(mocks.submit).toHaveBeenCalledWith('sk-video', 'owner@example.test', expect.objectContaining({ duration: 60, referenceImages: ['data:image/png;base64,aW1hZ2U='], referenceAudios: ['data:audio/mpeg;base64,aW1hZ2U='], referenceVideos: ['data:video/mp4;base64,aW1hZ2U='] }))
     await wrapper.get('#video-tasks-tab').trigger('click')
     expect(wrapper.find('[data-task-id="new-task"]').exists()).toBe(true)
   })

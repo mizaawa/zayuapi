@@ -102,13 +102,10 @@ func parseVideoWorkbenchPayload(body []byte, _ service.VideoWorkbenchRuntime) (*
 	if err := p.ValidateModel(); err != nil {
 		return nil, err
 	}
-	if len(p.ReferenceVideos) > 0 {
-		return nil, errors.New("reference video is not supported in the video workbench")
-	}
 	for _, media := range []struct {
 		values []string
 		kind   string
-	}{{p.ReferenceImages, "image"}, {p.ReferenceAudios, "audio"}} {
+	}{{p.ReferenceImages, "image"}, {p.ReferenceAudios, "audio"}, {p.ReferenceVideos, "video"}} {
 		for _, raw := range media.values {
 			if !validVideoWorkbenchReference(raw, media.kind) {
 				return nil, fmt.Errorf("invalid reference %s upload", media.kind)

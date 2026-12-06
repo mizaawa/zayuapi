@@ -107,6 +107,7 @@ type GrokMediaRequestInfo struct {
 	HasReferenceVideo   bool
 	AspectRatio         string
 	ImageFileReferences int // opaque provider file IDs are references, not URLs
+	VideoUploads        int
 	AudioUploads        int
 	ReferenceAudioURLs  []string
 	HasReferenceAudio   bool
@@ -275,6 +276,8 @@ func parseGrokMediaJSONRequest(body []byte, info *GrokMediaRequestInfo) {
 		switch item.Get("type").Str {
 		case "image_url":
 			appendJSONImageURLs(item.Get("image_url"))
+		case "video_url":
+			info.ReferenceVideoURLs = append(info.ReferenceVideoURLs, grokMediaReferenceURL(item.Get("video_url")))
 		case "audio_url":
 			info.ReferenceAudioURLs = append(info.ReferenceAudioURLs, item.Get("audio_url.url").Str)
 		}
@@ -382,8 +385,14 @@ func parseGrokMediaMultipartRequest(contentType string, body []byte, info *GrokM
 			return
 		}
 		name := strings.TrimSpace(part.FormName())
+		// Providers accept repeated video parts as well as [] and indexed fields.
+		videoField, _, _ := strings.Cut(name, "[")
+		switch videoField {
+		case "referenceVideos", "reference_videos", "video_refs", "reference_video_urls", "reference_video_url":
+			name = "referenceVideos"
+		}
 		switch referenceName := strings.TrimSuffix(name, "[]"); referenceName {
-		case "referenceImages", "reference_images", "image_refs", "referenceVideos", "reference_videos", "video_refs", "referenceAudios", "reference_audios", "audio_refs", "reference_audio_urls", "referenceAudioURLs":
+		case "referenceImages", "reference_images", "image_refs", "referenceAudios", "reference_audios", "audio_refs", "reference_audio_urls", "referenceAudioURLs":
 			name = referenceName
 		}
 		if name == "" {
@@ -398,8 +407,10 @@ func parseGrokMediaMultipartRequest(contentType string, body []byte, info *GrokM
 		fileName := strings.TrimSpace(part.FileName())
 		partContentType := strings.TrimSpace(part.Header.Get("Content-Type"))
 		if fileName != "" {
-			if name == "referenceVideos" || name == "reference_videos" || name == "video_refs" || strings.HasPrefix(name, "referenceVideos[") || strings.HasPrefix(name, "reference_videos[") {
+			if name == "referenceVideos" {
+				info.VideoUploads++
 				info.HasReferenceVideo = true
+				continue
 			}
 			upload := OpenAIImagesUpload{
 				FieldName:   name,
@@ -456,7 +467,7 @@ func parseGrokMediaMultipartRequest(contentType string, body []byte, info *GrokM
 			}
 		case "input_reference", "referenceImages", "reference_images", "image_refs":
 			info.InputImageURLs = append(info.InputImageURLs, grokMediaMultipartReferenceURLs(value)...)
-		case "referenceVideos", "reference_videos", "video_refs":
+		case "referenceVideos":
 			info.ReferenceVideoURLs = append(info.ReferenceVideoURLs, grokMediaMultipartReferenceURLs(value)...)
 			info.HasReferenceVideo = info.HasReferenceVideo || len(info.ReferenceVideoURLs) > 0
 		case "referenceAudios", "reference_audios", "audio_refs", "reference_audio_urls", "referenceAudioURLs":

@@ -54,6 +54,7 @@ func ParseSeedanceRequest(body []byte) (GrokMediaRequestInfo, error) {
 		case "audio_url":
 			info.ReferenceAudioURLs = append(info.ReferenceAudioURLs, item.Get("audio_url.url").String())
 		case "video_url":
+			info.ReferenceVideoURLs = append(info.ReferenceVideoURLs, grokMediaReferenceURL(item.Get("video_url")))
 			info.HasReferenceVideo = true
 		}
 	}

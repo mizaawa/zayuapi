@@ -171,7 +171,7 @@ func TestModelIDCaseMediaCatalogFallbackMatchesSettlement(t *testing.T) {
 			images := 2
 			p := casePrice(tc.configured, 0.5)
 			p.BillingMode = BillingModeVideoPerRequest
-			p.MediaLimits = &MediaLimits{MaxImages: &images}
+			p.MediaLimits = &MediaLimits{MaxImages: &images, MaxVideos: new(0)}
 			ch := Channel{ID: 1, Status: StatusActive, GroupIDs: []int64{group.ID}, BillingModelSource: tc.source, ModelPricing: []ChannelModelPricing{p}, ModelMapping: map[string]map[string]string{PlatformCustom: {"Film": "Studio"}}}
 			srv := newPlazaChannelService([]Channel{ch}, []Group{group}, nil)
 			srv.cache.Store(populateChannelCache([]Channel{ch}, map[int64]string{group.ID: group.Platform}))
@@ -184,6 +184,8 @@ func TestModelIDCaseMediaCatalogFallbackMatchesSettlement(t *testing.T) {
 			caps := catalog.WorkbenchMediaCapabilities(t.Context(), &group, "Film")
 			require.NotNil(t, caps)
 			require.Equal(t, images, *caps.MaxImages)
+			require.Equal(t, new(0), caps.MaxVideos)
+			require.Equal(t, caps, model.MediaCapabilities)
 			gateway := &OpenAIGatewayService{resolver: NewModelPricingResolver(srv, &BillingService{})}
 			mapping := srv.ResolveChannelMapping(t.Context(), group.ID, "Film")
 			req := &OpenAIRecordUsageInput{APIKey: &APIKey{GroupID: &group.ID, Group: &group}, Result: &OpenAIForwardResult{Model: "Studio", UpstreamModel: "Studio"}, ChannelUsageFields: mapping.ToUsageFields("Film", "Studio")}

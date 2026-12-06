@@ -62,8 +62,8 @@ func TestReplacePricingConfigPostgresRoundTripAndNoOp(t *testing.T) {
 		{Name: "custom rule", GroupIDs: []int64{custom}, AccountIDs: []int64{aid}, Pricing: []service.ChannelModelPricing{{Platform: "custom", Models: []string{"m"}, ImageInputPrice: &price, Intervals: []service.PricingInterval{{InputPrice: &zero}}}}},
 		{Name: "legacy wildcard", AccountIDs: []int64{aid}, Pricing: []service.ChannelModelPricing{{Platform: "", Models: []string{"old"}}, {Platform: "composite", Models: []string{"other"}, TimeWindows: c.ModelPricing[0].TimeWindows, BillingMode: service.BillingModeTokenPeak, InputPrice: &price, OutputPrice: &price}}},
 	}
-	c.ModelPricing[1].MediaLimits = &service.MediaLimits{MaxImages: new(0), Ratios: []string{"16:9"}}
-	c.AccountStatsPricingRules[0].Pricing = append(c.AccountStatsPricingRules[0].Pricing, service.ChannelModelPricing{Platform: "custom", Models: []string{"video-stats"}, BillingMode: service.BillingModeVideo, PerRequestPrice: &price, MediaLimits: &service.MediaLimits{MaxAudios: new(0), MaxSeconds: new(6)}})
+	c.ModelPricing[1].MediaLimits = &service.MediaLimits{MaxImages: new(0), MaxVideos: new(2), Ratios: []string{"16:9"}}
+	c.AccountStatsPricingRules[0].Pricing = append(c.AccountStatsPricingRules[0].Pricing, service.ChannelModelPricing{Platform: "custom", Models: []string{"video-stats"}, BillingMode: service.BillingModeVideo, PerRequestPrice: &price, MediaLimits: &service.MediaLimits{MaxAudios: new(0), MaxVideos: new(0), MaxSeconds: new(6)}})
 	before, after, changed, err := r.ReplacePricingConfig(ctx, old.ID, c)
 	require.NoError(t, err)
 	require.True(t, changed)

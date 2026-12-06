@@ -183,7 +183,7 @@
           </div>
 
           <div v-if="isVideoMode(entry.billing_mode)" class="mt-3">
-            <div class="grid gap-2 sm:grid-cols-3">
+            <div class="grid gap-2" :class="perClip ? 'sm:grid-cols-3' : 'sm:grid-cols-2 xl:grid-cols-4'">
               <label v-for="field in limitFields" :key="field" class="text-xs font-medium text-gray-500 dark:text-gray-400">
                 {{ t('admin.channels.form.' + field) }}
                 <input :data-limit="field" :value="entry.media_limits?.[field] ?? ''" type="number" min="0" step="1" class="input mt-1 text-sm" :placeholder="t('admin.channels.form.unlimited')" @input="setLimit(field, $event)" />
@@ -283,8 +283,9 @@ const billingModeLabel = computed(() => {
 })
 
 const perClip = computed(() => props.entry.billing_mode === BILLING_MODE_VIDEO_PER_REQUEST)
-type LimitKey = 'max_images' | 'max_audios' | 'max_seconds'
-const limitFields = computed<LimitKey[]>(() => perClip.value ? ['max_images','max_audios'] : ['max_images','max_audios','max_seconds'])
+const referenceLimitFields = ['max_images', 'max_audios', 'max_videos'] as const
+type LimitKey = (typeof referenceLimitFields)[number] | 'max_seconds'
+const limitFields = computed<readonly LimitKey[]>(() => perClip.value ? referenceLimitFields : [...referenceLimitFields, 'max_seconds'])
 const ratioRows = computed(() => props.entry.media_limits?.ratios ?? [])
 function setLimit(key: LimitKey, event: Event) {
   const el = event.target as HTMLInputElement

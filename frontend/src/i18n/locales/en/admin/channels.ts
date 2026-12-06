@@ -223,6 +223,7 @@ export default {
         resolutionAllowlistHint: 'Only listed resolutions are accepted.',
         max_images: "Max. reference images",
         max_audios: "Max. reference audio files",
+        max_videos: "Max. reference videos",
         max_seconds: "Max. duration (seconds)",
         unlimited: "Unlimited",
         limitHint: "Blank means unrestricted; zero means not allowed.",

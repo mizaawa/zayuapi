@@ -78,6 +78,26 @@ function longContextModel(): PlazaModel {
 }
 
 describe('PlazaModelPricingTable', () => {
+  it.each(['video', 'video_per_request'] as const)('publishes reference allowances for %s in both catalog layouts', billing_mode => {
+    const make = (name: string, max_videos?: number) => {
+      const m = tokenModel({ name, media_capabilities: { max_images: 2, max_audios: 0, max_videos } })
+      m.pricing = { ...m.pricing!, billing_mode, per_request_price: 1 }
+      return m
+    }
+    const models = [make('unrestricted'), make('blocked', 0), make('limited', 4), make('MiniMax-H3', 8)]
+    for (const mediaGroup of [true, false]) {
+      const wrapper = mount(PlazaModelPricingTable, { props: { models, rateMultiplier: 1, mediaGroup } })
+      for (const [name, expected] of [['unrestricted', 'admin.channels.form.unlimited'], ['blocked', 'videoWorkbench.notSupported'], ['limited', '4'], ['MiniMax-H3', '3']]) {
+        const model = wrapper.findAll(mediaGroup ? 'article' : 'tbody tr').find(row => row.get(mediaGroup ? 'h4' : '.pz-model .font-medium').text() === name)!
+        const fact = (kind: string) => model.findAll('dt').find(dt => dt.text() === `videoWorkbench.${kind}`)!.element.nextElementSibling?.textContent
+        expect(fact('videos')).toBe(expected)
+        expect(fact('images')).toBe('2')
+        expect(fact('audios')).toBe('videoWorkbench.notSupported')
+      }
+      wrapper.unmount()
+    }
+  })
+
   it('labels both scheduled price sections per million and preserves zero on narrow layouts', () => {
     const m = tokenModel()
     const card = {

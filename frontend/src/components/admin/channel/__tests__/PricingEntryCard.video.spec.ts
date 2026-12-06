@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import Select from '@/components/common/Select.vue'
 import { VIDEO_RESOLUTIONS } from '@/constants/channel'
-import { formIntervalsToAPI, validateIntervals } from '../types'
+import { formIntervalsToAPI, validateIntervals, validatePricingTiers } from '../types'
 import IntervalRow from '../IntervalRow.vue'
 import PricingEntryCard from '../PricingEntryCard.vue'
 import type { IntervalFormEntry, PricingFormEntry } from '../types'
@@ -43,6 +43,25 @@ const videoEntry = (intervals: IntervalFormEntry[] = []): PricingFormEntry => ({
 })
 
 describe('channel video pricing controls', () => {
+  it.each(['video', 'video_per_request'] as const)('edits optional reference video counts after audio for %s', async billing_mode => {
+    const wrapper = mount(PricingEntryCard, {
+      props: { entry: { ...videoEntry(), billing_mode, per_request_price: 1, media_limits: { max_images: 1, max_audios: 0 } } },
+      global: { stubs: { Icon: true, Select: true, ModelTagInput: true } },
+    })
+    const fields = wrapper.findAll('[data-limit]').map(el => el.attributes('data-limit'))
+    expect(fields).toEqual(['max_images', 'max_audios', 'max_videos', ...(billing_mode === 'video' ? ['max_seconds'] : [])])
+    const input = wrapper.get<HTMLInputElement>('[data-limit="max_videos"]')
+    expect(input.element.value).toBe('')
+    for (const value of ['0', '2', '-1', '1.5', '2147483648', '']) {
+      await input.setValue(value)
+      const updated = wrapper.emitted<PricingFormEntry[]>('update')!.at(-1)![0]
+      expect(updated.media_limits).toEqual({ max_images: 1, max_audios: 0, max_videos: value === '' ? undefined : Number(value) })
+      expect(validatePricingTiers(updated, key => key)).toBe(['-1', '1.5', '2147483648'].includes(value) ? 'admin.channels.form.invalidMediaLimit' : null)
+      await wrapper.setProps({ entry: updated })
+    }
+    wrapper.unmount()
+  })
+
   it('creates the standard video resolution tiers in order', async () => {
     const wrapper = mount(PricingEntryCard, {
       props: { entry: videoEntry(), platform: 'custom' },
