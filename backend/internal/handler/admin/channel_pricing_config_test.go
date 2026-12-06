@@ -378,7 +378,7 @@ func TestChannelPricingConfigVideoDurationRoundTripAndDiff(t *testing.T) {
 }
 
 func TestChannelPricingConfigMediaLimitsRoundTrip(t *testing.T) {
-	cards := []service.ChannelModelPricing{{Platform: "custom", Models: []string{"video"}, BillingMode: service.BillingModeVideo, PerRequestPrice: new(0.5), MediaLimits: &service.MediaLimits{MaxImages: new(0), MaxSeconds: new(6), Ratios: []string{"16:9", "9:16"}}}}
+	cards := []service.ChannelModelPricing{{Platform: "custom", Models: []string{"video"}, BillingMode: service.BillingModeVideo, PerRequestPrice: new(0.5), MediaLimits: &service.MediaLimits{MaxImages: new(0), MinSeconds: new(3), MaxSeconds: new(6), Ratios: []string{"16:9", "9:16"}}}}
 	repo := &pricingConfigTestRepo{channel: &service.Channel{ID: 73, ModelPricing: cards, AccountStatsPricingRules: []service.AccountStatsPricingRule{{AccountIDs: []int64{3}, Pricing: cards}}}}
 	router := pricingRouter(repo)
 	export := pricingResponse(t, pricingHTTP(router, "GET", transferURL, ""), 200)
@@ -388,16 +388,23 @@ func TestChannelPricingConfigMediaLimitsRoundTrip(t *testing.T) {
 	require.NoError(t, json.Unmarshal(export.Data, &doc))
 	require.Equal(t, cards[0].MediaLimits, doc.ModelPricing[0].MediaLimits)
 	require.Equal(t, cards[0].MediaLimits, doc.AccountStatsPricingRules[0].Pricing[0].MediaLimits)
+	doc.ModelPricing[0].MediaLimits.MinSeconds = new(6)
 	doc.ModelPricing[0].MediaLimits.MaxAudios = new(0)
 	doc.ModelPricing[0].MediaLimits.MaxVideos = new(0)
 	body, err := json.Marshal(doc)
 	require.NoError(t, err)
 	result := pricingResponse(t, pricingHTTP(router, "PUT", transferURL, string(body)), 200)
 	require.JSONEq(t, `{"added":0,"modified":1,"removed":0}`, string(result.Data))
+	require.Equal(t, new(6), repo.submitted.ModelPricing[0].MediaLimits.MinSeconds)
+	require.Equal(t, new(3), repo.submitted.AccountStatsPricingRules[0].Pricing[0].MediaLimits.MinSeconds)
 	require.Equal(t, new(0), repo.submitted.ModelPricing[0].MediaLimits.MaxAudios)
 	require.Nil(t, repo.submitted.AccountStatsPricingRules[0].Pricing[0].MediaLimits.MaxAudios)
 	require.Equal(t, new(0), repo.submitted.ModelPricing[0].MediaLimits.MaxVideos)
 	require.Nil(t, repo.submitted.AccountStatsPricingRules[0].Pricing[0].MediaLimits.MaxVideos)
+	for _, invalid := range []string{"-1", "1.5", "7", "2147483648"} {
+		bad := strings.Replace(string(body), `"min_seconds":6`, `"min_seconds":`+invalid, 1)
+		pricingResponse(t, pricingHTTP(router, "PUT", transferURL, bad), 400)
+	}
 	for _, invalid := range []string{"-1", "1.5", "2147483648"} {
 		bad := strings.Replace(string(body), `"max_videos":0`, `"max_videos":`+invalid, 1)
 		pricingResponse(t, pricingHTTP(router, "PUT", transferURL, bad), 400)

@@ -2,6 +2,7 @@ export interface MediaLimits {
   max_images?: number | null
   max_audios?: number | null
   max_videos?: number | null
+  min_seconds?: number | null
   max_seconds?: number | null
   ratios?: string[] | null
 }
@@ -33,6 +34,43 @@ export function miniMaxVideoModelLimits(model: string) {
     }
   }
   return null
+}
+
+type DurationRange = { min: number; max: number }
+
+// Without a selected resolution the plaza shows the union, not an envelope over tier gaps.
+export function videoDurationRanges(
+  caps: MediaCapabilities | undefined, native: ReturnType<typeof miniMaxVideoModelLimits>,
+  resolution?: string, maxSeconds = Infinity,
+): DurationRange[] {
+  if (caps?.resolutions && (!caps.resolutions.length || (resolution != null && !caps.resolutions.includes(resolution)))) return []
+  const min = Math.max(1, caps?.min_seconds ?? 1, native?.minDuration ?? 1)
+  const max = Math.min(maxSeconds, caps?.max_seconds ?? Infinity, native?.maxDuration ?? Infinity)
+  const tiers = caps?.duration_tiers
+  const ranges = tiers?.length
+    ? tiers.filter(t => resolution == null || t.resolution === resolution)
+        .map(t => ({ min: Math.max(min, t.start ?? min), max: Math.min(max, t.end ?? max) }))
+    : [{ min, max }]
+  if (native?.fixedDurations) {
+    return native.durations.filter(n => ranges.some(r => r.min <= n && n <= r.max)).map(n => ({ min: n, max: n }))
+  }
+  const merged: DurationRange[] = []
+  for (const r of ranges.filter(r => r.min <= r.max).sort((a, b) => a.min - b.min)) {
+    const previous = merged.at(-1)
+    if (previous && r.min <= previous.max + 1) previous.max = Math.max(previous.max, r.max)
+    else merged.push(r)
+  }
+  return merged
+}
+
+export function formatVideoDurationRanges(ranges: DurationRange[], t: (key: string, params?: Record<string, number>) => string, showMinimum = false) {
+  if (!ranges.length) return t('videoWorkbench.notSupported')
+  return ranges.map(({ min, max }) => {
+    if (min === max) return t('videoWorkbench.seconds', { count: min })
+    if (max === Infinity) return min === 1 && !showMinimum ? t('admin.channels.form.unlimited') : t('videoWorkbench.minSeconds', { count: min })
+    if (min === 1 && !showMinimum) return t('videoWorkbench.maxSeconds', { count: max })
+    return t('videoClipPricing.secondsRange', { start: min, end: max })
+  }).join(' / ')
 }
 
 export function ratioKey(value: string): string {

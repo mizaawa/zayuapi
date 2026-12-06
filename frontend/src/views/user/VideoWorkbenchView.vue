@@ -74,17 +74,19 @@
             <div class="parameter-field"><label for="video-resolution">{{ t('videoWorkbench.resolution') }}</label><Select id="video-resolution" v-model="form.resolution" :options="resolutionOptions" :aria-label="t('videoWorkbench.resolution')" /></div>
           </div>
           <fieldset class="parameter-field">
-            <legend>{{ t('videoWorkbench.duration') }}</legend>
+            <legend>{{ t('videoWorkbench.duration') }} <small v-if="caps?.min_seconds && minimumSeconds != null">{{ t('videoWorkbench.minSeconds', { count: minimumSeconds }) }}</small></legend>
             <div class="segmented duration-options" :style="{ gridTemplateColumns: `repeat(${durations.length}, minmax(0, 1fr))` }">
               <button v-for="duration in durations" :key="duration" type="button" :class="{ selected: form.duration === duration }" :aria-pressed="form.duration === duration" @click="form.duration = duration">{{ duration === 'custom' ? t('videoWorkbench.custom') : `${duration}s` }}</button>
             </div>
             <div v-if="form.duration === 'custom'" class="custom-duration">
               <label class="sr-only" for="video-custom-duration">{{ t('videoWorkbench.customDuration') }}</label>
-              <input id="video-custom-duration" v-model.number="form.customDuration" type="number" :min="modelLimits?.minDuration ?? 1" :max="modelLimits?.maxDuration ?? 86400" step="1" :placeholder="t('videoWorkbench.customDurationPlaceholder')" />
+              <input id="video-custom-duration" v-model.number="form.customDuration" type="number" :min="minimumSeconds" :max="maximumSeconds" :disabled="!durationRanges.length" step="1" :placeholder="t('videoWorkbench.customDurationPlaceholder')" />
               <span>s</span>
             </div>
-            <p v-if="overMax" class="validation-error" role="alert">{{ t('videoWorkbench.tooLong', { max: maximumSeconds }) }}</p>
-            <p v-else-if="tierGap" class="validation-error" role="alert">{{ t('videoWorkbench.durationGap', { ranges: durationTiers.map(t => t.start == null ? '—' : t.start + '–' + t.end + 's').join(', ') }) }}</p>
+            <p v-if="!durationRanges.length" class="validation-error" role="alert">{{ t('videoWorkbench.noDuration') }}</p>
+            <p v-else-if="durationEntered && minimumSeconds != null && seconds < minimumSeconds" class="validation-error" role="alert">{{ t('videoWorkbench.tooShort', { min: minimumSeconds }) }}</p>
+            <p v-else-if="maximumSeconds != null && seconds > maximumSeconds" class="validation-error" role="alert">{{ t('videoWorkbench.tooLong', { max: maximumSeconds }) }}</p>
+            <p v-else-if="durationEntered && Number.isInteger(seconds) && !validDuration" class="validation-error" role="alert">{{ t('videoWorkbench.durationGap', { ranges: formatVideoDurationRanges(durationRanges, t) }) }}</p>
             <p v-else-if="form.duration === 'custom' && form.customDuration !== '' && !validDuration" class="validation-error">{{ modelLimits ? t(modelLimits.fixedDurations ? 'videoWorkbench.fixedModelDuration' : 'videoWorkbench.modelDuration', { min: modelLimits.minDuration, max: modelLimits.maxDuration, durations: modelLimits.durations.join(', ') }) : t('videoWorkbench.invalidDuration') }}</p>
           </fieldset>
 
@@ -119,7 +121,7 @@
 </template>
 
 <script setup lang="ts">
-import { miniMaxVideoModelLimits, ratioKey, videoReferenceLimit, type VideoReferenceKind } from '@/utils/mediaCapabilities'
+import { formatVideoDurationRanges, miniMaxVideoModelLimits, ratioKey, videoDurationRanges, videoReferenceLimit, type VideoReferenceKind } from '@/utils/mediaCapabilities'
 import { VIDEO_RESOLUTIONS } from '@/constants/channel'
 import { computed, onMounted, onUnmounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -157,7 +159,6 @@ const resolutionOptions = computed(() => (caps.value?.resolutions ?? ['auto', ..
 const initialForm = { prompt: '', model: '', ratio: '1:1', resolution: 'auto', duration: 5 as number | 'custom', customDuration: '' as number | '' }
 const form = reactive({ ...initialForm })
 const modelLimits = computed(() => miniMaxVideoModelLimits(form.model))
-const durations = computed(() => [...(modelLimits.value?.durations ?? [5, 10, 30, 60]), 'custom'] as (number | 'custom')[])
 const references = reactive<Record<VideoReferenceKind, Reference[]>>({ images: [], audios: [], videos: [] })
 const referenceURLs = reactive<Record<VideoReferenceKind, string>>({ images: '', audios: '', videos: '' })
 const referenceURLVisible = reactive<Record<VideoReferenceKind, boolean>>({ images: false, audios: false, videos: false })
@@ -193,11 +194,13 @@ const unfinishedCount = computed(() => statusCount('processing') + statusCount('
 const visibleTasks = computed(() => tasks.value.filter(task => task.expires_at > now.value && (filter.value === 'all' || task.status === filter.value)))
 const { taskList, taskPage, pagedTasks, changeTaskPage } = useWorkbenchTaskPages(visibleTasks, filter)
 const seconds = computed(() => form.duration === 'custom' ? Number(form.customDuration) : form.duration)
-const durationTiers = computed(() => (caps.value?.duration_tiers ?? []).filter(t => t.resolution === form.resolution))
-const maximumSeconds = computed(() => Math.min(caps.value?.max_seconds ?? Infinity, modelLimits.value?.maxDuration ?? Infinity, durationTiers.value.length ? Math.max(...durationTiers.value.map(t => t.end ?? Infinity)) : Infinity))
-const overMax = computed(() => Number.isFinite(maximumSeconds.value) && seconds.value > maximumSeconds.value)
-const tierGap = computed(() => durationTiers.value.length > 0 && !durationTiers.value.some(t => seconds.value >= (t.start ?? 1) && seconds.value <= (t.end ?? Infinity)))
-const validDuration = computed(() => !overMax.value && !tierGap.value && Number.isSafeInteger(seconds.value) && seconds.value >= (modelLimits.value?.minDuration ?? 1) && seconds.value <= (modelLimits.value?.maxDuration ?? 86400) && (!modelLimits.value?.fixedDurations || modelLimits.value.durations.includes(seconds.value)))
+const durationRanges = computed(() => videoDurationRanges(caps.value, modelLimits.value, form.resolution, 86400))
+const minimumSeconds = computed(() => durationRanges.value[0]?.min)
+const maximumSeconds = computed(() => durationRanges.value.at(-1)?.max)
+const durationEntered = computed(() => form.duration !== 'custom' || form.customDuration !== '')
+function allowsDuration(n: number) { return Number.isSafeInteger(n) && durationRanges.value.some(r => n >= r.min && n <= r.max) }
+const durations = computed<(number | 'custom')[]>(() => [...(modelLimits.value?.durations ?? [5, 10, 30, 60]).filter(allowsDuration), 'custom'])
+const validDuration = computed(() => allowsDuration(seconds.value))
 const validDimensions = computed(() => ratioOptions.value.some(o => o.value === form.ratio) && resolutionOptions.value.some(o => o.value === form.resolution))
 function syncDimensions() {
   if (!ratioOptions.value.some(o => o.value === form.ratio)) form.ratio = ratioOptions.value[0]?.value ?? ''
@@ -205,13 +208,18 @@ function syncDimensions() {
 }
 watch([ratioOptions, resolutionOptions], syncDimensions, { immediate: true })
 const canSubmit = computed(() => loaded.value && settings.enabled && !tasksError.value && !!selectedKey.value && models.value.some(model => model.id === form.model) && !!form.prompt.trim() && validDuration.value && validDimensions.value && (!modelLimits.value?.requiresImage || references.images.length > 0) && !loadingModels.value && !submitting.value && mediaKinds.every(kind => references[kind.id].length <= referenceLimit(kind.id)))
-watch(() => form.model, () => {
-  if (modelLimits.value && !validDuration.value) form.duration = modelLimits.value.defaultDuration
-  else if (form.duration !== 'custom' && !durations.value.includes(form.duration)) {
-    form.customDuration = form.duration
+function syncDuration() {
+  // Never change a typed duration to make it billable. Only select a valid initial preset/default.
+  if (form.duration === 'custom') return
+  const preferred = modelLimits.value?.defaultDuration ?? 5
+  const n = allowsDuration(form.duration) ? form.duration : allowsDuration(preferred) ? preferred : minimumSeconds.value
+  if (n != null && durations.value.includes(n)) form.duration = n
+  else {
+    form.customDuration = n ?? ''
     form.duration = 'custom'
   }
-})
+}
+watch(durationRanges, syncDuration)
 function referenceLimit(kind: VideoReferenceKind) { return videoReferenceLimit(kind, caps.value, modelLimits.value) }
 function referenceStatusText(kind: (typeof mediaKinds)[number]) {
   const max = referenceLimit(kind.id)
@@ -322,6 +330,7 @@ async function submit() {
       mediaKinds.every(({ id }) => references[id].length === snapshot[id].length && references[id].every((reference, index) => reference.id === snapshot[id][index]?.id))) {
       Object.assign(form, initialForm, { model: draft.model, duration: modelLimits.value?.defaultDuration ?? initialForm.duration })
       syncDimensions()
+      syncDuration()
       for (const { id } of mediaKinds) {
         references[id].forEach(reference => { if (reference.url) URL.revokeObjectURL(reference.url) })
         references[id] = []

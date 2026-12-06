@@ -75,6 +75,7 @@
 - 价格卡必填 `platform`、`models`（1–100 个模型名或末尾带 `*` 的模式）、`billing_mode`。同一平台的定价模式不能重复或相互覆盖；映射源也不能互相冲突。
 - `token`、`token_peak` 的六个单 token 价格是 `input_price`、`output_price`、`cache_write_price`、`cache_read_price`、`image_input_price`、`image_output_price`。`per_request`、`image`、`video`、`video_per_request` 使用 `per_request_price`，单位分别是**每次请求、每张图、每生成一秒视频、每条完成的视频**；须有默认价或已定价的层级。
 - 两种视频价格卡都支持 `media_limits`。其中 `max_images`、`max_audios`、`max_videos` 分别限制每次请求的参考图片、音频和视频数量。省略或填 `null` 表示该价格卡不设上限；`0` 表示禁止；正整数表示最多允许的数量。例如 `"media_limits": {"max_audios": 0, "max_videos": 2}` 允许最多两段参考视频，不允许参考音频。工作台同时计算上传文件和 URL，并遵守分组、渠道和模型本身更严格的限制。
+- **视频按秒**（`video`）可以在 `media_limits` 里单独设置 `min_seconds`（最小时长）和 `max_seconds`（最大时长）。两端均可留空：省略或 `null` 表示该卡不限制这一端，旧配置无需修改。两端接受非负整数、含边界；最小值不得超过最大值。例如 `{"min_seconds": 5, "max_seconds": 12}` 允许 5–12 秒；两端都填 `5` 则只允许 5 秒。下限填 `0` 不增加门槛，生成时长仍须为正。分组和渠道同时配置时取交集；工作台同时遵守模型支持的时长。过短请求直接拒绝，不会补足秒数计费。**视频按次**仍使用下述分辨率时长分档。
 - `intervals` 是阶梯数组。每项必填 `min_tokens`，可填 `max_tokens`、`tier_label`、`sort_order` 和至少一个价格（输入、输出、缓存写、缓存读或 `per_request_price`）。token 区间为 `(min_tokens, max_tokens]`，不能重叠；`max_tokens: null` 表示最后一档无上限。按次或媒体计费每档须填非空的 `tier_label` 和 `per_request_price`。`per_request`、`image`、`video` 的档名不能重复；`video_per_request` 可按下述规则在同一分辨率下分档。
 - `time_windows` 仅用于 `token_peak`。每项含 `start`、`end` 和上述六个 token 价格中的至少一个。时间用上海时区 `HH:MM`，包含开始、不含结束，可跨午夜。可选 `weekdays` 是不重复的 1–7 整数数组（周一至周日），省略表示每日，显式 `null` 或空数组无效。只有上海自然日和时刻同时命中才覆盖兜底价；同一天的时间段不能重叠，不同星期允许相同时段。卡上必须有兜底 `input_price` 和 `output_price`，且不能同时设阶梯。
 

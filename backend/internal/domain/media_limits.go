@@ -12,6 +12,7 @@ type MediaLimits struct {
 	MaxImages  *int     `json:"max_images,omitempty"`
 	MaxAudios  *int     `json:"max_audios,omitempty"`
 	MaxVideos  *int     `json:"max_videos,omitempty"`
+	MinSeconds *int     `json:"min_seconds,omitempty"`
 	MaxSeconds *int     `json:"max_seconds,omitempty"`
 	Ratios     []string `json:"ratios,omitempty"`
 }
@@ -53,13 +54,19 @@ func (p ModelPricing) ValidateMediaLimits() error {
 	for _, field := range []struct {
 		key string
 		val *int
-	}{{"max_images", m.MaxImages}, {"max_audios", m.MaxAudios}, {"max_videos", m.MaxVideos}, {"max_seconds", m.MaxSeconds}} {
+	}{{"max_images", m.MaxImages}, {"max_audios", m.MaxAudios}, {"max_videos", m.MaxVideos}, {"min_seconds", m.MinSeconds}, {"max_seconds", m.MaxSeconds}} {
 		if field.val != nil && (*field.val < 0 || *field.val > 2147483647) {
 			return fmt.Errorf("%s must be a non-negative whole number", field.key)
 		}
 	}
+	if m.MinSeconds != nil && p.BillingMode != BillingModeVideo {
+		return fmt.Errorf("min_seconds requires per-second pricing")
+	}
 	if m.MaxSeconds != nil && p.BillingMode != BillingModeVideo {
 		return fmt.Errorf("max_seconds requires per-second pricing")
+	}
+	if m.MinSeconds != nil && m.MaxSeconds != nil && *m.MinSeconds > *m.MaxSeconds {
+		return fmt.Errorf("min_seconds cannot exceed max_seconds")
 	}
 	seen := map[string]bool{}
 	for _, r := range m.Ratios {

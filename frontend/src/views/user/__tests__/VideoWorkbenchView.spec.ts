@@ -236,6 +236,45 @@ describe('VideoWorkbenchView', () => {
     expect(wrapper.find('.task-preview a').exists()).toBe(false); expect(wrapper.find('.task-preview video').exists()).toBe(false); expect(mocks.download).not.toHaveBeenCalled()
     await wrapper.get('.download-action').trigger('click'); await flushPromises(); expect(mocks.download).toHaveBeenCalledWith('done',expect.any(AbortSignal)); expect(mocks.save).toHaveBeenCalled()
   })
+  it('applies the minimum to presets and custom input without rounding up the submitted duration', async () => {
+    mocks.models.mockResolvedValue([{ id: 'custom-video', media_capabilities: { min_seconds: 7, max_seconds: 10 } }])
+    const wrapper = create(); await flushPromises()
+    await wrapper.get('#video-prompt').setValue('waves')
+    expect(wrapper.findAll('.duration-options button').map(b => b.text())).toEqual(['10s', 'videoWorkbench.custom'])
+    const duration = wrapper.get<HTMLInputElement>('#video-custom-duration')
+    expect(duration.attributes()).toMatchObject({ min: '7', max: '10' })
+    await duration.setValue(6)
+    expect(wrapper.get('.validation-error').text()).toBe('videoWorkbench.tooShort')
+    expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(true)
+    await wrapper.get('form').trigger('submit'); expect(mocks.submit).not.toHaveBeenCalled()
+    await duration.setValue(7)
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(mocks.submit).toHaveBeenCalledWith('sk-video', 'owner@example.test', expect.objectContaining({ duration: 7 }))
+    expect(wrapper.get<HTMLInputElement>('#video-custom-duration').element.value).toBe('7')
+  })
+
+  it('keeps per-resolution tier gaps and fixed native durations when intersecting a minimum', async () => {
+    mocks.models.mockResolvedValue([{ id: 'custom-video', media_capabilities: { min_seconds: 5, resolutions: ['720p', '1080p'], duration_tiers: [
+      { resolution: '720p', start: 2, end: 6 }, { resolution: '720p', start: 9, end: 12 }, { resolution: '1080p', start: 11, end: 15 },
+    ] } }, { id: 'MiniMax-Hailuo-2.3', media_capabilities: { min_seconds: 7, max_seconds: 9 } }])
+    const wrapper = create(); await flushPromises()
+    await wrapper.get('#video-prompt').setValue('waves')
+    await wrapper.findAll('.duration-options button').at(-1)!.trigger('click')
+    const duration = wrapper.get<HTMLInputElement>('#video-custom-duration')
+    await duration.setValue(8)
+    expect(wrapper.get('.validation-error').text()).toBe('videoWorkbench.durationGap')
+    await wrapper.get('form').trigger('submit'); expect(mocks.submit).not.toHaveBeenCalled()
+    await duration.setValue(9)
+    expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(false)
+    await wrapper.get('#video-resolution').setValue('1080p')
+    expect(duration.attributes()).toMatchObject({ min: '11', max: '15' })
+    expect(duration.element.value).toBe('9')
+    expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(true)
+    await wrapper.get('#video-model').setValue('MiniMax-Hailuo-2.3')
+    expect(wrapper.get('.validation-error').text()).toBe('videoWorkbench.noDuration')
+    await wrapper.get('form').trigger('submit'); expect(mocks.submit).not.toHaveBeenCalled()
+  })
+
   it('rejects invalid custom durations before submission', async () => {
     const wrapper = create(); await flushPromises(); await wrapper.get('#video-prompt').setValue('waves'); await wrapper.findAll('.duration-options button')[4]!.trigger('click')
     for (const value of ['',0,-1,1.5,86401]) { await wrapper.get('#video-custom-duration').setValue(value); expect(wrapper.get<HTMLButtonElement>('.create-task').element.disabled).toBe(true); await wrapper.get('form').trigger('submit') }

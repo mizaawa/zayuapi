@@ -17,7 +17,7 @@ import (
 func TestMediaCapabilitiesEnforcedBeforeReservation(t *testing.T) {
 	ctx := context.Background()
 	const model = "test-video"
-	group := &Group{ID: 3, Platform: PlatformCustom, RateMultiplier: 1, ModelPricing: []ChannelModelPricing{{Models: []string{model}, Platform: PlatformCustom, BillingMode: BillingModeVideo, PerRequestPrice: new(9.0), MediaLimits: &MediaLimits{MaxImages: new(1), MaxAudios: new(0), MaxVideos: new(1), MaxSeconds: new(6), Ratios: []string{"16:9"}}, Intervals: []PricingInterval{{TierLabel: "720p", PerRequestPrice: new(0.25)}}}}}
+	group := &Group{ID: 3, Platform: PlatformCustom, RateMultiplier: 1, ModelPricing: []ChannelModelPricing{{Models: []string{model}, Platform: PlatformCustom, BillingMode: BillingModeVideo, PerRequestPrice: new(9.0), MediaLimits: &MediaLimits{MaxImages: new(1), MaxAudios: new(0), MaxVideos: new(1), MinSeconds: new(6), MaxSeconds: new(6), Ratios: []string{"16:9"}}, Intervals: []PricingInterval{{TierLabel: "720p", PerRequestPrice: new(0.25)}}}}}
 	s := newOpenAIRecordUsageServiceForTest(&openAIRecordUsageLogRepoStub{}, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)
 	s.resolver = NewModelPricingResolver(nil, s.billingService)
 	repo := &mediaOutcomeRepository{}
@@ -36,7 +36,7 @@ func TestMediaCapabilitiesEnforcedBeforeReservation(t *testing.T) {
 		field  string
 		bad    any
 		reason string
-	}{{"duration", 7, "6 seconds"}, {"referenceVideos", []string{"https://example.com/v1", "https://example.com/v2"}, "1 reference videos"}, {"referenceAudios", []string{"https://example.com/b.mp3"}, "0 reference audios"}, {"referenceImages", []string{"https://example.com/a", "https://example.com/b"}, "1 reference images"}, {"resolution", "1080p", "720p"}, {"ratio", "9:16", "16:9"}} {
+	}{{"duration", 5, "at least 6 seconds"}, {"duration", 7, "at most 6 seconds"}, {"referenceVideos", []string{"https://example.com/v1", "https://example.com/v2"}, "1 reference videos"}, {"referenceAudios", []string{"https://example.com/b.mp3"}, "0 reference audios"}, {"referenceImages", []string{"https://example.com/a", "https://example.com/b"}, "1 reference images"}, {"resolution", "1080p", "720p"}, {"ratio", "9:16", "16:9"}} {
 		candidate := maps.Clone(body)
 		candidate[tc.field] = tc.bad
 		r, err := quote(candidate)
@@ -48,6 +48,7 @@ func TestMediaCapabilitiesEnforcedBeforeReservation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1.5, r.Quote.Command.BalanceCost)
 	group.ModelPricing[0].BillingMode = BillingModeVideoPerRequest
+	group.ModelPricing[0].MediaLimits.MinSeconds = nil
 	group.ModelPricing[0].MediaLimits.MaxSeconds = nil
 	group.ModelPricing[0].MediaLimits.MaxVideos = new(0)
 	r, err = quote(body)
@@ -86,6 +87,31 @@ func TestMediaCapabilitiesGroupIntersectionAndImageAllowlist(t *testing.T) {
 	require.NoError(t, s.validateImageResolution(context.Background(), key, models, "1024x1024"))
 	group.ModelPricing[0].Intervals = nil
 	require.NoError(t, s.validateImageResolution(context.Background(), key, models, "auto"))
+}
+
+func TestMediaCapabilitiesDurationIntersection(t *testing.T) {
+	group := &ChannelModelPricing{BillingMode: BillingModeVideo, MediaLimits: &MediaLimits{MinSeconds: new(7), MaxSeconds: new(12)}}
+	channel := &ChannelModelPricing{BillingMode: BillingModeVideo, MediaLimits: &MediaLimits{MinSeconds: new(4), MaxSeconds: new(10)}}
+	for _, c := range []*MediaCapabilities{effectiveMediaCapabilities(group, channel), effectiveMediaCapabilities(channel, group)} {
+		require.Equal(t, new(7), c.MinSeconds)
+		require.Equal(t, new(10), c.MaxSeconds)
+		for _, seconds := range []int{0, 6, 11} {
+			require.Error(t, c.validateVideo("video", &OpenAIForwardResult{VideoDurationSeconds: seconds}))
+		}
+		for _, seconds := range []int{7, 10} {
+			require.NoError(t, c.validateVideo("video", &OpenAIForwardResult{VideoDurationSeconds: seconds}))
+		}
+	}
+	clip := &ChannelModelPricing{BillingMode: BillingModeVideoPerRequest, Intervals: []PricingInterval{
+		{TierLabel: "720p", StartSeconds: new(1), EndSeconds: new(4)},
+		{TierLabel: "1080p", StartSeconds: new(5), EndSeconds: new(9)},
+		{TierLabel: "1080p", StartSeconds: new(11), EndSeconds: new(15)},
+	}}
+	for _, c := range []*MediaCapabilities{effectiveMediaCapabilities(clip, group), effectiveMediaCapabilities(group, clip)} {
+		require.Equal(t, []string{"1080p"}, c.Resolutions)
+		require.Equal(t, []MediaDurationTier{{"1080p", new(7), new(9)}, {"1080p", new(11), new(12)}}, c.DurationTiers)
+		require.Error(t, c.validateVideo("video", &OpenAIForwardResult{VideoResolution: "1080p", VideoDurationSeconds: 10}))
+	}
 }
 
 func TestMediaCapabilitiesWireInputs(t *testing.T) {

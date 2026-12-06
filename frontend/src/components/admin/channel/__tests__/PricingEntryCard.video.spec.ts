@@ -49,7 +49,7 @@ describe('channel video pricing controls', () => {
       global: { stubs: { Icon: true, Select: true, ModelTagInput: true } },
     })
     const fields = wrapper.findAll('[data-limit]').map(el => el.attributes('data-limit'))
-    expect(fields).toEqual(['max_images', 'max_audios', 'max_videos', ...(billing_mode === 'video' ? ['max_seconds'] : [])])
+    expect(fields).toEqual(['max_images', 'max_audios', 'max_videos', ...(billing_mode === 'video' ? ['min_seconds', 'max_seconds'] : [])])
     const input = wrapper.get<HTMLInputElement>('[data-limit="max_videos"]')
     expect(input.element.value).toBe('')
     for (const value of ['0', '2', '-1', '1.5', '2147483648', '']) {
@@ -60,6 +60,22 @@ describe('channel video pricing controls', () => {
       await wrapper.setProps({ entry: updated })
     }
     wrapper.unmount()
+  })
+
+  it('accepts an optional inclusive duration floor and refuses invalid bounds', async () => {
+    const wrapper = mount(PricingEntryCard, {
+      props: { entry: { ...videoEntry(), per_request_price: 1, media_limits: { max_seconds: 5 } } },
+      global: { stubs: { Icon: true, Select: true, ModelTagInput: true } },
+    })
+    const input = wrapper.get<HTMLInputElement>('[data-limit="min_seconds"]')
+    expect(input.element.value).toBe('')
+    for (const [value, error] of [['2', null], ['5', null], ['6', 'invalidDurationBounds'], ['-1', 'invalidMediaLimit'], ['1.5', 'invalidMediaLimit'], ['', null]] as const) {
+      await input.setValue(value)
+      const updated = wrapper.emitted<PricingFormEntry[]>('update')!.at(-1)![0]
+      expect(updated.media_limits?.min_seconds).toBe(value === '' ? undefined : Number(value))
+      expect(validatePricingTiers(updated, key => key)).toBe(error ? `admin.channels.form.${error}` : null)
+      await wrapper.setProps({ entry: updated })
+    }
   })
 
   it('creates the standard video resolution tiers in order', async () => {
@@ -92,7 +108,7 @@ describe('channel video pricing controls', () => {
 
   it('switches to per-clip billing without carrying over per-second rates and edits resolution/duration tiers', async () => {
     const wrapper = mount(PricingEntryCard, {
-      props: { entry: { ...videoEntry([emptyInterval('4k')]), per_request_price: 0.1 } },
+      props: { entry: { ...videoEntry([emptyInterval('4k')]), per_request_price: 0.1, media_limits: { min_seconds: 3, max_seconds: 6, max_videos: 1 } } },
       global: { stubs: { Icon: true, Teleport: true, ModelTagInput: true } },
     })
     const selector = wrapper.getComponent(Select)
@@ -103,7 +119,9 @@ describe('channel video pricing controls', () => {
       await wrapper.setProps({ entry })
       return entry
     }
-    expect(await update()).toMatchObject({ billing_mode: 'video_per_request', per_request_price: null, intervals: [] })
+    const clip = await update()
+    expect(clip).toMatchObject({ billing_mode: 'video_per_request', per_request_price: null, intervals: [] })
+    expect(JSON.parse(JSON.stringify(clip.media_limits))).toEqual({ max_videos: 1 })
     expect(wrapper.text()).toContain('admin.channels.form.defaultVideoPerRequestPrice')
     expect(wrapper.text()).toContain('admin.channels.form.videoPerRequestTiers')
     const add = wrapper.get('button.pricing-add-button')

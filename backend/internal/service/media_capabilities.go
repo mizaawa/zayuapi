@@ -15,6 +15,7 @@ type MediaCapabilities struct {
 	MaxImages     *int                `json:"max_images,omitempty"`
 	MaxAudios     *int                `json:"max_audios,omitempty"`
 	MaxVideos     *int                `json:"max_videos,omitempty"`
+	MinSeconds    *int                `json:"min_seconds,omitempty"`
 	MaxSeconds    *int                `json:"max_seconds,omitempty"`
 	Ratios        []string            `json:"ratios"`
 	Resolutions   []string            `json:"resolutions"`
@@ -32,7 +33,8 @@ func mediaCapabilities(card *ChannelModelPricing) *MediaCapabilities {
 	}
 	c := &MediaCapabilities{}
 	if m := card.MediaLimits; m != nil {
-		c.MaxImages, c.MaxAudios, c.MaxVideos, c.MaxSeconds = m.MaxImages, m.MaxAudios, m.MaxVideos, m.MaxSeconds
+		c.MaxImages, c.MaxAudios, c.MaxVideos = m.MaxImages, m.MaxAudios, m.MaxVideos
+		c.MinSeconds, c.MaxSeconds = m.MinSeconds, m.MaxSeconds
 		if len(m.Ratios) > 0 {
 			c.Ratios = slices.Clone(m.Ratios)
 		}
@@ -63,6 +65,12 @@ func containsFold(list []string, val string) bool {
 }
 func tighterLimit(a, b *int) *int {
 	if a == nil || b != nil && *b < *a {
+		return b
+	}
+	return a
+}
+func higherMinimum(a, b *int) *int {
+	if a == nil || b != nil && *b > *a {
 		return b
 	}
 	return a
@@ -107,11 +115,8 @@ func intersectDurationTiers(c, other *MediaCapabilities) {
 		n := len(tiers)
 		for _, a := range ranges(c.DurationTiers, r) {
 			for _, b := range ranges(other.DurationTiers, r) {
-				start := a.Start
-				if start == nil || b.Start != nil && *b.Start > *start {
-					start = b.Start
-				}
-				end := tighterLimit(a.End, b.End)
+				start := higherMinimum(c.MinSeconds, higherMinimum(a.Start, b.Start))
+				end := tighterLimit(c.MaxSeconds, tighterLimit(a.End, b.End))
 				if start != nil && end != nil && *start > *end {
 					continue
 				}
@@ -141,6 +146,7 @@ func effectiveMediaCapabilities(card, channel *ChannelModelPricing) *MediaCapabi
 	c.MaxImages = tighterLimit(c.MaxImages, other.MaxImages)
 	c.MaxAudios = tighterLimit(c.MaxAudios, other.MaxAudios)
 	c.MaxVideos = tighterLimit(c.MaxVideos, other.MaxVideos)
+	c.MinSeconds = higherMinimum(c.MinSeconds, other.MinSeconds)
 	c.MaxSeconds = tighterLimit(c.MaxSeconds, other.MaxSeconds)
 	c.Ratios = intersectMediaOptions(c.Ratios, other.Ratios, domain.RatioKey)
 	c.Resolutions = intersectMediaOptions(c.Resolutions, other.Resolutions, strings.ToLower)
@@ -217,6 +223,9 @@ func (c *MediaCapabilities) validateVideo(model string, r *OpenAIForwardResult) 
 		if p.limit != nil && p.count > *p.limit {
 			return &MediaRequestValidationError{Err: fmt.Errorf("model %q accepts at most %d %s (received %d)", model, *p.limit, p.name, p.count)}
 		}
+	}
+	if c.MinSeconds != nil && r.VideoDurationSeconds < *c.MinSeconds {
+		return &MediaRequestValidationError{Err: fmt.Errorf("model %q requires a duration of at least %d seconds", model, *c.MinSeconds)}
 	}
 	if c.MaxSeconds != nil && (r.VideoDurationSeconds <= 0 || r.VideoDurationSeconds > *c.MaxSeconds) {
 		return &MediaRequestValidationError{Err: fmt.Errorf("model %q requires a known positive duration of at most %d seconds", model, *c.MaxSeconds)}

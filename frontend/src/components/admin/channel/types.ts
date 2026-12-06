@@ -193,7 +193,8 @@ export function validatePricingTiers(entry: PricingFormEntry, t: TranslateFn): s
   const { billing_mode: mode, intervals, per_request_price: price } = entry
   if (entry.media_limits) {
     const m = entry.media_limits
-    if ([m.max_images, m.max_audios, m.max_videos, m.max_seconds].some(n => n != null && (!Number.isSafeInteger(n) || n < 0 || n > 2147483647))) return t('admin.channels.form.invalidMediaLimit')
+    if ([m.max_images, m.max_audios, m.max_videos, m.min_seconds, m.max_seconds].some(n => n != null && (!Number.isSafeInteger(n) || n < 0 || n > 2147483647))) return t('admin.channels.form.invalidMediaLimit')
+    if (m.min_seconds != null && m.max_seconds != null && m.min_seconds > m.max_seconds) return t('admin.channels.form.invalidDurationBounds')
     const ratios = (m.ratios ?? []).map(ratioKey)
     if (ratios.includes('') || new Set(ratios).size !== ratios.length) return t('admin.channels.form.invalidMediaRatio')
   }

@@ -9,7 +9,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string, bounds?: { start: number; end: number }) => key === 'videoClipPricing.secondsRange' && bounds ? `${bounds.start}–${bounds.end} s` : key
+      t: (key: string, bounds?: Record<string, number>) => key === 'videoClipPricing.secondsRange' && bounds ? `${bounds.start}–${bounds.end} s` : bounds?.count != null && key.startsWith('videoWorkbench.') ? `${key}:${bounds.count}` : key
     })
   }
 })
@@ -94,6 +94,23 @@ describe('PlazaModelPricingTable', () => {
         expect(fact('images')).toBe('2')
         expect(fact('audios')).toBe('videoWorkbench.notSupported')
       }
+      wrapper.unmount()
+    }
+  })
+
+  it.each([true, false])('shows exact, open and separated duration ranges (mediaGroup=%s)', mediaGroup => {
+    const entries: [string, NonNullable<PlazaModel['media_capabilities']>, string][] = [
+      ['legacy', {}, 'admin.channels.form.unlimited'], ['floor', { min_seconds: 6 }, 'videoWorkbench.minSeconds:6'],
+      ['one second floor', { min_seconds: 1 }, 'videoWorkbench.minSeconds:1'], ['ceiling', { max_seconds: 9 }, 'videoWorkbench.maxSeconds:9'], ['exact', { min_seconds: 7, max_seconds: 7 }, 'videoWorkbench.seconds:7'],
+      ['range', { min_seconds: 4, max_seconds: 8 }, '4–8 s'], ['MiniMax-Hailuo-2.3', { min_seconds: 7 }, 'videoWorkbench.seconds:10'],
+      ['gaps', { min_seconds: 4, duration_tiers: [{ resolution: '720p', start: 2, end: 6 }, { resolution: '1080p', start: 9, end: 12 }] }, '4–6 s / 9–12 s'],
+    ]
+    for (const [name, caps, expected] of entries) {
+      const model = tokenModel({ name, media_capabilities: caps })
+      model.pricing = { ...model.pricing!, billing_mode: 'video', per_request_price: 1 }
+      const wrapper = mount(PlazaModelPricingTable, { props: { models: [model], rateMultiplier: 1, mediaGroup } })
+      const duration = wrapper.findAll('dt').find(dt => dt.text() === 'videoWorkbench.duration')!
+      expect(duration.element.nextElementSibling?.textContent).toBe(expected)
       wrapper.unmount()
     }
   })
