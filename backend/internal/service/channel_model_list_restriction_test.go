@@ -182,6 +182,18 @@ func TestModelListRestriction_CustomChannelAliasUsesForwardedModel(t *testing.T)
 	require.False(t, r.Allows("other"))
 }
 
+func TestModelListRestriction_CustomRequestedPriceAdmitsAlias(t *testing.T) {
+	groupID := int64(10)
+	svc := restrictionTestService(Channel{
+		ID: 1, Status: StatusActive, GroupIDs: []int64{groupID}, RestrictModels: true,
+		BillingModelSource: BillingModelSourceChannelMapped,
+		ModelPricing:       []ChannelModelPricing{restrictionTestPrice(PlatformCustom, "public-priced")},
+		ModelMapping:       map[string]map[string]string{PlatformCustom: {"public-priced": "vendor-unpriced"}},
+	}, PlatformComposite)
+	r := svc.ModelListRestriction(context.Background(), &groupID, nil, nil)
+	require.True(t, r.Allows("public-priced"), "the pricing gate admits when the requested ID is billable")
+}
+
 func TestModelListRestriction_CustomCountsGroupPriceCards(t *testing.T) {
 	groupID := int64(10)
 	svc := restrictionTestService(Channel{

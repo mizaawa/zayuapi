@@ -145,7 +145,7 @@ func (r *ModelListRestriction) allows(model string) bool {
 	accounts := r.accountList()
 	for i := range accounts {
 		account := &accounts[i]
-		if !r.accountSupports(account, model) {
+		if !r.accountServesPlatform(account) || !r.accountSupports(account, model) {
 			continue
 		}
 		upstream := accountUpstreamBillingModel(account, model)
@@ -161,14 +161,13 @@ func (r *ModelListRestriction) allows(model string) bool {
 // billed at a group or channel card, so any of the billing ID, the forwarded
 // ID or an account's upstream target being priced makes the model priced.
 func (r *ModelListRestriction) customAllows(model string, mapping ChannelMappingResult) bool {
-	if billing := billingModelForRestriction(r.lk.channel.BillingModelSource, model, mapping.MappedModel); billing != "" && r.customPriced(billing) {
-		return true
-	}
 	forward := model
 	if mapped := strings.TrimSpace(mapping.MappedModel); mapping.Mapped && mapped != "" {
 		forward = mapped
 	}
-	if r.customPriced(forward) {
+	// The pricing gate admits a request when the requested or the forwarded
+	// model is billable (model_pricing_gate.go primaryPriced).
+	if r.customPriced(model) || r.customPriced(forward) {
 		return true
 	}
 	// The Custom scheduler never applies IsModelSupported: any Custom account
@@ -196,6 +195,17 @@ func (r *ModelListRestriction) customPriced(model string) bool {
 	}
 	matches := groupPriceMatches(r.group, model)
 	return matches.card(matches.spellings) != nil
+}
+
+// accountServesPlatform mirrors the scheduler's account pool for the group's
+// platform: the platform's own accounts, plus mixed-scheduling antigravity
+// accounts for Anthropic and Gemini groups.
+func (r *ModelListRestriction) accountServesPlatform(account *Account) bool {
+	if account.Platform == r.lk.platform {
+		return true
+	}
+	return account.Platform == PlatformAntigravity && account.IsMixedSchedulingEnabled() &&
+		(r.lk.platform == PlatformAnthropic || r.lk.platform == PlatformGemini)
 }
 
 // accountSupports mirrors the scheduler's model support filter for the
