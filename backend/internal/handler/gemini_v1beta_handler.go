@@ -46,9 +46,14 @@ func (h *GatewayHandler) GeminiV1BetaListModels(c *gin.Context) {
 		return
 	}
 
+	// A channel with restrict_models lists only priced models (same as /v1/models).
+	restriction := h.gatewayService.ModelListRestriction(c.Request.Context(), apiKey.GroupID, apiKey.Group)
+
 	// 强制 antigravity 模式：返回 antigravity 支持的模型列表
 	if forcePlatform == service.PlatformAntigravity {
-		c.JSON(http.StatusOK, antigravity.FallbackGeminiModelsList())
+		list := antigravity.FallbackGeminiModelsList()
+		list.Models = filterModelsByID(list.Models, func(m antigravity.GeminiModel) string { return m.Name }, geminiModelListRestriction(restriction))
+		c.JSON(http.StatusOK, list)
 		return
 	}
 
@@ -58,7 +63,7 @@ func (h *GatewayHandler) GeminiV1BetaListModels(c *gin.Context) {
 		hasAntigravity, _ := h.geminiCompatService.HasAntigravityAccounts(c.Request.Context(), apiKey.GroupID)
 		if hasAntigravity {
 			// antigravity 账户使用静态模型列表
-			c.JSON(http.StatusOK, gemini.FallbackModelsList())
+			writeGeminiFallbackModelsList(c, restriction)
 			return
 		}
 		markOpsRoutingCapacityLimitedIfNoAvailable(c, err)
@@ -72,8 +77,17 @@ func (h *GatewayHandler) GeminiV1BetaListModels(c *gin.Context) {
 		return
 	}
 	if shouldFallbackGeminiModels(res) {
-		c.JSON(http.StatusOK, gemini.FallbackModelsList())
+		writeGeminiFallbackModelsList(c, restriction)
 		return
+	}
+	if restriction.Active() && res.StatusCode == http.StatusOK {
+		body, err := filterGeminiModelsListBody(res.Body, restriction)
+		if err != nil {
+			// Never publish an unfiltered catalogue when the channel restricts models.
+			googleError(c, http.StatusBadGateway, "Invalid upstream model list")
+			return
+		}
+		res.Body = body
 	}
 	writeUpstreamResponse(c, res)
 }
@@ -102,6 +116,12 @@ func (h *GatewayHandler) GeminiV1BetaGetModel(c *gin.Context) {
 	// 见 service/upstream_path_guard.go。
 	if !service.IsSafeGeminiModelPathSegment(modelName) {
 		googleError(c, http.StatusBadRequest, "Invalid model in URL")
+		return
+	}
+	// Checked on the client-facing ID, the one model lists show, before a
+	// composite route swaps in the upstream ID.
+	if publicModel := strings.TrimPrefix(modelName, "models/"); !h.gatewayService.ModelListRestriction(c.Request.Context(), apiKey.GroupID, apiKey.Group).Allows(publicModel) {
+		googleError(c, http.StatusNotFound, "models/"+publicModel+" is not found")
 		return
 	}
 	if resolvedModel, ok := service.ResolvedUpstreamModelFromContext(c.Request.Context()); ok && strings.TrimSpace(resolvedModel) != "" {
@@ -727,6 +747,58 @@ func writeUpstreamResponse(c *gin.Context, res *service.UpstreamHTTPResult) {
 		contentType = "application/json"
 	}
 	c.Data(res.StatusCode, contentType, res.Body)
+}
+
+// geminiModelListRestriction adapts the restriction to Gemini "models/{id}" names.
+func geminiModelListRestriction(restriction *service.ModelListRestriction) *geminiNameRestriction {
+	return &geminiNameRestriction{restriction}
+}
+
+type geminiNameRestriction struct{ *service.ModelListRestriction }
+
+func (r *geminiNameRestriction) Allows(name string) bool {
+	return r.ModelListRestriction.Allows(strings.TrimPrefix(strings.TrimSpace(name), "models/"))
+}
+
+func writeGeminiFallbackModelsList(c *gin.Context, restriction *service.ModelListRestriction) {
+	list := gemini.FallbackModelsList()
+	list.Models = filterModelsByID(list.Models, func(m gemini.Model) string { return m.Name }, geminiModelListRestriction(restriction))
+	c.JSON(http.StatusOK, list)
+}
+
+// filterGeminiModelsListBody drops restricted entries from a Gemini
+// {"models":[{"name":"models/..."}]} page and keeps every other field,
+// including nextPageToken and per-model metadata.
+func filterGeminiModelsListBody(body []byte, restriction *service.ModelListRestriction) ([]byte, error) {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return nil, err
+	}
+	if envelope == nil { // a JSON null body
+		return nil, errors.New("models list is not a JSON object")
+	}
+	var entries []json.RawMessage
+	if raw, ok := envelope["models"]; ok {
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			return nil, err
+		}
+	}
+	names := geminiModelListRestriction(restriction)
+	kept := make([]json.RawMessage, 0, len(entries))
+	for _, entry := range entries {
+		var model struct {
+			Name string `json:"name"`
+		}
+		if json.Unmarshal(entry, &model) == nil && names.Allows(model.Name) {
+			kept = append(kept, entry)
+		}
+	}
+	models, err := json.Marshal(kept)
+	if err != nil {
+		return nil, err
+	}
+	envelope["models"] = models
+	return json.Marshal(envelope)
 }
 
 func shouldFallbackGeminiModels(res *service.UpstreamHTTPResult) bool {

@@ -255,6 +255,51 @@ func (s *OpenAIGatewayService) FetchCodexModelsManifest(ctx context.Context, acc
 	return codexModelsManifestForClient(&projected, ifNoneMatch), nil
 }
 
+// RestrictCodexModelsManifest drops manifest entries whose slug the group's
+// channel would refuse. The manifest must have been fetched without the
+// client's If-None-Match: the filtered body gets its own ETag, which is then
+// compared with ifNoneMatch.
+func RestrictCodexModelsManifest(manifest *CodexModelsManifest, restriction *ModelListRestriction, ifNoneMatch string) (*CodexModelsManifest, error) {
+	if manifest == nil || !restriction.Active() {
+		return manifest, nil
+	}
+	if manifest.NotModified {
+		return nil, infraerrors.Newf(http.StatusBadGateway, "OPENAI_CODEX_MODELS_RESTRICT_FAILED", "restricted Codex models manifest needs the full body")
+	}
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(manifest.Body, &envelope); err != nil || envelope == nil {
+		return nil, infraerrors.Newf(http.StatusBadGateway, "OPENAI_CODEX_MODELS_RESTRICT_FAILED", "decode Codex models manifest: %v", err)
+	}
+	var entries []json.RawMessage
+	if err := json.Unmarshal(envelope["models"], &entries); err != nil {
+		return nil, infraerrors.Newf(http.StatusBadGateway, "OPENAI_CODEX_MODELS_RESTRICT_FAILED", "decode Codex models array: %v", err)
+	}
+	kept := make([]json.RawMessage, 0, len(entries))
+	for _, raw := range entries {
+		var model struct {
+			Slug string `json:"slug"`
+		}
+		if json.Unmarshal(raw, &model) == nil && restriction.Allows(model.Slug) {
+			kept = append(kept, raw)
+		}
+	}
+	filtered := *manifest
+	if len(kept) != len(entries) {
+		models, err := json.Marshal(kept)
+		if err != nil {
+			return nil, err
+		}
+		envelope["models"] = models
+		body, err := json.Marshal(envelope)
+		if err != nil {
+			return nil, err
+		}
+		filtered.Body = body
+	}
+	filtered.ETag = codexModelsManifestBodyETag(filtered.Body)
+	return codexModelsManifestForClient(&filtered, ifNoneMatch), nil
+}
+
 func projectCodexModelsManifestForAccount(body []byte, account *Account) ([]byte, error) {
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil {

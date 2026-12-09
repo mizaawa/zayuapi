@@ -220,6 +220,23 @@ describe('ChannelsView pricing', () => {
     updateChannel.mockReset().mockResolvedValue(customChannel)
   })
 
+  it('enables model restriction by default for new channels and keeps a saved channel setting', async () => {
+    const restrictInput = (wrapper: ReturnType<typeof mountView>) =>
+      wrapper.findAll('label').find(label => label.text() === 'admin.channels.form.restrictModels')!.get('input').element as HTMLInputElement
+
+    const created = await openCreateDialog()
+    expect(restrictInput(created).checked).toBe(true)
+    created.unmount()
+
+    mockSavedChannel({ ...customChannel, restrict_models: false })
+    const edited = mountView()
+    await flushPromises()
+    await button(edited, 'common.edit').trigger('click')
+    await flushPromises()
+    expect(restrictInput(edited).checked).toBe(false)
+    edited.unmount()
+  })
+
   it('shows why a new channel cannot transfer pricing before saving', async () => {
     const wrapper = await openCreateDialog()
     expect(wrapper.text()).toContain('admin.channels.transfer.saveFirst')

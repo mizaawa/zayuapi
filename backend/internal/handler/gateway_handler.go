@@ -1106,18 +1106,22 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
+	// A channel with restrict_models lists only priced models, matching what
+	// request admission would accept and what the model plaza shows.
+	restriction := h.gatewayService.ModelListRestriction(c.Request.Context(), groupID, apiKeyGroup(apiKey))
+
 	if platform == service.PlatformComposite {
 		availableModels := h.compositeAvailableModels(c.Request.Context(), groupID)
 		if apiKey != nil && apiKey.Group != nil && apiKey.Group.CustomModelsListEnabled() {
 			availableModels = filterModelsByCustomList(availableModels, defaultModelIDsForPlatform(service.PlatformComposite), apiKey.Group.ModelsListConfig.Models)
-			writeCustomModelsList(c, service.PlatformComposite, availableModels)
+			writeCustomModelsList(c, service.PlatformComposite, restriction.Filter(availableModels))
 			return
 		}
 		if len(availableModels) > 0 {
-			writeModelsList(c, service.PlatformComposite, availableModels)
+			writeModelsList(c, service.PlatformComposite, restriction.Filter(availableModels))
 			return
 		}
-		writeModelsList(c, service.PlatformComposite, defaultModelIDsForPlatform(service.PlatformComposite))
+		writeModelsList(c, service.PlatformComposite, restriction.Filter(defaultModelIDsForPlatform(service.PlatformComposite)))
 		return
 	}
 
@@ -1126,12 +1130,12 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	if apiKey != nil && apiKey.Group != nil && apiKey.Group.CustomModelsListEnabled() {
 		fallbackModels := defaultModelIDsForPlatform(platform)
 		availableModels = filterModelsByCustomList(customModelsListSource(platform, availableModels, fallbackModels), fallbackModels, apiKey.Group.ModelsListConfig.Models)
-		writeCustomModelsList(c, platform, availableModels)
+		writeCustomModelsList(c, platform, restriction.Filter(availableModels))
 		return
 	}
 
 	if len(availableModels) > 0 {
-		writeModelsList(c, platform, availableModels)
+		writeModelsList(c, platform, restriction.Filter(availableModels))
 		return
 	}
 
@@ -1139,7 +1143,7 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	if platform == service.PlatformOpenAI {
 		c.JSON(http.StatusOK, gin.H{
 			"object": "list",
-			"data":   openai.DefaultModels,
+			"data":   filterModelsByID(openai.DefaultModels, func(m openai.Model) string { return m.ID }, restriction),
 		})
 		return
 	}
@@ -1147,19 +1151,42 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	if platform == service.PlatformGemini {
 		c.JSON(http.StatusOK, gin.H{
 			"object": "list",
-			"data":   geminicli.DefaultModels,
+			"data":   filterModelsByID(geminicli.DefaultModels, func(m geminicli.Model) string { return m.ID }, restriction),
 		})
 		return
 	}
 	if platform == service.PlatformGrok {
-		writeGrokModelsList(c, xai.DefaultModelIDs())
+		writeGrokModelsList(c, restriction.Filter(xai.DefaultModelIDs()))
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"object": "list",
-		"data":   claude.DefaultModels,
+		"data":   filterModelsByID(claude.DefaultModels, func(m claude.Model) string { return m.ID }, restriction),
 	})
+}
+
+// modelAllower is satisfied by *service.ModelListRestriction; a nil one allows everything.
+type modelAllower interface{ Allows(model string) bool }
+
+// apiKeyGroup returns the API key's group, or nil.
+func apiKeyGroup(apiKey *service.APIKey) *service.Group {
+	if apiKey == nil {
+		return nil
+	}
+	return apiKey.Group
+}
+
+// filterModelsByID keeps catalogue entries a restricted channel would admit.
+// The result is never nil, so JSON always carries an array.
+func filterModelsByID[T any](models []T, id func(T) string, restriction modelAllower) []T {
+	out := make([]T, 0, len(models))
+	for _, model := range models {
+		if restriction.Allows(id(model)) {
+			out = append(out, model)
+		}
+	}
+	return out
 }
 
 func (h *GatewayHandler) compositeAvailableModels(ctx context.Context, groupID *int64) []string {
@@ -1430,9 +1457,15 @@ func mergeModelIDs(primary, secondary []string) []string {
 // AntigravityModels 返回 Antigravity 支持的全部模型
 // GET /antigravity/models
 func (h *GatewayHandler) AntigravityModels(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	models := antigravity.DefaultModels()
+	if apiKey, ok := middleware2.GetAPIKeyFromContext(c); ok && apiKey != nil && apiKey.Group != nil {
+		restriction := h.gatewayService.ModelListRestriction(c.Request.Context(), &apiKey.Group.ID, apiKey.Group)
+		models = filterModelsByID(models, func(m antigravity.ClaudeModel) string { return m.ID }, restriction)
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"object": "list",
-		"data":   antigravity.DefaultModels(),
+		"data":   models,
 	})
 }
 

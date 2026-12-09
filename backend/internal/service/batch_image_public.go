@@ -92,6 +92,8 @@ type BatchImagePublicService struct {
 	BillingRepo       UsageBillingRepository
 	AuthCache         APIKeyAuthCacheInvalidator
 	Config            *config.Config
+	// Channels applies restrict_models: unpriced models are neither listed nor accepted.
+	Channels *ChannelService
 }
 
 type BatchImagePricingSnapshot struct {
@@ -182,7 +184,7 @@ type BatchImageItemsQuery struct {
 	Cursor string
 }
 
-func NewBatchImagePublicService(repo BatchImageRepository, accountRepo AccountRepository, groupRepo GroupRepository, userGroupRateRepo UserGroupRateRepository, queue BatchImageQueue, pricing *BatchImageModelPricingResolver, billingRepo UsageBillingRepository, authCache APIKeyAuthCacheInvalidator, cfg *config.Config) *BatchImagePublicService {
+func NewBatchImagePublicService(repo BatchImageRepository, accountRepo AccountRepository, groupRepo GroupRepository, userGroupRateRepo UserGroupRateRepository, queue BatchImageQueue, pricing *BatchImageModelPricingResolver, billingRepo UsageBillingRepository, authCache APIKeyAuthCacheInvalidator, cfg *config.Config, channels *ChannelService) *BatchImagePublicService {
 	return &BatchImagePublicService{
 		Repo:              repo,
 		AccountRepo:       accountRepo,
@@ -194,6 +196,7 @@ func NewBatchImagePublicService(repo BatchImageRepository, accountRepo AccountRe
 		BillingRepo:       billingRepo,
 		AuthCache:         authCache,
 		Config:            cfg,
+		Channels:          channels,
 	}
 }
 
@@ -231,6 +234,9 @@ func (s *BatchImagePublicService) Submit(ctx context.Context, owner BatchImageOw
 		}
 	}
 
+	if !s.modelRestriction(ctx, owner.GroupID).Allows(normalized.Model) {
+		return nil, ErrBatchImageModelRestricted
+	}
 	provider, account, err := s.selectProviderAndAccount(ctx, owner, normalized.Provider, normalized.Model)
 	if err != nil {
 		return nil, err
@@ -625,6 +631,7 @@ func (s *BatchImagePublicService) ListModels(ctx context.Context, owner BatchIma
 		return nil, err
 	}
 
+	restriction := s.modelRestriction(ctx, owner.GroupID)
 	modelsByProvider := make(map[string]map[string]struct{})
 	for _, providerName := range batchImageProviderSelectionOrder("") {
 		provider, ok := s.ProviderRegistry.Get(providerName)
@@ -644,7 +651,7 @@ func (s *BatchImagePublicService) ListModels(ctx context.Context, owner BatchIma
 				if _, err := s.Pricing.BatchImageUnitPrice(ctx, &BatchImageJob{Provider: providerName, Model: model}); err != nil {
 					continue
 				}
-				if !account.IsModelSupported(model) {
+				if !account.IsModelSupported(model) || !restriction.Allows(model) {
 					continue
 				}
 				if modelsByProvider[providerName] == nil {
@@ -970,6 +977,23 @@ func (s *BatchImagePublicService) selectProviderAndAccount(ctx context.Context, 
 		return nil, nil, ErrBatchImageNoAccountAvailable
 	}
 	return nil, nil, ErrBatchImageNoAccountAvailable
+}
+
+// modelRestriction returns the group's channel restrict_models filter (nil = unrestricted).
+func (s *BatchImagePublicService) modelRestriction(ctx context.Context, groupID *int64) *ModelListRestriction {
+	if s.Channels == nil || groupID == nil || *groupID <= 0 {
+		return nil
+	}
+	return s.Channels.ModelListRestriction(ctx, groupID, nil, func() []Account {
+		if s.AccountRepo == nil {
+			return nil
+		}
+		accounts, err := s.AccountRepo.ListSchedulableByGroupIDAndPlatform(ctx, *groupID, PlatformGemini)
+		if err != nil {
+			return nil
+		}
+		return accounts
+	})
 }
 
 func (s *BatchImagePublicService) listCandidateAccounts(ctx context.Context, groupID *int64, platform string) ([]Account, error) {

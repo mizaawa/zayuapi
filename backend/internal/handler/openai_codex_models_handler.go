@@ -36,6 +36,14 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 		return
 	}
 
+	// A channel with restrict_models lists only priced models. The filtered
+	// manifest has its own ETag, so the client's If-None-Match stays local.
+	restriction := h.gatewayService.ModelListRestriction(c.Request.Context(), apiKey.GroupID, apiKey.Group)
+	upstreamIfNoneMatch := c.GetHeader("If-None-Match")
+	if restriction.Active() {
+		upstreamIfNoneMatch = ""
+	}
+
 	maxAccountSwitches := h.maxAccountSwitches
 	if maxAccountSwitches <= 0 {
 		maxAccountSwitches = 3
@@ -61,7 +69,10 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 		// 让 ops 错误日志携带实际选中的上游账号，便于定位失效账号（#4544）。
 		setOpsSelectedAccount(c, account.ID, account.Platform)
 
-		manifest, err := h.gatewayService.FetchCodexModelsManifest(c.Request.Context(), account, c.Query("client_version"), c.GetHeader("If-None-Match"))
+		manifest, err := h.gatewayService.FetchCodexModelsManifest(c.Request.Context(), account, c.Query("client_version"), upstreamIfNoneMatch)
+		if err == nil {
+			manifest, err = service.RestrictCodexModelsManifest(manifest, restriction, c.GetHeader("If-None-Match"))
+		}
 		if err != nil {
 			if c.Request.Context().Err() != nil {
 				return

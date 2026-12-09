@@ -64,7 +64,7 @@
 | 字段 | 含义与约束 |
 | --- | --- |
 | `billing_model_source` | 计费用的模型名：`requested`（请求名）、`upstream`（上游名）、`channel_mapped`（渠道映射后的名）。 |
-| `restrict_models` / `apply_pricing_to_account_stats` | 都是布尔值。前者限制可用模型到定价列表；后者决定未命中自定义统计规则时是否对账号统计使用渠道定价。 |
+| `restrict_models` / `apply_pricing_to_account_stats` | 都是布尔值。前者限制可用模型到定价列表：开启后未定价模型的请求被拒绝，API Key 拉取的模型列表也只显示已定价模型（新建渠道默认开启；导入文件必须显式给值）；后者决定未命中自定义统计规则时是否对账号统计使用渠道定价。 |
 | `features_config` | 只接受四项：`pricing_currency` 按平台填 `official_cny` 和 `discounted_cny` 两个布尔值（仅控制显示符号，不换算价格）；`web_search_emulation` 为平台到布尔值的对象；`bedrock_cc_compat` 和 `codex_image_generation_bridge` 各可为布尔值或平台到布尔值的对象。`{}` 清除这四项；数据库内其他功能键不导出、不覆盖。 |
 | `model_mapping` / `model_pricing` | 映射格式为 `{平台: {源模型: 目标模型}}`；定价为价格卡数组。平台值：`anthropic`、`openai`、`gemini`、`antigravity`、`grok`、`custom`、`composite`。不以当前界面所选平台为限。 |
 | `group_ids` | 该渠道绑定的分组 ID 数组。ID 必须在**目标数据库**存在、为正整数且在同一数组内不重复；不能占用别的渠道已绑定的分组。跨实例时先按实际分组核对并改写 ID，同号不代表同一分组。 |

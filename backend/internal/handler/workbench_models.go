@@ -28,6 +28,8 @@ func (h *GatewayHandler) workbenchModels(c *gin.Context, group *service.Group, p
 	} else if group.CustomModelsListEnabled() {
 		models = filterModelsByCustomList(models, defaultModelIDsForPlatform(platform), group.ModelsListConfig.Models)
 	}
+	// A channel with restrict_models offers only priced models, like /v1/models.
+	models = h.gatewayService.ModelListRestriction(c.Request.Context(), &group.ID, group).Filter(models)
 	declarations := make(map[string]struct{}, len(priced))
 	for _, model := range priced {
 		declarations[model] = struct{}{}

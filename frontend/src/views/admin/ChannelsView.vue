@@ -813,7 +813,8 @@ const form = reactive({
   name: '',
   description: '',
   status: 'active',
-  restrict_models: false,
+  // New channels only offer priced models unless the admin opts out.
+  restrict_models: true,
   billing_model_source: 'channel_mapped' as string,
   platforms: [] as PlatformSection[],
   apply_pricing_to_account_stats: false,
@@ -1464,7 +1465,7 @@ function resetForm() {
   form.name = ''
   form.description = ''
   form.status = 'active'
-  form.restrict_models = false
+  form.restrict_models = true
   form.billing_model_source = 'channel_mapped'
   form.platforms = []
   form.apply_pricing_to_account_stats = false

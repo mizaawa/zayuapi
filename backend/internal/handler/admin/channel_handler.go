@@ -34,7 +34,7 @@ type createChannelRequest struct {
 	ModelPricing               []channelModelPricingRequest     `json:"model_pricing"`
 	ModelMapping               map[string]map[string]string     `json:"model_mapping"`
 	BillingModelSource         string                           `json:"billing_model_source" binding:"omitempty,oneof=requested upstream channel_mapped"`
-	RestrictModels             bool                             `json:"restrict_models"`
+	RestrictModels             *bool                            `json:"restrict_models"` // omitted → true
 	Features                   string                           `json:"features"`
 	FeaturesConfig             map[string]any                   `json:"features_config"`
 	ApplyPricingToAccountStats bool                             `json:"apply_pricing_to_account_stats"`
@@ -401,7 +401,7 @@ func (h *ChannelHandler) Create(c *gin.Context) {
 		ModelPricing:               pricing,
 		ModelMapping:               req.ModelMapping,
 		BillingModelSource:         req.BillingModelSource,
-		RestrictModels:             req.RestrictModels,
+		RestrictModels:             req.RestrictModels == nil || *req.RestrictModels,
 		Features:                   req.Features,
 		FeaturesConfig:             req.FeaturesConfig,
 		ApplyPricingToAccountStats: req.ApplyPricingToAccountStats,

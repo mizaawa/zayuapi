@@ -2512,6 +2512,12 @@ func (s *GatewayService) isModelSupportedByAccountWithContext(ctx context.Contex
 
 // isModelSupportedByAccount 根据账户平台检查模型支持（无 context，用于非 Antigravity 平台）
 func (s *GatewayService) isModelSupportedByAccount(account *Account, requestedModel string) bool {
+	return accountSupportsRequestedModel(account, requestedModel)
+}
+
+// accountSupportsRequestedModel is the scheduler's per-account model support
+// rule, shared with model list filtering so both stay identical.
+func accountSupportsRequestedModel(account *Account, requestedModel string) bool {
 	if account.Platform == PlatformAntigravity {
 		if strings.TrimSpace(requestedModel) == "" {
 			return true

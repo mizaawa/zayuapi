@@ -217,7 +217,7 @@ export default {
         searchGroups: '搜索分组...',
         noGroupsMatch: '没有匹配的分组',
         restrictModels: '限制模型',
-        restrictModelsHint: '开启后，仅允许模型定价列表中的模型。不在列表中的模型请求将被拒绝。',
+        restrictModelsHint: '默认开启。仅允许模型定价列表中的模型：未定价的模型请求会被拒绝，API Key 拉取的模型列表也只显示已定价的模型（与模型广场一致）。',
         defaultPerRequestPrice: '默认单次价格（未命中层级时使用）',
         defaultImagePrice: '默认图片价格（未设置层级时使用）',
         resolutionAllowlistHint: '仅放行已配置的分辨率。',

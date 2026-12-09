@@ -217,7 +217,7 @@ export default {
         searchGroups: 'Search groups...',
         noGroupsMatch: 'No groups match your search',
         restrictModels: 'Restrict Models',
-        restrictModelsHint: 'When enabled, only models in the pricing list are allowed. Others will be rejected.',
+        restrictModelsHint: 'On by default. Only models in the pricing list are allowed: requests for unpriced models are rejected, and model lists fetched with an API key show only priced models (same as the model plaza).',
         defaultPerRequestPrice: 'Default per-request price (fallback when no tier matches)',
         defaultImagePrice: 'Default image price (when no tiers are configured)',
         resolutionAllowlistHint: 'Only listed resolutions are accepted.',
